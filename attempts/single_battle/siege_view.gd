@@ -1,7 +1,8 @@
 extends Node3D
-## 固定机位与战术图从攻城原型移植。手玩输入排入模拟步。
+## 单局展示与输入。部署、集结和法术指令排入模拟步。
 const Observer = preload("res://attempts/single_battle/camera/observer.gd")
-const Overview = preload("res://attempts/single_battle/camera/overview.gd")
+const BattleCamera = preload("res://attempts/single_battle/camera/battle_camera.gd")
+const InkMesh = preload("res://attempts/single_battle/style_frame/ink_mesh.gd")
 const PaintedField = preload("res://attempts/single_battle/painted_field.gd")
 const Sprites = preload("res://attempts/single_battle/battle_sprites.gd")
 const INK := Color("#131c2a")
@@ -17,23 +18,26 @@ const CARDS := [
 enum Command { DEPLOY, RALLY, SPELL }
 
 var main
-var camera: Camera3D
+var camera := BattleCamera.new()
 var field: Node3D
 var observer := Observer.new()
 var sprites := Sprites.new()
 var panel_style: StyleBoxFlat
 var interface: Control
-var overview: Control
-var map_button: Button
 var spell_button: Button
 var rally_button: Button
 var clock_label: Label
-var zone_label: Label
 var fire_label: Label
 var fire_bar: ProgressBar
 var hint: Label
-var zone_buttons := {}
 var unit_cards := {}
+var zone_markers := {}
+var reinforcement_markers := {}
+var deployment_line: MeshInstance3D
+var rejected_cursor: Label
+var pan_button := MOUSE_BUTTON_NONE
+var pan_start := Vector2.ZERO
+var panning := false
 var end_panel: PanelContainer
 var result_label: Label
 var escape_button: Button
@@ -43,25 +47,19 @@ var markers := {}
 var actors := {}
 var effect_nodes := {}
 var command := Command.DEPLOY
-var expanded := false
 var watch := false
 var shot_times: Array = []
 var shot_index := 0
 var shot_pending := false
 var screenshot_dir := ""
-var viewport_size: Vector2:
-	get: return get_viewport().get_visible_rect().size
+var zoom_capture := false
 
 func setup(world) -> void:
 	main = world
 	watch = world.args.has("watch")
 	observer.setup(main)
-	camera = Camera3D.new()
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.far = 260
 	add_child(camera)
-	camera.make_current()
-	load_pose(observer.current)
+	camera.setup(main.terrain, main.params.view)
 	var environment := WorldEnvironment.new()
 	environment.environment = Environment.new()
 	environment.environment.background_mode = Environment.BG_COLOR
@@ -71,51 +69,37 @@ func setup(world) -> void:
 	field = PaintedField.new()
 	add_child(field)
 	field.setup(main)
+	for id in observer.ids:
+		var marker := world_label(40)
+		marker.position = ground(main.zone_point(id)) + Vector3.UP * 2.7
+		zone_markers[id] = marker
+	deployment_line = build_deployment_line()
 	sprites.setup()
 	preview = ring(FIRE, 1.0)
 	rally_ring = ring(GOLD, float(main.params.economy.rally_radius))
 	for name in ["frenzy", "weakness"]:
 		markers[name] = ring(effect_color(name), float(main.params.spell[name].radius))
 	build_ui()
+	get_window().focus_exited.connect(cancel_pointer_actions)
 	if main.capture_mode:
-		shot_times = main.params.view.shot_times
-		screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path("res://shots/t86")))
+		zoom_capture = str(main.args.capture) == "t90"
+		shot_times = [10, 10, 10] if zoom_capture else main.params.view.shot_times
+		var default_dir := "res://shots/t90" if zoom_capture else "res://shots/t86"
+		screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path(default_dir)))
 		var error := DirAccess.make_dir_recursive_absolute(screenshot_dir)
 		if error != OK:
 			push_error("无法建立截图目录 " + screenshot_dir)
 			get_tree().quit(3)
 	refresh()
 
-func load_pose(id: String) -> void:
-	var config: Dictionary = observer.cfg.zones[id]
-	var point := Vector3(float(config.focus[0]), float(config.focus[1]), float(config.focus[2]))
-	var yaw := deg_to_rad(float(config.yaw))
-	var pitch := deg_to_rad(float(config.pitch))
-	var offset := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
-	camera.position = point + offset * float(config.distance)
-	camera.look_at(point)
-	camera.size = float(config.size)
-
-func select_zone(id: String, source: String) -> void:
-	if not observer.ids.has(id):
-		return
-	cancel_deploy()
-	command = Command.DEPLOY
-	observer.visit(id, source)
-	load_pose(id)
-	set_overview(false)
-
-func set_overview(value: bool) -> void:
-	expanded = value
-	overview.visible = value
-	if value:
-		overview.queue_redraw()
-	cancel_deploy()
-	command = Command.DEPLOY
-	map_button.text = "返回战区   Tab" if value else "战术地图   Tab"
-
 func cancel_deploy() -> void:
 	main.manual_deploy_held = false
+	main.manual_deploy_pos = Vector3.INF
+
+func cancel_pointer_actions() -> void:
+	cancel_deploy()
+	pan_button = MOUSE_BUTTON_NONE
+	panning = false
 
 func build_ui() -> void:
 	var layer := CanvasLayer.new()
@@ -130,18 +114,7 @@ func build_ui() -> void:
 	var top := VBoxContainer.new()
 	top.add_theme_constant_override("separation", 6)
 	header.add_child(top)
-	zone_label = label_to(top, "", 21)
 	clock_label = label_to(top, "", 15)
-	map_button = button_to(top, "战术地图   Tab", func(): set_overview(not expanded))
-
-	var alerts := dock(1.0, 0.0, 1.0, 0.0, -198, 16, -18, 0)
-	var alert_column := VBoxContainer.new()
-	alerts.add_child(alert_column)
-	for id in observer.ids:
-		var button := button_to(alert_column, str(observer.cfg.zones[id].label), select_zone.bind(id, "label"))
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.toggle_mode = true
-		zone_buttons[id] = button
 
 	var footer := dock(0.5, 1.0, 0.5, 1.0, -344, -134, 344, -16)
 	var command_stack := VBoxContainer.new()
@@ -180,25 +153,12 @@ func build_ui() -> void:
 	hint = label_to(command_stack, "", 14)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	overview = Overview.new()
-	overview.view = self
-	interface.add_child(overview)
-	overview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overview.offset_left = 18
-	overview.offset_top = 16
-	overview.offset_right = -18
-	overview.offset_bottom = -16
-	overview.hide()
-	var close := Button.new()
-	close.text = "返回战区   Tab"
-	close.focus_mode = Control.FOCUS_NONE
-	overview.add_child(close)
-	close.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	close.offset_left = -150
-	close.offset_right = -14
-	close.offset_top = 12
-	close.offset_bottom = 48
-	close.pressed.connect(set_overview.bind(false))
+	rejected_cursor = label_to(interface, "✕", 26)
+	rejected_cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rejected_cursor.add_theme_color_override("font_color", Color("#ff7775"))
+	rejected_cursor.add_theme_color_override("font_outline_color", INK)
+	rejected_cursor.add_theme_constant_override("outline_size", 4)
+	rejected_cursor.hide()
 
 	end_panel = dock(0.5, 0.27, 0.5, 0.27, -175, 0, 175, 0)
 	var conclusion := VBoxContainer.new()
@@ -285,20 +245,33 @@ func select_kind(kind: String) -> void:
 func select_command(value: Command) -> void:
 	cancel_deploy()
 	var button := rally_button if value == Command.RALLY else spell_button
-	if not expanded and not button.disabled:
+	if not button.disabled:
 		command = Command.DEPLOY if command == value else value
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		cancel_deploy()
+	if event is InputEventMouseButton and not event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			cancel_deploy()
+		elif pan_button != MOUSE_BUTTON_NONE and event.button_index == pan_button:
+			if pan_button == MOUSE_BUTTON_RIGHT and not panning:
+				command = Command.DEPLOY
+				cancel_deploy()
+			pan_button = MOUSE_BUTTON_NONE
+			panning = false
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion and pan_button != MOUSE_BUTTON_NONE:
+		var movement: Vector2 = event.position - pan_start
+		if panning:
+			camera.pan(event.relative)
+		elif movement.length_squared() >= 16.0:
+			panning = true
+			camera.pan(movement)
+		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
-			KEY_TAB: set_overview(not expanded)
 			KEY_ESCAPE:
-				if expanded:
-					set_overview(false)
 				command = Command.DEPLOY
 				cancel_deploy()
 			KEY_R: restart()
@@ -312,27 +285,80 @@ func _unhandled_input(event: InputEvent) -> void:
 			_:
 				return
 		get_viewport().set_input_as_handled()
-	if watch or expanded or main.bot != null or main.outcome != main.Outcome.ACTIVE:
 		return
-	if not event is InputEventMouseButton or not event.pressed:
+	var zoom_factor := float(main.params.view.zoom_factor)
+	if event is InputEventMagnifyGesture and event.factor > 0.0:
+		camera.zoom_at(event.position, 1.0 / event.factor)
+	elif event is InputEventPanGesture:
+		camera.zoom_at(event.position, pow(zoom_factor, event.delta.y))
+	elif event is InputEventMouseButton and event.pressed:
+		match event.button_index:
+			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
+				var steps: float = event.factor if event.factor > 0.0 else 1.0
+				var direction := -1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1
+				camera.zoom_at(event.position, pow(zoom_factor, steps * direction))
+			MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT:
+				if pan_button != MOUSE_BUTTON_NONE:
+					return
+				cancel_deploy()
+				pan_button = event.button_index
+				pan_start = event.position
+			MOUSE_BUTTON_LEFT:
+				if not can_play() or pan_button != MOUSE_BUTTON_NONE:
+					return
+				target_at(event.position)
+			_:
+				return
+	else:
 		return
-	if event.button_index == MOUSE_BUTTON_RIGHT:
+	get_viewport().set_input_as_handled()
+
+func can_play() -> bool:
+	return not watch and main.bot == null and main.outcome == main.Outcome.ACTIVE
+
+func target_at(screen: Vector2) -> void:
+	var p := mouse_world(screen)
+	if command == Command.DEPLOY:
+		main.manual_deploy_pos = p
+		main.manual_deploy_held = true
+		if main.can_deploy(p):
+			main.queue_input("deploy", p)
+			var step := float(main.params.simulation.step)
+			main.next_manual_deploy = main.time + step + float(main.params.economy.deploy_interval)
+		else:
+			main.next_manual_deploy = main.time
+	elif p.is_finite():
+		main.queue_input("rally" if command == Command.RALLY else "spell", p)
 		command = Command.DEPLOY
-		cancel_deploy()
-	elif event.button_index == MOUSE_BUTTON_LEFT:
-		var p := mouse_world(event.position)
-		if not can_target(p):
-			return
-		match command:
-			Command.RALLY, Command.SPELL:
-				main.queue_input("rally" if command == Command.RALLY else "spell", p)
-				command = Command.DEPLOY
-			Command.DEPLOY:
-				if main.can_deploy(p):
-					main.manual_deploy_pos = p
-					main.manual_deploy_held = true
-					main.next_manual_deploy = main.time
-		get_viewport().set_input_as_handled()
+
+func update_camera_and_pointer(delta: float) -> void:
+	camera.advance(delta)
+	var screen := get_viewport().get_mouse_position()
+	var aiming := can_play() and pan_button == MOUSE_BUTTON_NONE and get_viewport().gui_get_hovered_control() == null
+	update_pointer(screen, aiming)
+
+func update_pointer(screen: Vector2, aiming: bool) -> void:
+	var p := mouse_world(screen) if aiming else Vector3.INF
+	if main.manual_deploy_held:
+		main.manual_deploy_pos = p
+	var deploy_mode := command == Command.DEPLOY
+	var valid: bool = main.can_deploy(p) if deploy_mode else p.is_finite()
+	rejected_cursor.visible = aiming and deploy_mode and not valid
+	if rejected_cursor.visible:
+		rejected_cursor.position = screen - rejected_cursor.size * 0.5
+	preview.visible = aiming and valid
+	if preview.visible:
+		var radius := 0.53
+		var color := FIRE
+		if command == Command.RALLY:
+			radius = float(main.params.economy.rally_radius)
+			color = GOLD
+		elif command == Command.SPELL:
+			radius = float(main.params.spell[main.params.spell.active].radius)
+			color = effect_color(main.params.spell.active)
+		preview.position = p + Vector3.UP * 0.07
+		preview.scale = Vector3(radius, 1, radius)
+		preview.material_override.albedo_color = color
 
 func mouse_world(screen: Vector2) -> Vector3:
 	var origin := camera.project_ray_origin(screen)
@@ -351,39 +377,14 @@ func mouse_world(screen: Vector2) -> Vector3:
 			return p
 	return Vector3.INF
 
-func can_target(p: Vector3) -> bool:
-	return p != Vector3.INF and main.terrain.zone_at(p) == observer.current
-
 func refresh(alpha := 1.0) -> void:
 	observer.poll()
 	field.sync()
 	refresh_units(alpha)
 	refresh_effects()
+	refresh_world_markers()
 	refresh_hud()
-	if expanded:
-		overview.queue_redraw()
-	var can_play: bool = not expanded and not watch and main.bot == null and main.outcome == main.Outcome.ACTIVE
-	var hover := get_viewport().gui_get_hovered_control()
-	var p := mouse_world(get_viewport().get_mouse_position()) if can_play and hover == null else Vector3.INF
-	var valid := can_target(p)
-	if main.manual_deploy_held:
-		if not valid or not main.can_deploy(p):
-			cancel_deploy()
-		else:
-			main.manual_deploy_pos = p
-	preview.visible = valid
-	if valid:
-		var radius := 0.53
-		var color := FIRE if main.can_deploy(p) else Color("#886968")
-		if command == Command.RALLY:
-			radius = float(main.params.economy.rally_radius)
-			color = GOLD
-		elif command == Command.SPELL:
-			radius = float(main.params.spell[main.params.spell.active].radius)
-			color = effect_color(main.params.spell.active)
-		preview.position = p + Vector3.UP * 0.07
-		preview.scale = Vector3(radius, 1, radius)
-		preview.material_override.albedo_color = color
+	deployment_line.visible = (can_play() and command == Command.DEPLOY) or zoom_capture
 	rally_ring.visible = main.rally_until > main.time and main.outcome == main.Outcome.ACTIVE
 	rally_ring.position = ground(main.rally_pos) + Vector3.UP * 0.07
 	for name in markers:
@@ -396,44 +397,110 @@ func refresh(alpha := 1.0) -> void:
 			marker.position = ground(Vector3(cast.point[0], 0, cast.point[1])) + Vector3.UP * 0.09
 
 func refresh_hud() -> void:
-	var can_play: bool = not watch and main.bot == null and main.outcome == main.Outcome.ACTIVE
-	var label: String = observer.cfg.zones[observer.current].label
-	zone_label.text = label + "  ·  " + observer.zone_status(observer.current)
+	var interactive := can_play()
 	var remaining := ceili(maxf(0, float(main.params.simulation.night_seconds) - main.time))
 	clock_label.text = "距破晓  %02d:%02d" % [remaining / 60, remaining % 60]
 	fire_label.text = "冥火  %d / %d" % [floori(main.fire), int(main.params.economy.capacity)]
 	fire_bar.value = main.fire
-	for id in zone_buttons:
-		var button: Button = zone_buttons[id]
-		var notice: Dictionary = observer.latest.get(id, {})
-		button.text = str(observer.cfg.zones[id].label)
-		if not notice.is_empty():
-			button.text += "  ·  " + str(notice.message)
-		button.set_pressed_no_signal(id == observer.current)
-		button.modulate = GOLD if not notice.is_empty() else Color.WHITE
 	for kind in unit_cards:
 		var button: Button = unit_cards[kind]
-		button.disabled = not can_play or not main.phase_b.available(kind) or main.fire < main.phase_b.cost(kind)
+		button.disabled = not interactive or not main.phase_b.available(kind) or main.fire < main.phase_b.cost(kind)
 		button.set_pressed_no_signal(command == Command.DEPLOY and kind == main.selected_kind)
 	rally_button.set_pressed_no_signal(command == Command.RALLY)
-	rally_button.disabled = not can_play or main.fire < float(main.params.economy.rally_cost)
+	rally_button.disabled = not interactive or main.fire < float(main.params.economy.rally_cost)
 	var name: String = main.params.spell.active
 	var left: int = int(main.params.spell.charges) - main.spell_uses
 	spell_button.set_pressed_no_signal(command == Command.SPELL)
-	spell_button.disabled = not can_play or left <= 0 or main.fire < float(main.params.spell[name].cost)
+	spell_button.disabled = not interactive or left <= 0 or main.fire < float(main.params.spell[name].cost)
 	spell_button.text = "%s G  %d/%d\n%s 冥火" % ["狂化" if name == "frenzy" else "虚弱", left, int(main.params.spell.charges), cost_text(float(main.params.spell[name].cost))]
 	match command:
 		Command.RALLY: hint.text = "点击地面集结  ·  右键取消"
 		Command.SPELL: hint.text = "点击地面施法  ·  右键取消"
-		_: hint.text = "在青色登陆区长按左键连续部署"
+		_: hint.text = "边线外长按或左键拖动部署  ·  滚轮缩放  ·  右键拖动平移"
 	if not main.input_events.is_empty() and main.step_number - int(main.input_events.back().step) < 40 and not main.input_events.back().accepted:
 		hint.text = "指令未执行  ·  检查冥火、目标位置或法术剩余次数"
-	end_panel.visible = main.outcome != main.Outcome.ACTIVE and not expanded
+	end_panel.visible = main.outcome != main.Outcome.ACTIVE
 	if main.won:
 		result_label.text = "胜利\n%s" % ("主堡攻占 · 登船 %d" % main.escaped if main.retreat_started else "守军全歼")
 	elif main.finished:
 		result_label.text = "攻城失败\n破晓已至"
 	escape_button.visible = main.presentation == main.Presentation.RETREAT
+
+func build_deployment_line() -> MeshInstance3D:
+	var mesh := InkMesh.new()
+	var line: PackedVector2Array = main.terrain.deployment_line
+	var drew_segment := false
+	for i in line.size():
+		var start := line[i]
+		var end := line[(i + 1) % line.size()]
+		var length := start.distance_to(end)
+		var direction := (end - start) / length
+		var side := Vector3(-direction.y, 0, direction.x) * 0.10
+		for dash in ceili(length / 1.1):
+			for part in 3:
+				var from := float(dash) * 1.1 + float(part) * 0.22
+				if from >= length:
+					break
+				var a := start + direction * from
+				var b := start + direction * minf(from + 0.22, length)
+				var p := Vector3(a.x, 0, a.y)
+				var q := Vector3(b.x, 0, b.y)
+				if not main.terrain.is_land_at((p + q) * 0.5):
+					continue
+				p = ground(p) + Vector3.UP * 0.08
+				q = ground(q) + Vector3.UP * 0.08
+				mesh.quad(p - side, p + side, q + side, q - side, Color.WHITE)
+				drew_segment = true
+	if drew_segment:
+		return mesh.instance(self, "Deployment line", PaintedField.solid(FIRE))
+	var empty := MeshInstance3D.new()
+	add_child(empty)
+	return empty
+
+func world_label(font_size: int) -> Label3D:
+	var marker := Label3D.new()
+	marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	marker.no_depth_test = true
+	marker.pixel_size = 0.018
+	marker.font_size = font_size
+	marker.outline_size = 10
+	marker.outline_modulate = INK
+	add_child(marker)
+	return marker
+
+func refresh_world_markers() -> void:
+	for id in observer.ids:
+		var marker: Label3D = zone_markers[id]
+		var count: Array = observer.counts[id]
+		var alert: Dictionary = observer.latest.get(id, {})
+		var status := "%s · 亡%d / 守%d" % [observer.zone_status(id), count[0], count[1]]
+		var caption := "%s\n%s" % [observer.labels[id], status]
+		if not alert.is_empty():
+			caption += "\n" + str(alert.message)
+		marker.text = caption
+		marker.modulate = GOLD if not alert.is_empty() else (FIRE if main.zones[id].owner == "ghost" else TEXT)
+
+	for marker in reinforcement_markers.values():
+		marker.hide()
+	for u in main.sides[1].units:
+		if not u.targetable() or not u.marching or u.retreating:
+			continue
+		var route: String = u.mission_from + ":" + u.assigned
+		if not reinforcement_markers.has(route):
+			var label := world_label(39)
+			label.modulate = Color("#ffcf75")
+			reinforcement_markers[route] = label
+		var marker: Label3D = reinforcement_markers[route]
+		if marker.visible and not marker.text.is_empty():
+			continue
+		var p: Vector3 = u.nav_pos if u.cave_until < 0.0 else u.cave_exit
+		var goal: Vector3 = main.zone_point(u.assigned)
+		var direction := Vector3(goal.x - p.x, 0, goal.z - p.z)
+		var aim := Vector2(direction.dot(camera.basis.x), -direction.dot(camera.basis.y)).angle()
+		var arrow: String = ["→", "↘", "↓", "↙", "←", "↖", "↑", "↗"][posmod(roundi(aim / (PI * 0.25)), 8)]
+		marker.text = "%s 增援赴%s" % [arrow, observer.labels[u.assigned]]
+		marker.position = ground(p) + Vector3.UP * 2.1
+		marker.show()
 
 func refresh_units(alpha: float) -> void:
 	for u in main.units:
@@ -599,8 +666,19 @@ func capture_if_due() -> void:
 	if not next_shot_due():
 		return
 	shot_pending = true
+	if zoom_capture and shot_index > 0:
+		var point := camera.focus
+		for u in main.sides[0].units:
+			if u.kind == "ghost" and u.targetable():
+				point = u.nav_pos
+				break
+		var zoom := lerpf(camera.closest_size, camera.full_size, 0.40) if shot_index == 1 else camera.closest_size
+		camera.set_pose(point, zoom)
 	await RenderingServer.frame_post_draw
-	var path := screenshot_dir.path_join("%s_seed%d_%03d.png" % [observer.current, main.seed_value, int(shot_times[shot_index])])
+	var name := "battle_seed%d_%03d.png" % [main.seed_value, int(shot_times[shot_index])]
+	if zoom_capture:
+		name = ["01-full-map.png", "02-mid-zoom.png", "03-close-zoom.png"][shot_index]
+	var path := screenshot_dir.path_join(name)
 	var image := get_viewport().get_texture().get_image()
 	if image == null or image.is_empty() or image.save_png(path) != OK:
 		push_error("截图失败 " + path)
@@ -609,3 +687,5 @@ func capture_if_due() -> void:
 	print("SHOT " + path)
 	shot_index += 1
 	shot_pending = false
+	if zoom_capture and shot_index == shot_times.size():
+		get_tree().quit()

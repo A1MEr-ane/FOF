@@ -63,6 +63,7 @@ func tick() -> void:
 	var p: Vector3 = main.terrain.vec(cfg.deploy_points[route])
 	p.x += main.sim_rng.randf_range(-float(cfg.lane_spread), float(cfg.lane_spread))
 	p.z += main.sim_rng.randf_range(-float(cfg.lane_spread), float(cfg.lane_spread))
+	p = main.terrain.edge_deploy_point(p)
 	var success: bool
 	if main.phase_b.analysis:
 		var hint: String = cfg.get("route_by_strategy", {}).get(strategy, route)
@@ -105,7 +106,7 @@ func tick_preparation() -> void:
 	# 对照组和准备组使用同一主力开始时间、每波预算、间隔及总预算。
 	p.x += main.sim_rng.randf_range(-0.3, 0.3)
 	p.z += main.sim_rng.randf_range(-0.3, 0.3)
-	if main.deploy(p, kind, route, kind == "assassin"):
+	if main.deploy(main.terrain.edge_deploy_point(p), kind, route, kind == "assassin"):
 		serial += 1
 		if kind == "ghost": remaining -= 1
 		next_deploy = main.time + (float(eco.wave_gap_seconds) + float(main.params.simulation.step) if kind == "ghost" and remaining == 0 else float(eco.deploy_interval))
@@ -126,5 +127,5 @@ func tick_mixed() -> void:
 	pos.x += main.sim_rng.randf_range(-spread, spread)
 	pos.z += main.sim_rng.randf_range(-0.5, 0.5)
 	next_deploy = main.time + float(main.params.economy.deploy_interval)
-	if main.deploy(pos, kind, route):
+	if main.deploy(main.terrain.edge_deploy_point(pos), kind, route):
 		serial += 1

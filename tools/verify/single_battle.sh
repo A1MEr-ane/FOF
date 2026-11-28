@@ -33,12 +33,12 @@ def run(log_dir, name, *args):
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
     except subprocess.TimeoutExpired as error:
         print((error.stdout or b'').decode(errors='replace'), file=sys.stderr)
-        sys.exit(f'T86 FAIL: {name} timed out')
+        sys.exit(f'SINGLE BATTLE FAIL: {name} timed out')
     lines = result.stdout.splitlines()
     errors = [line for line in lines if b'ERROR:' in line and b'Condition "ret != noErr"' not in line]
     if result.returncode != 0 or errors:
         print(result.stdout.decode(errors='replace'), file=sys.stderr)
-        sys.exit(f'T86 FAIL: {name}, exit {result.returncode}')
+        sys.exit(f'SINGLE BATTLE FAIL: {name}, exit {result.returncode}')
     return lines
 
 
@@ -49,30 +49,36 @@ with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
         if line.startswith((b'PASS ', b'T86 SUMMARY:')):
             print(line.decode())
     if b'T86 SUMMARY: 17 passed, 0 failed, 17 total' not in behavior:
-        sys.exit('T86 FAIL: behavior summary missing or incomplete')
+        sys.exit('SINGLE BATTLE FAIL: behavior summary missing or incomplete')
 
     presentation = run(logs, 'presentation', '--script', 'res://attempts/single_battle/tests/presentation.gd')
-    summary_sign = b'T86 PRESENTATION:'
+    summary_sign = b'T90 PRESENTATION: 0 failures'
     summary = [line for line in presentation if line.startswith(summary_sign)]
     if len(summary) != 1:
-        sys.exit('T86 FAIL: presentation summary missing')
+        sys.exit('SINGLE BATTLE FAIL: presentation summary missing')
     print(summary[0].decode())
 
+    replay_args = ('--', '--strategy=mixed', '--seed=7')
+    outputs = [
+        run(logs, 'replay-default', scene, *replay_args),
+        run(logs, 'replay-camera', '--script', 'res://attempts/single_battle/tests/camera_replay.gd', *replay_args),
+    ]
+    if b'T90 CAMERA REPLAY: zoomed and panned' not in outputs[1]:
+        sys.exit('SINGLE BATTLE FAIL: the camera replay did not exercise both motions')
     replays = []
-    for attempt in (1, 2):
-        output = run(logs, f'replay-{attempt}', scene, '--', '--strategy=mixed', '--seed=7')
+    for attempt, output in enumerate(outputs, 1):
         records = [line for line in output if line.startswith(prefix)]
         if len(records) != 1:
-            sys.exit(f'T86 FAIL: replay {attempt} emitted {len(records)} result records')
+            sys.exit(f'SINGLE BATTLE FAIL: replay {attempt} emitted {len(records)} result records')
         replays.append(records[0])
     if replays[0] != replays[1]:
-        sys.exit('T86 FAIL: same seed produced different SINGLE_BATTLE records')
+        sys.exit('SINGLE BATTLE FAIL: camera motion changed the same-seed SINGLE_BATTLE record')
     result = json.loads(replays[0][len(prefix):])
     kinds = ('ghost', 'assassin', 'giant', 'lich')
     if result['outcome'] not in ('WON', 'LOST') or not all(result['unit_results'][kind]['deployed'] for kind in kinds):
-        sys.exit('T86 FAIL: mixed replay did not finish or did not deploy all four undead kinds')
+        sys.exit('SINGLE BATTLE FAIL: mixed replay did not finish or did not deploy all four undead kinds')
     digest = hashlib.sha256(replays[0]).hexdigest()
-    print(f"T86 DETERMINISM: seed 7, {result['outcome']} at {result['ended_at']}s, SHA-256 {digest}")
+    print(f"T90 CAMERA DETERMINISM: seed 7, {result['outcome']} at {result['ended_at']}s, SHA-256 {digest}")
 PY
 
 exit 0

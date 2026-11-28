@@ -38,6 +38,7 @@ func _process(delta: float) -> void:
 			guard += 1
 		scenario.maybe_finish()
 	if view != null:
+		view.update_camera_and_pointer(delta)
 		view.refresh(clampf(accumulator / step, 0.0, 1.0))
 	if scenario.done and not printed:
 		printed = true

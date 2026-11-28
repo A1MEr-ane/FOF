@@ -18,7 +18,10 @@ func run_case(count: int) -> Dictionary:
 	make_world({"director": {"global_perception": true}}, false, true)
 	var start: Vector3 = vec(w.params.strategies.deploy_points.main)
 	for n in count:
-		var u = add("ghost", 0, start + w.formation_offset(n), "coast")
+		if not w.deploy(start + w.formation_offset(n)):
+			check(false, "佯攻的出发点应在边线外")
+			continue
+		var u = w.sides[0].units.back()
 		u.hp = 30.0
 	var steps := int(ceil(2.5 / float(w.params.simulation.step)))
 	for n in steps:

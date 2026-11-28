@@ -1,12 +1,9 @@
 extends RefCounted
-## 只读历史记录。hurt 回调即时记录，避免高倍速下遗漏两次 refresh 之间的伤亡。
+## 战区世界标记只读模拟状态。hurt 回调即时记录，避免高倍速下漏掉伤亡。
 var ids: Array[String] = []
 var world
-var cfg: Dictionary
-var current := "coast"
-var alerts: Array = []
-var switches: Array = []
 var latest := {}
+var labels := {}
 var counts := {}
 var seen := {}
 var last_attack := {}
@@ -15,12 +12,9 @@ var topology_cursor := 0
 
 func setup(main) -> void:
 	world = main
-	cfg = world.params.map.camera
 	for zone in world.params.map.zones:
 		ids.append(zone.id)
-	current = world.args.get("zone", cfg.initial_zone)
-	if not ids.has(current):
-		current = ids[0]
+		labels[zone.id] = zone.label
 	for id in ids:
 		counts[id] = [0, 0]
 		seen[id] = {"captures": 0, "losses": 0}
@@ -28,31 +22,21 @@ func setup(main) -> void:
 
 func on_hurt(payload: Dictionary) -> void:
 	var zone: String = world.terrain.zone_at(payload.unit.nav_pos)
-	if world.time - float(last_attack.get(zone, -100.0)) < float(cfg.alert_cooldown):
+	if world.time - float(last_attack.get(zone, -100.0)) < float(world.params.view.camera_alert_cooldown):
 		return
 	last_attack[zone] = world.time
 	add_alert(zone, "attack", "遭到攻击", world.time)
 
 func add_alert(zone: String, kind: String, message: String, at: float) -> void:
-	var offscreen := zone != current
-	var item := {"zone": zone, "kind": kind, "message": message, "time": at,
-		"offscreen": offscreen, "acknowledged_at": -1.0 if offscreen else at}
-	alerts.append(item)
-	if offscreen:
-		var priority := {"attack": 0, "reinforcement": 1, "breach": 2, "capture": 3, "loss": 4}
-		if not latest.has(zone) or int(priority[kind]) >= int(priority[latest[zone].kind]):
-			latest[zone] = item
-
-func visit(zone: String, source: String) -> void:
-	if zone != current:
-		switches.append({"time": world.time, "from": current, "to": zone, "source": source})
-	current = zone
-	for item in alerts:
-		if item.zone == zone and float(item.acknowledged_at) < 0:
-			item.acknowledged_at = world.time
-	latest.erase(zone)
+	var item := {"kind": kind, "message": message, "time": at}
+	var priority := {"attack": 0, "reinforcement": 1, "breach": 2, "capture": 3, "loss": 4}
+	if not latest.has(zone) or int(priority[kind]) >= int(priority[latest[zone].kind]):
+		latest[zone] = item
 
 func poll() -> void:
+	for id in latest.keys():
+		if world.time - float(latest[id].time) >= float(world.params.view.camera_alert_cooldown):
+			latest.erase(id)
 	for id in ids:
 		counts[id] = [0, 0]
 	for u in world.units:
@@ -67,7 +51,7 @@ func poll() -> void:
 			var key := "%s:%s:%s" % [d.time, d.from, d.to]
 			if not seen.has(key):
 				seen[key] = true
-				var message := "%s增援出发 → %s" % [cfg.zones[d.from].label, cfg.zones[d.to].label]
+				var message := "%s增援出发 → %s" % [labels[d.from], labels[d.to]]
 				add_alert(d.from, "reinforcement", message, d.time)
 				if d.to != d.from:
 					add_alert(d.to, "reinforcement", message, d.time)

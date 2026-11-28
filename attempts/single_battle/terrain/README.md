@@ -36,7 +36,7 @@ func add_battlefield(camera: Camera3D) -> void:
     battlefield.set_time(0.28)
 ```
 
-- `Terrain.load_layout() -> Dictionary` 读取 `grey_tide.json`。将 `map`、`phase_b` 和部署点合入对应的模拟参数，机位与战区用相同 ID。T86 若自行管理相机可直接读 `cameras`。
+- `Terrain.load_layout() -> Dictionary` 读取 `grey_tide.json`。将 `map`、`phase_b` 和部署点合入对应的模拟参数，地形预览使用 `cameras` 中的机位。单局使用自己的全图镜头。
 - `height_at(point: Vector3) -> float` 从地面坐标的 X/Z 取样，单位和点选可使用同一份 `surfaces` 算出等高的落脚点。是否落在可通行地面由格网判定。
 - `apply_camera(camera: Camera3D, zone_id: String) -> bool` 设置已入树相机的正交机位。未知 ID 返回 `false`。
 - `set_structure_state(id: String, state: String) -> bool` 切换已入树场景的网格状态。ID `gate` 对应 `closed`、`open`、`broken`。ID `weak_wall`、`wall_west`、`wall_east`、`wall_highland` 对应 `intact`、`breached`。未知 ID 或状态返回 `false`。城门开或破、墙段破口时同步解除相应格的阻挡。
@@ -53,7 +53,8 @@ func add_battlefield(camera: Camera3D) -> void:
 | `map.land_rects`、`map.wall_rects` | 地面矩形取并集，扣除墙、房屋和主堡等阻挡矩形。海水、浅滩以及陈设用栈桥超出格网地面的位置不可行走。 |
 | `map.gate_rect`、`map.weak_rect` | 正门与主薄弱墙的动态格区，初始阻挡来自 `wall_rects`。 |
 | `map.zones` | 每项为 `id`、`label`、中心格 `center`、归属矩形数组 `rects`、最低驻军 `min_garrison`。 |
-| `map.routes`、`deploy_points`、`map.deploy_rect` | `main`、`side`、`cave` 的路线途经格、各路默认出发格、整片部署矩形。部署点仍需满足通行判定。 |
+| `map.routes`、`deploy_points` | `main`、`side`、`cave` 的路线途经格与机器人选取出发点的参考格。 |
+| `map.deployment_line` | 世界坐标 `[x, z]` 顶点，末点自动连回首点。默认仅允许在闭合边线外侧的可走地面部署，边线本身也拒绝部署。 |
 | `map.cave_*` | `cave_a`、`cave_b` 是双向特殊连边的两端，`cave_enabled` 控制是否启用。另有通行时间（秒）、容量和入口半径。调用寻路时按兵种和阵营传洞穴许可。 |
 | `map.port`、`map.boat` | 登船集结格、船的海岸侧定位格。撤离途径走到 `port`。 |
 | `phase_b` | 洞穴许可 `cave_permission`，刺客攀爬起终格 `cliff_entry`、`cliff_exit` 和耗时 `cliff_seconds`。额外可破墙每项为 `{id, rect, hp}`。攀爬是兵种专用连边。 |

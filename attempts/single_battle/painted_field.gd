@@ -24,16 +24,6 @@ func setup(main) -> void:
 	if not scene_path.is_empty():
 		imported = (load(scene_path) as PackedScene).instantiate() as Node3D
 		add_child(imported)
-		var deploy: Array = world.params.map.deploy_rect
-		var outline := Ink.new()
-		var color := Color("#527d71")
-		var y := float(world.params.map.base_height) + 0.06
-		var near := Vector3(float(deploy[0]) + 0.15, y, float(deploy[1]) + 0.15)
-		var far := Vector3(near.x + float(deploy[2]) - 0.3, y, near.z + float(deploy[3]) - 0.3)
-		var corners := [near, Vector3(far.x, y, near.z), far, Vector3(near.x, y, far.z)]
-		for i in corners.size():
-			outline.stroke(corners[i], corners[(i + 1) % corners.size()], 0.055, color)
-		outline.instance(self, "登陆区", ink)
 	else:
 		build_fallback()
 	build_banners()
@@ -73,9 +63,6 @@ func build_fallback() -> void:
 				var side := Vector3(direction.y, 0, -direction.x) * 0.5
 				var drop := Vector3.DOWN * (y - neighbor_height)
 				land.quad(edge - side, edge + side, edge + side + drop, edge - side + drop, color.darkened(0.23 + variation))
-			if map.in_rect(p, cfg.deploy_rect):
-				land.quad(Vector3(x + 0.025, y + 0.01, z + 0.025), Vector3(x + 0.975, y + 0.01, z + 0.025),
-					Vector3(x + 0.975, y + 0.01, z + 0.975), Vector3(x + 0.025, y + 0.01, z + 0.975), color.lerp(Color("#527266"), 0.6))
 	for route in cfg.routes:
 		var points: Array = cfg.routes[route]
 		for i in range(1, points.size()):

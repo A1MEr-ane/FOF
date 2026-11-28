@@ -2,8 +2,8 @@ extends SceneTree
 
 const Layout := preload("res://attempts/single_battle/terrain/terrain.gd")
 const Ground := preload("res://attempts/single_battle/terrain/ground.gd")
-const BattleMap := preload("res://proto/siege/siege_map.gd")
-const Metrics := preload("res://proto/siege/siege_metrics.gd")
+const BattleMap := preload("res://attempts/single_battle/siege_map.gd")
+const Metrics := preload("res://attempts/single_battle/siege_metrics.gd")
 const TERRAIN := preload("res://attempts/single_battle/terrain/grey_tide.tscn")
 
 var _failures := 0
@@ -18,7 +18,7 @@ func _verify() -> void:
 	var map: Dictionary = layout.map
 	var battle := BattleMap.new()
 	const SPEED := 2.0
-	battle.setup({"map": map, "units": {"ghost": {"speed": SPEED}}})
+	battle.setup({"map": map, "phase_b": layout.phase_b, "units": {"ghost": {"speed": SPEED}}})
 	var terrain := TERRAIN.instantiate() as Layout
 	root.size = Vector2i(1280, 720)
 	root.add_child(terrain)
