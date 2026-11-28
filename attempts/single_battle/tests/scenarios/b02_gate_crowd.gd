@@ -25,10 +25,10 @@ func build() -> void:
 	blocker.speed = 0.0
 	var start: Vector3 = vec(w.params.strategies.deploy_points.main)
 	for n in 10:
-		var u = add("ghost", 0, start + w.formation_offset(n), "coast")
-		u.route = "main"
-		u.initial_route = "main"
-		u.stage = 0
+		if not w.deploy(start + w.formation_offset(n), "ghost", "main"):
+			check(false, "主路队列的出发点应在边线外")
+			continue
+		var u = w.sides[0].units.back()
 		u.hp = 20.0
 		ghosts.append(u)
 		last_pos[u.id] = u.nav_pos

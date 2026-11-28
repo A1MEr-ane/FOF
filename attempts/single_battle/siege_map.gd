@@ -22,6 +22,8 @@ var flow_repairs := 0
 var repaired_cells := 0
 var topology_events: Array = []
 var battle_cells := {}
+var deployment_line := PackedVector2Array()
+var exterior_cells := PackedVector3Array()
 var surfaces: Array[Dictionary] = []
 var top_height := 0.0
 
@@ -29,6 +31,8 @@ func setup(params: Dictionary) -> void:
 	cfg = params.map
 	width = int(cfg.width)
 	depth = int(cfg.depth)
+	for coordinate in cfg.deployment_line:
+		deployment_line.append(Vector2(coordinate[0], coordinate[1]))
 	top_height = maxf(float(cfg.highland_height), maxf(float(cfg.keep_height), float(cfg.base_height)))
 	for region: Dictionary in cfg.get("surfaces", []):
 		var rim := PackedVector2Array()
@@ -70,10 +74,13 @@ func setup(params: Dictionary) -> void:
 	var openings := rect_cells(cfg.gate_rect) + rect_cells(cfg.weak_rect)
 	for wall in params.phase_b.get("breakable_walls", []):
 		openings.append_array(rect_cells(wall.rect))
-	for t in rect_cells(cfg.deploy_rect):
-		if walkable(t):
-			battle_cells[index(t)] = true
-			frontier.append(index(t))
+	for i in land.size():
+		if land[i] == 0 or not outside_deployment_line(point(i)):
+			continue
+		exterior_cells.append(point(i))
+		if blocked[i] == 0:
+			battle_cells[i] = true
+			frontier.append(i)
 	var cursor := 0
 	while cursor < frontier.size():
 		var i: int = frontier[cursor]
@@ -94,6 +101,29 @@ func setup(params: Dictionary) -> void:
 
 func battle_reachable(p: Vector3) -> bool:
 	return is_walkable_at(p) and battle_cells.has(index(tile(p)))
+
+func outside_deployment_line(p: Vector3) -> bool:
+	return not Geometry2D.is_point_in_polygon(Vector2(p.x, p.z), deployment_line)
+
+func edge_deploy_point(hint: Vector3) -> Vector3:
+	var target := Vector2(hint.x, hint.z)
+	var closest := Vector2.ZERO
+	var distance := INF
+	for i in deployment_line.size():
+		var on_line := Geometry2D.get_closest_point_to_segment(target, deployment_line[i], deployment_line[(i + 1) % deployment_line.size()])
+		var separation := target.distance_squared_to(on_line)
+		if separation < distance:
+			closest = on_line
+			distance = separation
+	var best := Vector3.INF
+	distance = INF
+	for cell in exterior_cells:
+		var point_2d := Vector2(cell.x, cell.z)
+		var score := closest.distance_squared_to(point_2d)
+		if score < distance and is_walkable_at(cell):
+			best = cell
+			distance = score
+	return best
 
 static func vec(a: Array) -> Vector3:
 	return Vector3(float(a[0]) + 0.5, 0, float(a[1]) + 0.5)

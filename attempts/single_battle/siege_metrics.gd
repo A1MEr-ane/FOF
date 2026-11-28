@@ -25,7 +25,7 @@ static func describe(world) -> Dictionary:
 		var probe = Map.new()
 		probe.setup(params)
 		probe.change(params.map.gate_rect if name == "main" else params.map.weak_rect, true, 0, "probe")
-		var points: Array = [probe.vec(params.strategies.deploy_points[name])]
+		var points: Array = [probe.edge_deploy_point(probe.vec(params.strategies.deploy_points[name]))]
 		for p in params.map.routes[name]:
 			points.append(probe.vec(p))
 		var elapsed := 0.0
@@ -69,9 +69,11 @@ static func describe(world) -> Dictionary:
 	return {"grid_dimensions": [m.width, m.depth], "walkable_bounds_dimensions": [high.x - low.x + 1, high.y - low.y + 1], "land_area": land_area, "walkable_area_closed": area, "walkable_area_all_breached": area + m.rect_cells(params.map.gate_rect).size() + m.rect_cells(params.map.weak_rect).size(), "routes": routes, "defender_routes": support, "weak_wall": {"hp": params.structures.weak_hp, "damage_per_ghost_second": params.structures.damage_per_second, "minimum_attackers": params.structures.weak_min_attackers, "three_ghost_seconds": snappedf(float(params.structures.weak_hp) / (float(params.structures.damage_per_second) * 3), 0.001), "solo_seconds": snappedf(float(params.structures.weak_hp) / float(params.structures.damage_per_second), 0.001)}}
 
 static func path_points(map, start: Vector3, goal: Vector3) -> Array:
+	if not start.is_finite() or not map.is_walkable_at(start):
+		return []
 	var f: Dictionary = map.field(goal, false)
 	var i: int = map.index(map.tile(start))
-	if not map.is_walkable_at(start) or f.dist[i] >= float(map.cfg.flow_infinity):
+	if f.dist[i] >= float(map.cfg.flow_infinity):
 		return []
 	var points: Array = [start]
 	for n in map.land.size():

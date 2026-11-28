@@ -13,19 +13,14 @@ static func apply_terrain(params: Dictionary, args: Dictionary) -> String:
 	var doc = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not doc is Dictionary or int(doc.get("schema_version", 0)) != 1 or not doc.get("map") is Dictionary:
 		return "通行数据需要 schema_version=1 和 map 对象 " + path
-	for key in ["width", "depth", "land_rects", "wall_rects", "zones", "gate_rect", "weak_rect", "deploy_rect", "routes", "port", "boat", "cave_a", "cave_b"]:
+	for key in ["width", "depth", "land_rects", "wall_rects", "zones", "gate_rect", "weak_rect", "deployment_line", "routes", "port", "boat", "cave_a", "cave_b"]:
 		if not doc.map.has(key):
 			return "通行数据缺少 map." + key
-	if not doc.map.zones is Array or doc.map.zones.is_empty() or not doc.get("cameras") is Dictionary:
-		return "通行数据的战区或机位结构无效"
-	var cameras := {}
+	if not doc.map.zones is Array or doc.map.zones.is_empty():
+		return "通行数据缺少战区"
 	for zone in doc.map.zones:
-		if not zone is Dictionary or not zone.has("id") or not doc.cameras.get(zone.id) is Dictionary:
-			return "每个通行数据战区需要对应的机位"
-		var pose: Dictionary = doc.cameras[zone.id]
-		if not pose.get("focus") is Array or pose.focus.size() != 3 or not pose.has("yaw") or not pose.has("pitch") or float(pose.get("size", 0)) <= 0.0:
-			return "通行数据的机位无效 " + str(zone.id)
-		cameras[zone.id] = pose.merged({"distance": 75.0, "label": zone.label})
+		if not zone is Dictionary or not zone.has("id") or not zone.has("label"):
+			return "通行数据战区需要 id 和 label"
 	if not doc.get("phase_b") is Dictionary or not doc.get("deploy_points") is Dictionary or not doc.get("surfaces") is Array:
 		return "通行数据缺少 phase_b、deploy_points 或 surfaces"
 	if path == NAVIGATION and not ResourceLoader.exists(TERRAIN_SCENE, "PackedScene"):
@@ -33,7 +28,6 @@ static func apply_terrain(params: Dictionary, args: Dictionary) -> String:
 	merge(params.map, doc.map)
 	merge(params.phase_b, doc.phase_b)
 	merge(params.strategies.deploy_points, doc.deploy_points)
-	params.map.camera.zones = cameras
 	params.map.surfaces = doc.surfaces
 	if path == NAVIGATION:
 		params.view.terrain_scene = TERRAIN_SCENE

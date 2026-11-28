@@ -135,12 +135,7 @@
       1,
       3
     ],
-    "deploy_rect": [
-      4,
-      38,
-      48,
-      7
-    ],
+    "deployment_line": [[3, 17], [23, 17], [23, 3], [42, 3], [42, 12], [49, 12], [49, 17.5], [47.3, 18], [47.3, 21], [49, 22], [49, 32], [36, 32], [33, 35.2], [25, 35.2], [22, 33], [14, 34], [11, 36.4], [7, 37], [3, 36]],
     "cave_enabled": true,
     "cave_a": [
       45,
@@ -296,60 +291,6 @@
     "cave_entry_radius": 0.8,
     "path_arrival_radius": 0.22,
     "direct_path_radius": 2,
-    "camera": {
-      "initial_zone": "coast",
-      "alert_cooldown": 8.0,
-      "zones": {
-        "coast": {
-          "label": "海岸",
-          "focus": [
-            27,
-            0.3,
-            37
-          ],
-          "yaw": 0,
-          "pitch": 49,
-          "distance": 75,
-          "size": 26
-        },
-        "highland": {
-          "label": "高地",
-          "focus": [
-            11,
-            0.8,
-            25
-          ],
-          "yaw": -38,
-          "pitch": 52,
-          "distance": 60,
-          "size": 16
-        },
-        "plaza": {
-          "label": "外城广场",
-          "focus": [
-            31,
-            0.5,
-            22
-          ],
-          "yaw": 8,
-          "pitch": 52,
-          "distance": 65,
-          "size": 18
-        },
-        "keep": {
-          "label": "主堡",
-          "focus": [
-            33,
-            0.65,
-            11
-          ],
-          "yaw": 24,
-          "pitch": 52,
-          "distance": 60,
-          "size": 17
-        }
-      }
-    },
     "water_fall_depth": 0.65
   },
   "structures": {
@@ -727,22 +668,12 @@
       1440,
       900
     ],
-    "camera_focus": [
-      27,
-      0,
-      25
-    ],
-    "camera_size": 56,
     "camera_distance": 75,
-    "camera_pitch": 52,
-    "camera_yaw": 0,
-    "rotation_speed": 1.3,
-    "drag_speed": 0.008,
-    "zoom_factor": 1.1,
-    "zoom_limits": [
-      25,
-      85
-    ],
+    "camera_pitch": 53,
+    "camera_yaw": -7,
+    "camera_alert_cooldown": 8,
+    "zoom_factor": 1.16,
+    "closest_unit_pixels_at_1080p": 90,
     "wall_height": 1.9,
     "unit_height": 0.65,
     "cavalry_height": 0.95,
