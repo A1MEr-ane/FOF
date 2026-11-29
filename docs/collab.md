@@ -95,3 +95,4 @@ reason: 只在 needs_claude 为 true 时填，写清要 Claude 决定什么
 
 ## 8. GitHub 备份
 - 远程：https://github.com/A1MEr-ane/undead-prince（私有）。每次提交后由 `.git/hooks/post-commit` 在后台静默推送（结果在 `.git/push.log`）；钩子不随仓库同步。
+- （2026-11-29）run_agent 的自动提交可能漏掉执行者最后改的文件（T97 漏了 6 个核心脚本，合并后 main 测试失败）。合并前先在任务 worktree 里跑 `git status --short`，有未提交改动就先补提交再合并。
