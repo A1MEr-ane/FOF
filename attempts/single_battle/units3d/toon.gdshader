@@ -3,7 +3,8 @@ render_mode unshaded, cull_back, shadows_disabled, fog_disabled;
 
 #include "bone_atlas.gdshaderinc"
 
-uniform vec4 rim_color : source_color = vec4(0.36, 0.83, 0.73, 1.0);
+uniform vec4 rim_color : source_color = vec4(0.30, 0.86, 0.75, 1.0);
+uniform float rim_strength : hint_range(0.0, 1.0) = 0.84;
 varying vec3 facing_world;
 varying vec3 palette;
 
@@ -14,7 +15,7 @@ vec3 linear_to_srgb(vec3 value) {
 
 void vertex() {
 	if (crowd) {
-		deform(VERTEX, NORMAL, CUSTOM0, CUSTOM1.x, INSTANCE_CUSTOM.xyz);
+		deform(VERTEX, NORMAL, CUSTOM0, CUSTOM1.x, INSTANCE_CUSTOM.xy);
 	}
 	facing_world = MODEL_NORMAL_MATRIX * NORMAL;
 	palette = COLOR.rgb;
@@ -30,13 +31,14 @@ void fragment() {
 	if (light > 0.56) {
 		band = vec3(1.09, 1.05, 1.01);
 	}
-	float emissive = 1.0 - step(0.5, UV.y);
+	// glTF flips Blender's V axis, putting the painted glow mask above 0.5.
+	float emissive = step(0.5, UV.y);
 	vec3 base = palette * mix(band, vec3(1.12, 1.18, 1.16), emissive);
 	if (OUTPUT_IS_SRGB) {
 		base = linear_to_srgb(base);
 	}
-	float edge = smoothstep(0.68, 0.94, 1.0 - abs(normalize(NORMAL).z));
-	float backlight = smoothstep(0.06, 0.70, dot(n, normalize(vec3(-0.60, 0.57, -0.42))));
+	float edge = smoothstep(0.43, 0.84, 1.0 - abs(normalize(NORMAL).z));
+	float backlight = smoothstep(-0.45, 0.32, -light);
 	float rim_mask = 1.0 - step(0.5, UV.x);
-	ALBEDO = mix(base, rim_color.rgb, rim_mask * edge * backlight * 0.38);
+	ALBEDO = mix(base, rim_color.rgb, rim_mask * edge * backlight * rim_strength);
 }

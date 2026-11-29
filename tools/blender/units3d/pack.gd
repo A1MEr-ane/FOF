@@ -42,5 +42,5 @@ func _pack(source: String, id: String) -> Error:
 	if metadata.is_empty() or output == null:
 		return ERR_CANT_CREATE
 	output.store_string(metadata)
-	print("T91 PACK " + id)
+	print("UNIT3D PACK " + id)
 	return OK
