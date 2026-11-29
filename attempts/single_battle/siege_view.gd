@@ -6,7 +6,9 @@ const Map = preload("res://attempts/single_battle/siege_map.gd")
 const InkMesh = preload("res://attempts/single_battle/style_frame/ink_mesh.gd")
 const PaintedField = preload("res://attempts/single_battle/painted_field.gd")
 const Sprites = preload("res://attempts/single_battle/battle_sprites.gd")
+const Units3D = preload("res://attempts/single_battle/battle_units3d.gd")
 const Soldier = preload("siege_unit.gd")
+const ENTRANCE_FX := "res://attempts/single_battle/units3d/entrance_fx.gd"
 const INK := Color("#131c2a")
 const GOLD := Color("#c6aa74")
 const TEXT := Color("#ece5d5")
@@ -16,6 +18,9 @@ const DEPLOYMENT_LINE_PIXELS := 1.5
 const DEPLOYMENT_SWITCH_SECONDS := 0.15
 const T98_SHOTS := ["01-zombie-selected.png", "02-giant-selected.png", "03-assassin-selected.png", "04-forbidden-flash.png"]
 const FULL_MAP_SHOTS := ["01-full-map.png", "02-deploying-zombie.png", "03-gate.png", "04-keep.png"]
+const T105_FIELD_SHOTS := ["01-overview.png", "02-mid.png", "03-close.png"]
+const T105_DEPLOY_X := [25.5, 27.1, 28.7, 30.3, 32.2]
+const T105_SPAWN_FRAMES := 6
 const OVERVIEW_ZONES := ["keep", "plaza", "coast"]
 const CARDS := [
 	["ghost", "普通丧尸", "残躯再起"],
@@ -30,6 +35,8 @@ var camera := BattleCamera.new()
 var field: Node3D
 var observer := Observer.new()
 var sprites := Sprites.new()
+var units3d: Units3D
+var entrance_fx: Script
 var panel_style: StyleBoxFlat
 var interface: Control
 var spell_button: Button
@@ -72,6 +79,8 @@ var shot_index := 0
 var shot_pending := false
 var screenshot_dir := ""
 var capture_preset := ""
+var spawn_frames: Array[Image] = []
+var combat_focus := Vector3.ZERO
 
 func setup(world) -> void:
 	main = world
@@ -93,6 +102,12 @@ func setup(world) -> void:
 		if not deployment_outline_points.has(area):
 			deployment_outline_points[area] = build_deployment_outline(area.edges)
 	sprites.setup()
+	if not main.args.has("sprites"):
+		units3d = Units3D.new()
+		add_child(units3d)
+		units3d.setup(main.params.view.sprite_heights)
+	if ResourceLoader.exists(ENTRANCE_FX, "GDScript"):
+		entrance_fx = load(ENTRANCE_FX)
 	preview = ring(FIRE, 1.0)
 	rally_ring = ring(GOLD, float(main.params.economy.rally_radius))
 	for name in ["frenzy", "weakness"]:
@@ -122,6 +137,11 @@ func setup(world) -> void:
 		elif capture_preset in ["t100", "t102"]:
 			shot_times = [0, 0, 0, 0]
 			default_dir = "res://shots/" + capture_preset
+		elif capture_preset == "t105":
+			shot_times = [0, 0.13, 0.26, 0.39, 0.62, 0.92, 6.2, 6.2, 6.2]
+			default_dir = "res://shots/t105"
+			if main.bot != null:
+				main.bot.next_deploy = 1.0
 		screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path(default_dir)))
 		var error := DirAccess.make_dir_recursive_absolute(screenshot_dir)
 		if error != OK:
@@ -642,11 +662,14 @@ func place_zone_label(id: String, zoom: float, opacity: float, occupied: Array[R
 	place_map_label(marker, ground(main.zone_point(id)) + Vector3.UP * 2.7, opacity, occupied)
 
 func refresh_units(alpha: float) -> void:
+	if units3d != null:
+		units3d.begin_frame(main.units)
 	for u: Soldier in main.units:
+		var modeled := units3d != null and units3d.models.has(u.kind)
 		var death_length := 0.0
 		var dead := false
 		if not u.alive and not u.escaped and u.anim_name == "death":
-			death_length = float(sprites.clip_for(u.kind, "death").get("duration", 0.45))
+			death_length = action_seconds(u, "death", modeled)
 			dead = main.time < u.death_at + death_length
 		var bones: bool = not dead and not u.alive and u.bones_until > main.time
 		var visible_here: bool = (u.alive and (u.cave_until < 0.0 or u.transit_kind == "cliff")) or bones or dead
@@ -658,7 +681,9 @@ func refresh_units(alpha: float) -> void:
 		if not actors.has(u.id):
 			var root := Node3D.new()
 			add_child(root)
-			var sprite := sprite_node(root)
+			var sprite: Sprite3D
+			if not modeled:
+				sprite = sprite_node(root)
 			var stun := sprite_node(root)
 			stun.texture = sprites.sample_tiles.stun
 			stun.pixel_size = 0.005
@@ -666,63 +691,110 @@ func refresh_units(alpha: float) -> void:
 			stun.offset = Vector2(0, 0)
 			actors[u.id] = {"root": root, "sprite": sprite, "stun": stun}
 		var actor: Dictionary = actors[u.id]
-		var sprite: Sprite3D = actor.sprite
 		var action := "idle"
 		var clock: float = main.time
-		if dead:
+		if u.entrance_until >= 0.0:
+			action = "spawn"
+			clock = clampf(inverse_lerp(u.spawn_time, u.entrance_until, main.time), 0.0, 1.0)
+		elif dead:
 			action = "death"
 			clock = main.time - u.death_at
 		elif bones:
 			action = "bone_pile"
 		else:
-			action = pose_for(u)
+			action = pose_for(u, modeled)
 			clock = main.time + float(u.id) * 0.13 if action in ["idle", "walk", "retreat", "stealth"] else u.anim_t
 			if action == "hurt":
 				clock = float(main.params.combat.animation_lengths.hurt) - (u.hurt_until - main.time)
-		var art := sprites.appearance(u.kind, action, clock)
-		var texture: Texture2D = art.texture
-		var height := float(main.params.view.sprite_heights[u.kind])
-		var facing: Vector3 = -u.facing if not art.faces_right else u.facing
-		var flipped := camera.basis.x.dot(facing) < 0
-		var foot: Vector2 = art.foot
-		var offset := Vector2(texture.get_width() * 0.5 - foot.x, foot.y - texture.get_height() * 0.5)
-		offset.x *= -1.0 if flipped else 1.0
-		sprite.texture = texture
-		sprite.pixel_size = height / float(art.height)
-		sprite.offset = offset
-		sprite.flip_h = flipped
-		var hop := 0.0
-		var tilt := 0.0
-		if not bones and not sprites.atlases.has(u.kind):
-			if action in ["walk", "charge", "retreat", "stealth"]:
-				hop = absf(sin(u.walked * 3.9)) * float(main.params.combat.hop_height)
-			elif action in ["attack", "backstab", "slam", "sweep", "cast", "hurt", "parry", "charge_impact"]:
-				tilt = sin(clampf(clock * 4.0, 0, PI)) * 0.19 * (-1 if flipped else 1)
-			elif action in ["fall", "down", "death", "launch"]:
-				tilt = -1.05 * smoothstep(0.01, 0.24, clock)
 		var root: Node3D = actor.root
+		var point := u.previous_pos.lerp(u.nav_pos, alpha)
+		var position: Vector3 = field.display_position(point)
+		var height := float(main.params.view.sprite_heights[u.kind])
+		var stealth: bool = u.kind == "assassin" and not main.phase_b.visible(u) and u.alive and action != "spawn"
 		root.basis = camera.basis
-		root.position = field.display_position(u.previous_pos.lerp(u.nav_pos, alpha)) + Vector3.UP * hop
-		sprite.rotation.z = tilt
-		var tint: Color = field.sprite_light
-		if bones:
-			tint = Color("#afbaa8")
-		elif u.kind == "assassin" and not main.phase_b.visible(u):
-			tint.a = 0.53
-		if u.rallying:
-			tint = tint.lerp(Color("#f1dab1", tint.a), 0.35)
-		if main.time < u.frenzy_until:
-			tint = tint.lerp(effect_color("frenzy"), 0.35)
-		elif main.time < u.weakness_until:
-			tint = tint.lerp(effect_color("weakness"), 0.35)
-		if dead and u.bones_until < 0.0:
-			tint.a *= 1.0 - smoothstep(death_length * 0.72, death_length, clock)
-		sprite.modulate = tint
+		root.position = position
 		actor.stun.visible = u.targetable() and (u.fall_stun_until > main.time
 			or (u.faction == 1 and u.stun_until > main.time and u.spell_stun_until > main.time))
 		actor.stun.position.y = height * 0.88
+		if modeled:
+			var surface := Vector3.INF
+			if main.terrain.is_land_at(point):
+				surface = field.display_position(ground(point))
+			if action == "idle" and stealth:
+				action = "stealth"
+			var phase := model_phase(u, action, clock, height)
+			if dead and u.bones_until < 0.0:
+				position.y -= height * 0.42 * smoothstep(0.72, 1.0, phase)
+			units3d.push(u, action, phase, position, surface, height, stealth)
+		else:
+			refresh_sprite(u, actor.sprite, action, clock, height, dead, bones, death_length, stealth)
+	if units3d != null:
+		units3d.end_frame()
 
-func pose_for(u) -> String:
+func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, height: float,
+		dead: bool, bones: bool, death_length: float, stealth: bool) -> void:
+	var art := sprites.appearance(u.kind, "idle" if action == "spawn" else action, 0.0 if action == "spawn" else clock)
+	var texture: Texture2D = art.texture
+	var facing: Vector3 = -u.facing if not art.faces_right else u.facing
+	var flipped := camera.basis.x.dot(facing) < 0
+	var foot: Vector2 = art.foot
+	var offset := Vector2(texture.get_width() * 0.5 - foot.x, foot.y - texture.get_height() * 0.5)
+	offset.x *= -1.0 if flipped else 1.0
+	sprite.texture = texture
+	sprite.pixel_size = height / float(art.height)
+	sprite.offset = offset
+	sprite.flip_h = flipped
+	var hop := 0.0
+	var tilt := 0.0
+	if not bones and not sprites.atlases.has(u.kind):
+		if action in ["walk", "charge", "retreat", "stealth"]:
+			hop = absf(sin(u.walked * 3.9)) * float(main.params.combat.hop_height)
+		elif action in ["attack", "backstab", "slam", "sweep", "cast", "hurt", "parry", "charge_impact"]:
+			tilt = sin(clampf(clock * 4.0, 0, PI)) * 0.19 * (-1 if flipped else 1)
+		elif action in ["fall", "down", "death", "launch"]:
+			tilt = -1.05 * smoothstep(0.01, 0.24, clock)
+	sprite.scale = Vector3.ONE
+	if action == "spawn":
+		var deformation := Units3D.emergence(clock, height)
+		sprite.scale = Vector3(deformation.x, deformation.y, 1.0)
+		hop = deformation.w
+		if u.kind == "ghost":
+			tilt = (u.id % 3 - 1) * sin(PI * clock) * 0.13
+	var root := sprite.get_parent() as Node3D
+	root.position.y += hop
+	sprite.rotation.z = tilt
+	var tint: Color = field.sprite_light
+	if bones:
+		tint = Color("#afbaa8")
+	elif stealth:
+		tint.a = 0.53
+	if u.rallying:
+		tint = tint.lerp(Color("#f1dab1", tint.a), 0.35)
+	if main.time < u.frenzy_until:
+		tint = tint.lerp(effect_color("frenzy"), 0.35)
+	elif main.time < u.weakness_until:
+		tint = tint.lerp(effect_color("weakness"), 0.35)
+	if dead and u.bones_until < 0.0:
+		tint.a *= 1.0 - smoothstep(death_length * 0.72, death_length, clock)
+	sprite.modulate = tint
+
+func model_phase(u: Soldier, action: String, clock: float, height: float) -> float:
+	match action:
+		"spawn": return clock
+		"idle": return fposmod(clock, 1.0)
+		"walk", "retreat", "stealth", "charge": return fposmod(u.walked / height + float(u.id) * 0.13, 1.0)
+		"launch": return clampf(u.anim_t / (u.falling_until - u.fall_started), 0.0, 1.0)
+	return clock / action_seconds(u, action, true)
+
+func action_seconds(u: Soldier, action: String, modeled: bool) -> float:
+	var fallback := 0.45 if action == "death" else 0.48
+	if not modeled:
+		return float(sprites.clip_for(u.kind, action).get("duration", fallback))
+	if action == "reassemble":
+		action = "rise"
+	return float(main.params.combat.animation_lengths.get(action, Units3D.ACTION_LENGTHS.get(action, fallback)))
+
+func pose_for(u, modeled := false) -> String:
 	if u.falling_until >= 0: return "launch"
 	if u.cave_until >= 0 and u.transit_kind == "cliff": return "stealth"
 	if u.retreating: return "retreat"
@@ -732,7 +804,7 @@ func pose_for(u) -> String:
 	if main.time < u.hurt_until: return "hurt"
 	if u.charge_target != null: return "charge"
 	if u.anim_name in ["attack", "shoot", "backstab", "slam", "sweep", "cast", "parry", "clash", "charge_impact"]:
-		var duration := float(sprites.clip_for(u.kind, u.anim_name).get("duration", 0.48))
+		var duration := action_seconds(u, u.anim_name, modeled)
 		if u.anim_t < duration:
 			return u.anim_name
 	if u.walk_dir.length_squared() > 0.03:
@@ -750,11 +822,16 @@ func refresh_effects() -> void:
 		var a: Vector3 = fx.from
 		var b: Vector3 = fx.to
 		var kind: String = fx.kind
+		if kind == "entrance" and entrance_fx != null:
+			if not effect_nodes.has(key):
+				entrance_fx.play(self, StringName(Sprites.FOLDERS[fx.unit_kind]), field.display_position(a))
+				effect_nodes[key] = null
+			continue
 		if not effect_nodes.has(key):
 			var sprite := sprite_node(self)
 			var tile := "clash"
 			match kind:
-				"fire_bolt", "fire_impact", "reassemble", "frenzy", "weakness": tile = "fire"
+				"fire_bolt", "fire_impact", "reassemble", "frenzy", "weakness", "entrance": tile = "fire"
 				"dust", "sweep": tile = "dust"
 			sprite.texture = sprites.sample_tiles[tile]
 			sprite.pixel_size = 0.009 if kind == "fire_impact" else 0.005
@@ -767,14 +844,18 @@ func refresh_effects() -> void:
 		sprite.modulate = effect_color(kind)
 		sprite.modulate.a = 1.0 - smoothstep(0.25, 1.0, age) if kind != "fire_bolt" else 1.0
 		sprite.scale = Vector3.ONE * (0.75 + age * 0.65)
+		if kind == "entrance":
+			sprite.position = field.display_position(a) + Vector3.UP * 0.22
+			sprite.scale = Vector3.ONE * (0.92 + age * 0.75) * (1.4 if fx.unit_kind == "giant" else 1.0)
 	for key in effect_nodes.keys():
 		if not active.has(key):
-			effect_nodes[key].queue_free()
+			if effect_nodes[key] != null:
+				effect_nodes[key].queue_free()
 			effect_nodes.erase(key)
 
 static func effect_color(kind: String) -> Color:
 	match kind:
-		"frenzy", "reassemble", "fire_bolt", "fire_impact": return Color("#71ecc6")
+		"frenzy", "reassemble", "fire_bolt", "fire_impact", "entrance": return Color("#71ecc6")
 		"weakness": return Color("#c1ade0")
 		"backstab", "clash", "arrow": return Color("#fae0a0")
 		_: return Color.WHITE
@@ -815,6 +896,9 @@ func capture_if_due() -> void:
 	if not next_shot_due():
 		return
 	shot_pending = true
+	if capture_preset == "t105":
+		await capture_t105()
+		return
 	if capture_preset in ["t100", "t102"]:
 		match shot_index:
 			1:
@@ -889,3 +973,73 @@ func capture_if_due() -> void:
 	shot_pending = false
 	if capture_preset in ["t90", "t93", "t94", "t98", "t100", "t102"] and shot_index == shot_times.size():
 		get_tree().quit()
+
+func capture_t105() -> void:
+	var path := ""
+	var spawning := shot_index < T105_SPAWN_FRAMES
+	if spawning:
+		if shot_index == 0 and not deploy_for_capture("giant", T105_DEPLOY_X[4]):
+			return
+		if shot_index < 4 and not deploy_for_capture("ghost", T105_DEPLOY_X[shot_index]):
+			return
+		camera.set_pose(ground(Vector3(29, 0, 37.5)), camera.closest_size)
+	else:
+		var battle_shot := shot_index - T105_SPAWN_FRAMES
+		match battle_shot:
+			0:
+				combat_focus = capture_combat_focus()
+				camera.set_pose(Vector3(main.terrain.width * 0.5, 0, main.terrain.depth * 0.5), camera.full_size)
+			1:
+				camera.set_pose(combat_focus, lerpf(camera.closest_size, camera.full_size, 0.32))
+			2:
+				camera.set_pose(combat_focus, camera.closest_size)
+		path = screenshot_dir.path_join(T105_FIELD_SHOTS[battle_shot])
+	preview.hide()
+	rejected_cursor.hide()
+	refresh()
+	await RenderingServer.frame_post_draw
+	var image := get_viewport().get_texture().get_image()
+	if image == null or image.is_empty():
+		main.fail("T105 截图无法读取视口")
+		return
+	if spawning:
+		var size := image.get_size()
+		var crop := Rect2i(Vector2i(size.x / 16, size.y / 9), Vector2i(size.x * 7 / 8, size.y * 2 / 3))
+		spawn_frames.append(image.get_region(crop))
+		if spawn_frames.size() == T105_SPAWN_FRAMES:
+			var frame_size := crop.size
+			image = Image.create_empty(frame_size.x * 3, frame_size.y * 2, false, image.get_format())
+			for index in spawn_frames.size():
+				image.blit_rect(spawn_frames[index], Rect2i(Vector2i.ZERO, frame_size),
+					Vector2i(index % 3 * frame_size.x, index / 3 * frame_size.y))
+			path = screenshot_dir.path_join("04-spawn.png")
+			spawn_frames.clear()
+	if not path.is_empty():
+		if image.save_png(path) != OK:
+			main.fail("T105 无法保存 " + path)
+			return
+		print("SHOT " + path)
+	shot_index += 1
+	shot_pending = false
+	if shot_index == shot_times.size():
+		get_tree().quit()
+
+func deploy_for_capture(kind: String, x: float) -> bool:
+	var p: Vector3 = main.terrain.nearest_deploy_point(Vector3(x, 0, 37.5), kind)
+	if main.deploy(p, kind, "main"):
+		return true
+	main.fail("T105 无法部署截图队列中的 " + kind)
+	return false
+
+func capture_combat_focus() -> Vector3:
+	var focus := Vector3(29, 0, 31)
+	var best := -1
+	for unit: Soldier in main.sides[0].units:
+		if not unit.targetable() or unit.enemy_dist > 2.0:
+			continue
+		var point := unit.nav_pos.lerp(unit.enemy.nav_pos, 0.5)
+		var density: int = main.nearby_count(point, 3.0, 0) + main.nearby_count(point, 3.0, 1)
+		if density > best:
+			focus = point
+			best = density
+	return focus

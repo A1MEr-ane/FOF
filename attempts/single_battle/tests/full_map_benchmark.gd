@@ -1,5 +1,5 @@
 extends SceneTree
-## godot --path . --script res://attempts/single_battle/tests/full_map_benchmark.gd
+## godot --path . --disable-vsync --script res://attempts/single_battle/tests/full_map_benchmark.gd
 ## godot --headless --path . --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --cpu
 
 const Battle := preload("res://attempts/single_battle/main.tscn")
@@ -17,8 +17,9 @@ func _initialize() -> void:
 
 func run() -> void:
 	var cpu := OS.get_cmdline_user_args().has("--cpu")
+	var sprites := OS.get_cmdline_user_args().has("--sprites")
 	if not cpu and (DisplayServer.get_name() == "headless" or RenderingServer.get_current_rendering_driver_name() == "dummy"):
-		printerr("T100 FPS requires a graphical Godot session")
+		printerr("T105 FPS requires a graphical Godot session")
 		quit(2)
 		return
 	root.size = Vector2i(1280, 720)
@@ -45,7 +46,8 @@ func run() -> void:
 		var point: Vector3 = points[choice]
 		points[choice] = points[index]
 		points[index] = point
-		world.spawn("ghost", 0, point, world.terrain.zone_at(point))
+		var kind := "giant" if index % 14 == 0 else "ghost"
+		world.spawn(kind, 0, point, world.terrain.zone_at(point))
 	world.params.capture.seconds = INF
 	world.bot = null
 	for unit in world.units:
@@ -60,16 +62,20 @@ func run() -> void:
 		await RenderingServer.frame_post_draw
 	var frames := 0
 	var minimum_visible := UNIT_COUNT
+	var minimum_modeled := UNIT_COUNT
 	var started := Time.get_ticks_usec()
 	while Time.get_ticks_usec() - started < SAMPLE_USEC:
 		await RenderingServer.frame_post_draw
 		frames += 1
 		minimum_visible = mini(minimum_visible, world.view.actors.size())
+		minimum_modeled = mini(minimum_modeled, world.view.units3d.visible_count if world.view.units3d != null else 0)
 	var seconds := float(Time.get_ticks_usec() - started) / 1_000_000.0
 	var fps := frames / seconds
-	print("T100 FPS: %.2f avg, %d frames in %.2fs, %d units, %d minimum actors, %s, %s" % [
-		fps, frames, seconds, UNIT_COUNT, minimum_visible, root.size, RenderingServer.get_current_rendering_driver_name()])
-	quit(0 if fps >= MIN_FPS else 1)
+	print("T105 FPS: %.2f avg, %d frames in %.2fs, %d units, %d minimum actors, %d minimum 3D models, %s, %s, %s" % [
+		fps, frames, seconds, UNIT_COUNT, minimum_visible, minimum_modeled, root.size,
+		RenderingServer.get_current_rendering_driver_name(), "sprites" if sprites else "3D + fallback"])
+	var rendered_expected_mode := minimum_modeled == 0 if sprites else minimum_modeled >= needed
+	quit(0 if fps >= MIN_FPS and minimum_visible == UNIT_COUNT and rendered_expected_mode else 1)
 
 
 func measure_simulation(world) -> void:

@@ -7,6 +7,7 @@ const Map := preload("res://attempts/single_battle/siege_map.gd")
 const Assets := preload("res://attempts/single_battle/battle_assets.gd")
 const Sprites := preload("res://attempts/single_battle/battle_sprites.gd")
 const Scenario := preload("res://attempts/single_battle/tests/behavior_scenario.gd")
+const EntranceScenario := preload("res://attempts/single_battle/tests/scenarios/u05_entrance.gd")
 const ELEVATION_FIXTURE := "res://attempts/single_battle/tests/fixtures/elevation_test.json"
 
 var failures := 0
@@ -61,6 +62,8 @@ func verify() -> void:
 	if view.sprites.atlases.has("ghost"):
 		var pile := view.sprites.clip_for("ghost", "bone_pile")
 		check(pile.tiles.size() >= 2 and pile.loop, "the zombie uses its downed frames")
+	check_unit_models(view, world)
+	check_entrance_behavior()
 	world.time = 300.0
 	world.resolve_outcome()
 	view.refresh()
@@ -70,6 +73,36 @@ func verify() -> void:
 		"T100 Grey Tide" if full_map else ("T97 graybox" if elevation else "graybox"), view.sprites.atlases.size(), Sprites.FOLDERS.size()])
 	world.free()
 	quit(0 if failures == 0 else 1)
+
+func check_entrance_behavior() -> void:
+	var scenario := EntranceScenario.new()
+	scenario.configure("U05", "出场保护、守军威胁和出场后激活", 1.2, {})
+	scenario.run_headless()
+	scenario.print_result()
+	failures += scenario.failures.size()
+	scenario.dispose()
+
+func check_unit_models(view: View, world) -> void:
+	var point: Vector3 = world.terrain.vec(world.params.strategies.deploy_points.main)
+	for kind in ["ghost", "giant"]:
+		world.spawn(kind, 0, world.terrain.nearest_deploy_point(point, kind), "coast")
+		point.x += 1.5
+	view.refresh()
+	var modeled := 0
+	for unit in world.units:
+		var recipe: String = Sprites.FOLDERS[unit.kind]
+		var has_model: bool = not world.args.has("sprites") and ResourceLoader.exists("res://assets/models/units/" + recipe + ".scn", "PackedScene")
+		if has_model:
+			modeled += 1
+		var sprite: Sprite3D = view.actors[unit.id].sprite
+		check((sprite == null) == has_model, "model or sprite fallback is selected for " + recipe)
+		if sprite != null:
+			check(sprite.texture != null, "fallback displays a texture for " + recipe)
+	if view.units3d != null:
+		check(view.units3d.visible_count == modeled, "3D batches contain all modeled units")
+		for model in view.units3d.models.values():
+			check(model.atlas != null and model.atlas.get_height() > 1
+				and model.clips.has("idle") and model.clips.has("walk"), "model has distinct sampled pose rows")
 
 func check_flat_map(view: View, world) -> void:
 	var field = view.field
