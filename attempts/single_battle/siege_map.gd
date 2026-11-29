@@ -3,6 +3,24 @@ extends RefCounted
 
 const DIRS := [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
 const DEPLOYMENT_EDGE_NEIGHBORS := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
+const DEPLOYMENT_WATER_REGION := -2
+
+class DeploymentArea:
+	var allow_city: bool
+	var allow_water: bool
+	var regions: Array[Array] = []
+	var edges := PackedVector2Array()
+	var cells := PackedVector3Array()
+
+	func region_at(p: Vector3) -> int:
+		if not p.is_finite():
+			return -1
+		for region_id in regions.size():
+			for rect: Rect2 in regions[region_id]:
+				if p.x >= rect.position.x and p.z >= rect.position.y and p.x <= rect.end.x and p.z <= rect.end.y:
+					return region_id
+		return -1
+
 var cfg: Dictionary
 var width: int
 var depth: int
@@ -29,9 +47,12 @@ var flow_repairs := 0
 var repaired_cells := 0
 var topology_events: Array = []
 var battle_cells := {}
-var deployment_regions: Array[Array] = []
-var deployment_edges := PackedVector2Array()
-var deployment_cells := PackedVector3Array()
+var deployment_profiles := {}
+var deployment_cache := {}
+var deployment_city: Array[Rect2] = []
+var deployment_footprints: Array[Rect2] = []
+var deployment_buffer: float
+var water_height: float
 var surfaces: Array[Dictionary] = []
 var top_height := 0.0
 
@@ -89,7 +110,7 @@ func setup(params: Dictionary) -> void:
 	var openings := rect_cells(cfg.gate_rect) + rect_cells(cfg.weak_rect)
 	for wall in params.phase_b.get("breakable_walls", []):
 		openings.append_array(rect_cells(wall.rect))
-	var city := build_deployment(params, openings)
+	var city := setup_deployment(params, openings)
 	# 关卡可战斗区域允许经过可破门/薄弱墙；普通墙仍阻断。
 	var frontier: Array = []
 	for i in land.size():
@@ -160,33 +181,63 @@ func battle_reachable(p: Vector3) -> bool:
 func edge_deploy_point(hint: Vector3) -> Vector3:
 	return nearest_deploy_point(hint)
 
-func nearest_deploy_point(hint: Vector3) -> Vector3:
-	if can_deploy_at(hint):
+func nearest_deploy_point(hint: Vector3, kind := "ghost") -> Vector3:
+	var area := deployment_area(kind)
+	if permits_deployment(hint, area):
 		return hint
 	var best := Vector3.INF
 	var distance := INF
-	for cell in deployment_cells:
+	for cell in area.cells:
 		var score := Vector2(cell.x - hint.x, cell.z - hint.z).length_squared()
-		if score < distance and is_walkable_at(cell):
+		if score < distance and deployment_surface_allowed(cell, area):
 			best = cell
 			distance = score
 	return best
 
-func can_deploy_at(p: Vector3) -> bool:
-	return p.is_finite() and is_walkable_at(p) and deployment_region_at(p) < 0
+func can_deploy_at(p: Vector3, kind := "ghost") -> bool:
+	return permits_deployment(p, deployment_area(kind))
 
-func deployment_region_at(p: Vector3) -> int:
-	if not p.is_finite():
-		return -1
-	var ground := Vector2(p.x, p.z)
-	for region_id in deployment_regions.size():
-		for rect: Rect2 in deployment_regions[region_id]:
-			if ground.x >= rect.position.x and ground.y >= rect.position.y and ground.x <= rect.end.x and ground.y <= rect.end.y:
-				return region_id
-	return -1
+func permits_deployment(p: Vector3, area: DeploymentArea) -> bool:
+	return p.is_finite() and deployment_surface_allowed(p, area) and area.region_at(p) < 0
 
-func build_deployment(params: Dictionary, openings: Array) -> PackedByteArray:
-	var buildings: Array = cfg.wall_rects + cfg.get("blocked_rects", [])
+func deployment_surface_allowed(p: Vector3, area: DeploymentArea) -> bool:
+	return is_walkable_at(p) if is_land_at(p) else area.allow_water
+
+func deployment_region_at(p: Vector3, kind := "ghost") -> int:
+	return deployment_area(kind).region_at(p)
+
+func deployment_area(kind: String) -> DeploymentArea:
+	var profile: Dictionary = deployment_profiles.get(kind, {})
+	var allow_city: bool = profile.get("allow_city", false)
+	var allow_water: bool = profile.get("allow_water", false)
+	var scale := float(profile.get("buffer_scale", 1.0))
+	var key := [allow_city, allow_water, scale]
+	if not deployment_cache.has(key):
+		var area := DeploymentArea.new()
+		area.allow_city = allow_city
+		area.allow_water = allow_water
+		var footprints: Array[Rect2] = []
+		if not allow_city:
+			footprints.append_array(deployment_city)
+		var buffer := deployment_buffer * scale
+		for rect in deployment_footprints:
+			var footprint := rect.grow(buffer)
+			if footprint.has_area():
+				footprints.append(footprint)
+		build_deployment_geometry(area, footprints)
+		for i in land.size():
+			var p := point(i)
+			if permits_deployment(p, area):
+				area.cells.append(p)
+		deployment_cache[key] = area
+	return deployment_cache[key]
+
+func setup_deployment(params: Dictionary, openings: Array) -> PackedByteArray:
+	for kind in params.units:
+		deployment_profiles[kind] = params.units[kind].get("deploy_profile", {})
+	var buildings: Array = cfg.wall_rects + cfg.get("blocked_rects", []) + [cfg.gate_rect, cfg.weak_rect]
+	for wall: Dictionary in params.phase_b.get("breakable_walls", []):
+		buildings.append(wall.rect)
 	# 与门、薄弱墙及可破墙相连的占地构成外墙。海岸封住灰潮外岛的其余边。
 	var walls := PackedByteArray()
 	walls.resize(land.size())
@@ -226,7 +277,6 @@ func build_deployment(params: Dictionary, openings: Array) -> PackedByteArray:
 				frontier.append(index(q))
 		cursor += 1
 
-	var footprints: Array[Rect2] = []
 	for z in depth:
 		var x := 0
 		while x < width:
@@ -236,26 +286,23 @@ func build_deployment(params: Dictionary, openings: Array) -> PackedByteArray:
 			var start := x
 			while x < width and city[z * width + x] != 0:
 				x += 1
-			footprints.append(Rect2(start, z, x - start, 1))
+			deployment_city.append(Rect2(start, z, x - start, 1))
 
 	var deployment: Dictionary = params.get("deployment", {})
-	var buffer := float(deployment.get("building_buffer", 0.54))
-	for bounds: Array in buildings:
-		var rect := footprint_rect(bounds)
-		if not inside_deployment_city(rect.get_center(), city):
-			footprints.append(rect.grow(buffer))
-	# 场景合批的栈桥和塔楼有独立占地，其他地图可提供自己的建筑占地。
+	deployment_buffer = float(deployment.get("building_buffer", 0.54))
 	var scene: String = params.get("view", {}).get("terrain_scene", "")
+	water_height = 0.0 if level_height <= 0 and not scene.is_empty() else -0.034
+	for bounds: Array in buildings:
+		deployment_footprints.append(footprint_rect(bounds))
+	# 场景合批的栈桥和塔楼有独立占地，其他地图可提供自己的建筑占地。
 	for bounds: Array in deployment.get("scene_footprints", {}).get(scene, []) + cfg.get("building_rects", []):
-		footprints.append(footprint_rect(bounds).grow(buffer))
+		deployment_footprints.append(footprint_rect(bounds))
 	if cfg.cave_enabled:
 		for anchor: Array in [cfg.cave_a, cfg.cave_b]:
 			var entrance := vec(anchor)
-			if not inside_deployment_city(Vector2(entrance.x, entrance.z), city):
-				footprints.append(Rect2(entrance.x - 1.3, entrance.z - 1.65, 2.6, 1.7).grow(buffer))
+			deployment_footprints.append(Rect2(entrance.x - 1.3, entrance.z - 1.65, 2.6, 1.7))
 	var port := vec(cfg.port)
-	if not inside_deployment_city(Vector2(port.x, port.z), city):
-		footprints.append(Rect2(port.x - 0.39, port.z - 1.1, 3.68, 2.2).grow(buffer))
+	deployment_footprints.append(Rect2(port.x - 0.39, port.z - 1.1, 3.68, 2.2))
 	for group: Dictionary in params.get("garrisons", []):
 		if int(group.count) <= 0:
 			continue
@@ -267,12 +314,7 @@ func build_deployment(params: Dictionary, openings: Array) -> PackedByteArray:
 		var half_width := (mini(int(group.count), columns) - 1) * spacing * 0.5
 		var row_span := floorf((float(group.count) - 1.0) / columns) * spacing
 		var radius := float(params.units[group.kind].radius)
-		footprints.append(Rect2(p.x - half_width, p.z, half_width * 2, row_span).grow(radius + buffer))
-	group_deployment_footprints(footprints)
-	for i in land.size():
-		var p := point(i)
-		if can_deploy_at(p):
-			deployment_cells.append(p)
+		deployment_footprints.append(Rect2(p.x - half_width, p.z, half_width * 2, row_span).grow(radius))
 	return city
 
 func in_bounds(t: Vector2i) -> bool:
@@ -294,10 +336,14 @@ func inside_deployment_city(p: Vector2, city: PackedByteArray) -> bool:
 static func footprint_rect(bounds: Array) -> Rect2:
 	return Rect2(bounds[0], bounds[1], bounds[2], bounds[3])
 
-func group_deployment_footprints(footprints: Array[Rect2]) -> void:
-	# 仅在占地边缘分格，保留禁放带的精确宽度。相邻格归入同一个闪红区域。
+func build_deployment_geometry(area: DeploymentArea, footprints: Array[Rect2]) -> void:
+	# 在占地边缘及地表格线分格，保留精确宽度，同时沿地表切分白线。
 	var xs := {}
 	var zs := {}
+	for x in range(width + 1):
+		xs[float(x)] = true
+	for z in range(depth + 1):
+		zs[float(z)] = true
 	for rect in footprints:
 		xs[rect.position.x] = true
 		xs[rect.end.x] = true
@@ -320,8 +366,8 @@ func group_deployment_footprints(footprints: Array[Rect2]) -> void:
 	for cell in regions.size():
 		if regions[cell] != -1:
 			continue
-		deployment_regions.append([])
-		var id := deployment_regions.size()
+		area.regions.append([])
+		var id := area.regions.size()
 		var queue := PackedInt32Array([cell])
 		regions[cell] = id
 		var cursor := 0
@@ -330,23 +376,44 @@ func group_deployment_footprints(footprints: Array[Rect2]) -> void:
 			cursor += 1
 			var x := i % columns
 			var z := i / columns
-			var a := Vector2(x_edges[x], z_edges[z])
-			var b := Vector2(x_edges[x + 1], z_edges[z + 1])
-			var corners := [a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)]
 			for side in DEPLOYMENT_EDGE_NEIGHBORS.size():
 				var q: Vector2i = Vector2i(x, z) + DEPLOYMENT_EDGE_NEIGHBORS[side]
 				var next := q.y * columns + q.x
-				if q.x < 0 or q.y < 0 or q.x >= columns or q.y >= rows or regions[next] == 0:
-					deployment_edges.append(corners[side])
-					deployment_edges.append(corners[(side + 1) % corners.size()])
-				elif regions[next] == -1:
+				if q.x >= 0 and q.y >= 0 and q.x < columns and q.y < rows and regions[next] == -1:
 					regions[next] = id
 					queue.append(next)
 	for rect in footprints:
 		var x := x_edges.bsearch(rect.position.x)
 		var z := z_edges.bsearch(rect.position.y)
 		var id := regions[z * columns + x]
-		deployment_regions[id - 1].append(rect)
+		if id > 0:
+			area.regions[id - 1].append(rect)
+
+	var allowed := PackedByteArray()
+	allowed.resize(regions.size())
+	for i in allowed.size():
+		if regions[i] != 0:
+			continue
+		var x := i % columns
+		var z := i / columns
+		var p := Vector3((x_edges[x] + x_edges[x + 1]) * 0.5, 0, (z_edges[z] + z_edges[z + 1]) * 0.5)
+		allowed[i] = int(area.allow_water or is_land_at(p))
+	for i in allowed.size():
+		var x := i % columns
+		var z := i / columns
+		var a := Vector2(x_edges[x], z_edges[z])
+		var b := Vector2(x_edges[x + 1], z_edges[z + 1])
+		var corners := [a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)]
+		for side in DEPLOYMENT_EDGE_NEIGHBORS.size():
+			var q: Vector2i = Vector2i(x, z) + DEPLOYMENT_EDGE_NEIGHBORS[side]
+			var outside := q.x < 0 or q.y < 0 or q.x >= columns or q.y >= rows
+			var neighbor_allowed := area.allow_water if outside else allowed[q.y * columns + q.x] != 0
+			if allowed[i] != 0 and not neighbor_allowed:
+				area.edges.append(corners[side])
+				area.edges.append(corners[(side + 1) % corners.size()])
+			elif outside and neighbor_allowed and allowed[i] == 0:
+				area.edges.append(corners[(side + 1) % corners.size()])
+				area.edges.append(corners[side])
 
 static func vec(a: Array) -> Vector3:
 	return Vector3(float(a[0]) + 0.5, 0, float(a[1]) + 0.5)
@@ -445,7 +512,7 @@ func height_at(p: Vector3) -> float:
 		return float(cfg.keep_height)
 	return float(cfg.base_height)
 
-func pick_surface(origin: Vector3, direction: Vector3, include_blocked := false) -> Vector3:
+func pick_surface(origin: Vector3, direction: Vector3, include_blocked := false, include_water := false) -> Vector3:
 	# Sample only the slice that contains the ground. Refine the first intersection on slopes.
 	var above = Plane(Vector3.UP, top_height + 0.01).intersects_ray(origin, direction)
 	var below = Plane(Vector3.UP, float(cfg.base_height) - 0.01).intersects_ray(origin, direction)
@@ -468,7 +535,11 @@ func pick_surface(origin: Vector3, direction: Vector3, include_blocked := false)
 			right.y = y
 			return right if include_blocked or is_walkable_at(right) else Vector3.INF
 		left = right
-	return Vector3.INF
+	return pick_water(origin, direction) if include_water else Vector3.INF
+
+func pick_water(origin: Vector3, direction: Vector3) -> Vector3:
+	var p = Plane(Vector3.UP, water_height).intersects_ray(origin, direction)
+	return p if p != null and not is_land_at(p) else Vector3.INF
 
 func zone_at(p: Vector3) -> String:
 	for z in cfg.zones:

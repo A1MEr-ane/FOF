@@ -322,6 +322,7 @@
   },
   "units": {
     "ghost": {
+      "deploy_profile": {"allow_city": false, "buffer_scale": 1.0, "allow_water": false},
       "hp": 1.0,
       "speed": 2,
       "damage": 1,
@@ -372,6 +373,7 @@
       "charge_max_seconds": 1.7
     },
     "assassin": {
+      "deploy_profile": {"allow_city": true, "buffer_scale": 1.0, "allow_water": false},
       "cost": 17.5,
       "hp": 0.75,
       "speed": 2.6,
@@ -386,6 +388,7 @@
       "mass": 0.8
     },
     "giant": {
+      "deploy_profile": {"allow_city": false, "buffer_scale": 2.5, "allow_water": false},
       "cost": 30,
       "hp": 18,
       "speed": 1.05,
@@ -407,6 +410,7 @@
       "mass": 4.0
     },
     "lich": {
+      "deploy_profile": {"allow_city": false, "buffer_scale": 1.0, "allow_water": false},
       "cost": 22.5,
       "hp": 0.7,
       "speed": 1.75,

@@ -63,7 +63,7 @@ func tick() -> void:
 	var p: Vector3 = main.terrain.vec(cfg.deploy_points[route])
 	p.x += main.sim_rng.randf_range(-float(cfg.lane_spread), float(cfg.lane_spread))
 	p.z += main.sim_rng.randf_range(-float(cfg.lane_spread), float(cfg.lane_spread))
-	p = main.terrain.nearest_deploy_point(p)
+	p = main.terrain.nearest_deploy_point(p, "ghost")
 	var success: bool
 	if main.phase_b.analysis:
 		var hint: String = cfg.get("route_by_strategy", {}).get(strategy, route)
@@ -109,7 +109,7 @@ func tick_preparation() -> void:
 	# 对照组和准备组使用同一主力开始时间、每波预算、间隔及总预算。
 	p.x += main.sim_rng.randf_range(-0.3, 0.3)
 	p.z += main.sim_rng.randf_range(-0.3, 0.3)
-	if main.deploy(main.terrain.nearest_deploy_point(p), kind, route, kind == "assassin"):
+	if main.deploy(main.terrain.nearest_deploy_point(p, kind), kind, route, kind == "assassin"):
 		serial += 1
 		if kind == "ghost": remaining -= 1
 		next_deploy = main.time + (float(eco.wave_gap_seconds) + float(main.params.simulation.step) if kind == "ghost" and remaining == 0 else float(eco.deploy_interval))
@@ -126,11 +126,14 @@ func tick_mixed() -> void:
 	var kind: String = roster[serial % roster.size()]
 	var route := "side" if kind == "assassin" else "main"
 	var pos: Vector3 = main.terrain.vec(main.params.strategies.deploy_points[route])
-	if kind == "assassin" and main.terrain.level_height > 0:
-		pos = main.phase_b.cliff_approach()
+	if kind == "assassin":
+		if main.terrain.deployment_area(kind).allow_city:
+			pos = main.zone_point("plaza")
+		elif main.terrain.level_height > 0:
+			pos = main.phase_b.cliff_approach()
 	var spread := float(main.params.strategies.lane_spread)
 	pos.x += main.sim_rng.randf_range(-spread, spread)
 	pos.z += main.sim_rng.randf_range(-0.5, 0.5)
 	next_deploy = main.time + float(main.params.economy.deploy_interval)
-	if main.deploy(main.terrain.nearest_deploy_point(pos), kind, route):
+	if main.deploy(main.terrain.nearest_deploy_point(pos, kind), kind, route):
 		serial += 1
