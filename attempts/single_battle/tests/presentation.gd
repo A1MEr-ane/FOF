@@ -24,6 +24,7 @@ func verify() -> void:
 	check(view.clock_label.text.ends_with("05:00"), "the HUD starts at five minutes")
 	check(view.unit_cards.size() == 4 and view.fire_bar.value == world.fire, "four cards and the fire gauge use the scene state")
 	check_camera(view, world)
+	check_map_labels(view, world)
 	check_deployment(view, world)
 	var has_terrain: bool = not world.args.has("graybox") and FileAccess.file_exists(Assets.NAVIGATION)
 	check((view.field.imported != null) == has_terrain, "asset presence selects the matching terrain presentation")
@@ -122,6 +123,30 @@ func check_camera(view: View, world) -> void:
 	check(is_equal_approx(camera.size, full_size) and camera.transform.is_equal_approx(full_pose),
 		"two-finger scrolling zooms out to the centered full map")
 
+func check_map_labels(view: View, world) -> void:
+	var camera := view.camera
+	var focus := camera.focus
+	view.refresh_world_markers()
+	check(view.gate_marker.visible and view.zone_markers.keep.visible and view.zone_markers.plaza.visible,
+		"the overview retains the gate and main zones")
+	check(not view.zone_markers.highland.visible and not view.zone_markers.keep.text.contains("\n"),
+		"the overview hides the secondary zone and troop counts")
+	camera.set_pose(focus, lerpf(camera.full_size, camera.closest_size, 0.48))
+	view.refresh_world_markers()
+	check(view.zone_markers.highland.visible and view.zone_markers.keep.text.contains("\n"),
+		"the middle zoom reveals the secondary zone and troop counts")
+	for zone in world.params.map.zones:
+		if zone.id == "plaza":
+			var original: Array = zone.center
+			zone.center = world.params.map.zones[-1].center
+			view.refresh_world_markers()
+			check(view.zone_markers.keep.visible and not view.zone_markers.plaza.visible,
+				"the main keep label wins when projected zones overlap")
+			zone.center = original
+			break
+	camera.set_pose(focus, camera.full_size)
+	view.refresh_world_markers()
+
 func check_deployment(view: View, world) -> void:
 	var interior := Vector3(28.5, 0, 33.5)
 	var boundary := Vector3(28.5, 0, 35.2)
@@ -142,11 +167,28 @@ func check_deployment(view: View, world) -> void:
 	check(world.can_deploy(interior), "capture expansion admits walkable ground in friendly territory")
 	world.params.capture.expanded_deployment = false
 	world.zones.coast.owner = "defender"
+	check(not view.unit_cards.ghost.button_pressed and view.field.ground_mesh.material_overlay == null
+		and view.deployment_line.material_override.albedo_color.a < 0.07, "deployment starts with a faint line and no tint")
 	view.unit_cards.ghost.pressed.emit()
 	view.refresh()
 	var inside_screen: Vector2 = view.camera.unproject_position(view.ground(interior))
 	var shore_screen: Vector2 = view.camera.unproject_position(view.ground(land))
-	check(view.deployment_line.visible, "selecting a card highlights the line")
+	check(view.deployment_line.visible and view.deployment_line.material_override.albedo_color.a > 0.5
+		and view.field.ground_mesh.material_overlay == view.field.deployment_shade and view.unit_cards.ghost.button_pressed,
+		"selecting a card highlights the line and shades forbidden ground")
+	world.params.capture.expanded_deployment = true
+	world.zones.coast.owner = "ghost"
+	view.refresh()
+	check(view.field.expanded_zones == ["coast"], "the tint tracks deployment expansion into captured ground")
+	world.params.capture.expanded_deployment = false
+	world.zones.coast.owner = "defender"
+	var cancel := InputEventKey.new()
+	cancel.physical_keycode = KEY_ESCAPE
+	cancel.pressed = true
+	view._unhandled_input(cancel)
+	view.refresh()
+	check(not view.unit_cards.ghost.button_pressed and view.field.ground_mesh.material_overlay == null,
+		"cancelling selection hides the tint")
 	view.update_pointer(inside_screen, true)
 	check(view.rejected_cursor.visible and not view.preview.visible, "the cursor is red on an interior point")
 	view.update_pointer(shore_screen, true)
@@ -157,6 +199,9 @@ func check_deployment(view: View, world) -> void:
 	click.pressed = true
 	click.position = shore_screen
 	view._unhandled_input(click)
+	view.refresh()
+	check(view.field.ground_mesh.material_overlay == view.field.deployment_shade,
+		"holding deploy without an explicit card selection highlights the overlay")
 	world.simulate()
 	check(world.spawned[0] == 1, "press deploys at the first fixed step")
 	var dragged: Vector3 = view.ground(land + Vector3.RIGHT * 5.0)
@@ -174,6 +219,8 @@ func check_deployment(view: View, world) -> void:
 	check(world.spawned[0] == 3, "dragging back to the shore resumes while still held")
 	click.pressed = false
 	view._input(click)
+	view.refresh()
+	check(view.field.ground_mesh.material_overlay == null, "release hides the held deployment overlay")
 	for step in 12:
 		world.simulate()
 	check(world.spawned[0] == 3, "release stops repeated deployment")

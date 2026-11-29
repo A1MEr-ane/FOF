@@ -3,6 +3,7 @@ extends Node3D
 const Ink = preload("res://attempts/single_battle/style_frame/ink_mesh.gd")
 const INK_SHADER = preload("res://attempts/single_battle/style_frame/ink.gdshader")
 const SEA_SHADER = preload("res://attempts/single_battle/style_frame/sea.gdshader")
+const DEPLOYMENT_SHADE = preload("res://attempts/single_battle/camera/deployment_shade.gdshader")
 const SHORE_REACH := 3.0
 
 var world
@@ -15,6 +16,11 @@ var ship: Node3D
 var ship_origin := Vector3.ZERO
 var last_topology := {}
 var sprite_light := Color.WHITE
+var ground_mesh: MeshInstance3D
+var deployment_shade := ShaderMaterial.new()
+var deployment_walkable: ImageTexture
+var deployment_revision := -1
+var expanded_zones: Array[String] = []
 
 func setup(main) -> void:
 	world = main
@@ -24,6 +30,7 @@ func setup(main) -> void:
 	if not scene_path.is_empty():
 		imported = (load(scene_path) as PackedScene).instantiate() as Node3D
 		add_child(imported)
+		ground_mesh = imported.get_node("Coast, slopes and roads")
 	else:
 		build_fallback()
 	build_banners()
@@ -74,7 +81,7 @@ func build_fallback() -> void:
 				if map.is_walkable_at(p):
 					p.y = map.height_at(p) + 0.014
 					paths.stroke(p, p.move_toward(to + Vector3.UP * p.y, 0.6), 0.72, Color("#938473"))
-	land.instance(self, "海岸与坡地", ink)
+	ground_mesh = land.instance(self, "海岸与坡地", ink)
 	paths.instance(self, "道路", ink)
 	for id in ["gate", "weak"]:
 		var rect: Array = cfg.gate_rect if id == "gate" else cfg.weak_rect
@@ -223,6 +230,52 @@ func sync_structure(id: String, state: String) -> void:
 	if last_topology.get(id) != state:
 		imported.set_structure_state(id, state)
 		last_topology[id] = state
+
+func show_deployment_shade(active: bool) -> void:
+	if not active:
+		ground_mesh.material_overlay = null
+		return
+	var map = world.terrain
+	var friendly: Array[String] = []
+	if world.params.capture.expanded_deployment:
+		for zone in map.cfg.zones:
+			if world.zones[zone.id].owner == "ghost":
+				friendly.append(zone.id)
+	if deployment_shade.shader == null or friendly != expanded_zones:
+		update_deployment_boundaries(friendly)
+	if deployment_revision != map.topology_events.size():
+		var cells := Image.create_empty(map.width, map.depth, false, Image.FORMAT_R8)
+		for z in map.depth:
+			for x in map.width:
+				if map.walkable(Vector2i(x, z)):
+					cells.set_pixel(x, z, Color.WHITE)
+		if deployment_walkable == null:
+			deployment_walkable = ImageTexture.create_from_image(cells)
+			deployment_shade.set_shader_parameter("walkable_cells", deployment_walkable)
+		else:
+			deployment_walkable.update(cells)
+		deployment_revision = map.topology_events.size()
+	ground_mesh.material_overlay = deployment_shade
+
+func update_deployment_boundaries(friendly: Array[String]) -> void:
+	var line: PackedVector2Array = world.terrain.deployment_line
+	var rects: Array[Color] = []
+	if not friendly.is_empty():
+		# Preserve the first matching rectangle and the map's coast fallback.
+		for zone in world.terrain.cfg.zones:
+			for r in zone.rects:
+				rects.append(Color(r[0], r[1], r[2], r[3] if zone.id in friendly else -r[3]))
+	var data := Image.create_empty(maxi(line.size(), rects.size()), 2, false, Image.FORMAT_RGBAF)
+	for i in line.size():
+		data.set_pixel(i, 0, Color(line[i].x, line[i].y, 0, 0))
+	for i in rects.size():
+		data.set_pixel(i, 1, rects[i])
+	deployment_shade.shader = DEPLOYMENT_SHADE
+	deployment_shade.set_shader_parameter("boundaries", ImageTexture.create_from_image(data))
+	deployment_shade.set_shader_parameter("line_count", line.size())
+	deployment_shade.set_shader_parameter("zone_count", rects.size())
+	deployment_shade.set_shader_parameter("friendly_coast", "coast" in friendly)
+	expanded_zones = friendly
 
 static func solid(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
