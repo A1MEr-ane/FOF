@@ -17,11 +17,11 @@ const FLAME := Color("#ffdea3")
 const BRASS := Color("#d1a174")
 const DYE := Color("#9e4d56")
 
-var _land: Land
+var _land
 var _mesh := Palette.new()
 
 
-func _init(land: Land) -> void:
+func _init(land) -> void:
 	_land = land
 
 
