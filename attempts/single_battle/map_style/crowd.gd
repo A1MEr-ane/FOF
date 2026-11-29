@@ -28,11 +28,11 @@ var _samples := PackedFloat64Array()
 var _draw_cpu := PackedFloat64Array()
 var _draw_gpu := PackedFloat64Array()
 var _graphical := false
+var _label := "T96"
+var _bounds: AABB
 
 
 func start(land: Land, seconds: int, graphical: bool) -> void:
-	_graphical = graphical
-	_duration = seconds * 1_000_000
 	var points := PackedVector2Array()
 	for lane: Array in LANES:
 		var start: Vector2 = lane[0]
@@ -41,18 +41,31 @@ func start(land: Land, seconds: int, graphical: bool) -> void:
 			for column: int in lane[2]:
 				var weight := Vector2(float(column) / (lane[2] - 1), float(row) / (lane[3] - 1))
 				points.append(start + (end - start) * weight)
+	start_at(points, land.height_at, seconds, graphical, "T96")
+
+
+func start_at(points: PackedVector2Array, height_at: Callable, seconds: int, graphical: bool,
+		label: String) -> void:
 	assert(points.size() == ZOMBIES + GIANTS)
+	_graphical = graphical
+	_duration = seconds * 1_000_000
+	_label = label
+	_bounds = AABB(Vector3(points[0].x, height_at.call(points[0]), points[0].y), Vector3.ZERO)
+	for point in points:
+		_bounds = _bounds.expand(Vector3(point.x, height_at.call(point), point.y))
+	_bounds = _bounds.grow(3.0)
 	var random := RandomNumberGenerator.new()
 	random.seed = 96
-	_make_crowd(false, land, points, random)
-	_make_crowd(true, land, points, random)
+	_make_crowd(false, height_at, points, random)
+	_make_crowd(true, height_at, points, random)
 	if _graphical:
 		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	_start = Time.get_ticks_usec()
 	_last_tick = _start
 
 
-func _make_crowd(giant: bool, land: Land, points: PackedVector2Array, random: RandomNumberGenerator) -> void:
+func _make_crowd(giant: bool, height_at: Callable, points: PackedVector2Array,
+		random: RandomNumberGenerator) -> void:
 	var atlas := Atlas.new()
 	atlas.bake(giant, self)
 	var toon := Art.material(atlas.texture)
@@ -68,7 +81,7 @@ func _make_crowd(giant: bool, land: Land, points: PackedVector2Array, random: Ra
 		if (index % 15 == 7) != giant:
 			continue
 		var point := points[index] + Vector2(random.randf_range(-0.055, 0.055), random.randf_range(-0.055, 0.055))
-		var home := Vector3(point.x, land.height_at(point) + 0.005, point.y)
+		var home := Vector3(point.x, float(height_at.call(point)) + 0.005, point.y)
 		var basis := Basis(Vector3.UP, random.randf_range(0.7, 1.4))
 		var playback := Color(random.randf_range(0.92, 1.08), random.randf_range(0.0, Art.LEG_TIME * 2.0), 0, 0)
 		figures.set_instance_transform(slot, Transform3D(basis, home))
@@ -85,7 +98,7 @@ func _batch(mesh: Mesh, count: int, batch_name: String) -> MultiMesh:
 	batch.use_custom_data = true
 	batch.mesh = mesh
 	batch.instance_count = count
-	batch.custom_aabb = AABB(Vector3(-19, -0.4, -14), Vector3(38, 11, 30))
+	batch.custom_aabb = _bounds
 	var item := MultiMeshInstance3D.new()
 	item.name = batch_name
 	item.multimesh = batch
@@ -134,7 +147,7 @@ func _finish() -> void:
 		var fps := 1000.0 / float(frame.mean)
 		result["fps"] = fps
 		passes = fps >= 55.0
-	print("T96 BENCH " + JSON.stringify(result))
+	print(_label + " BENCH " + JSON.stringify(result))
 	get_tree().quit(0 if passes else 3)
 
 

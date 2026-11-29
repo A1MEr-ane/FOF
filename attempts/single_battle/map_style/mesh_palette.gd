@@ -4,6 +4,8 @@ const MOON := Vector3(-0.58, 0.80, 0.18)
 const COOL_SHADE := Color(0.36, 0.40, 0.72)
 const MOON_WHITE := Color(0.96, 1.05, 1.29)
 
+var cool_shade := COOL_SHADE
+var moon_white := MOON_WHITE
 var _points := PackedVector3Array()
 var _colors := PackedColorArray()
 var _uvs := PackedVector2Array()
@@ -28,7 +30,7 @@ func face(points: Array[Vector3], outward: Vector3, pigment: Color, receives_gro
 	if reverse:
 		normal = -normal
 	var ray := smoothstep(-0.38, 0.90, normal.dot(MOON))
-	var light := COOL_SHADE.lerp(MOON_WHITE, ray)
+	var light := cool_shade.lerp(moon_white, ray)
 	var colors := PackedColorArray()
 	for index in points.size():
 		var color := (pigment if vertex_pigments.is_empty() else vertex_pigments[index]).srgb_to_linear()
