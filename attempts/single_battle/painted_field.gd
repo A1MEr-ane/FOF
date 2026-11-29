@@ -27,7 +27,7 @@ func setup(main) -> void:
 	ink.shader = INK_SHADER
 	sea.shader = SEA_SHADER
 	var scene_path: String = world.params.view.get("terrain_scene", "")
-	if not scene_path.is_empty():
+	if not scene_path.is_empty() and world.terrain.level_height <= 0 and not world.args.has("graybox"):
 		imported = (load(scene_path) as PackedScene).instantiate() as Node3D
 		add_child(imported)
 		ground_mesh = imported.get_node("Coast, slopes and roads")
@@ -43,34 +43,10 @@ func build_fallback() -> void:
 	var paths := Ink.new()
 	for z in map.depth:
 		for x in map.width:
-			var t := Vector2i(x, z)
-			if map.land[map.index(t)] == 0:
-				continue
-			var p := Vector3(x + 0.5, 0, z + 0.5)
-			var y: float = map.height_at(p)
-			var variation := 0.035 * sin(x * 1.81 + z * 0.713)
-			var color := Color("#636853")
-			if map.in_rect(p, cfg.highland_rect):
-				color = Color("#555f58")
-			elif map.in_rect(p, cfg.keep_rect):
-				color = Color("#79736a")
-			elif z >= 40:
-				color = Color("#72695a")
-			land.quad(Vector3(x, y, z), Vector3(x + 1, y, z), Vector3(x + 1, y, z + 1), Vector3(x, y, z + 1), color.lightened(variation))
-			for direction in map.DIRS:
-				var q: Vector2i = t + direction
-				var valid: bool = q.x >= 0 and q.y >= 0 and q.x < map.width and q.y < map.depth
-				var neighbor_height := -0.36
-				if valid and map.land[map.index(q)] != 0:
-					neighbor_height = map.height_at(p + Vector3(direction.x, 0, direction.y))
-				if neighbor_height >= y:
-					continue
-				var edge := p + Vector3(direction.x, 0, direction.y) * 0.5
-				edge.y = y
-				var side := Vector3(direction.y, 0, -direction.x) * 0.5
-				var drop := Vector3.DOWN * (y - neighbor_height)
-				land.quad(edge - side, edge + side, edge + side + drop, edge - side + drop, color.darkened(0.23 + variation))
-	for route in cfg.routes:
+			var tile := Vector2i(x, z)
+			if map.land[map.index(tile)] != 0:
+				paint_tile(land, tile)
+	for route in (cfg.routes if map.level_height <= 0 else {}):
 		var points: Array = cfg.routes[route]
 		for i in range(1, points.size()):
 			var from: Vector3 = map.vec(points[i - 1])
@@ -82,7 +58,8 @@ func build_fallback() -> void:
 					p.y = map.height_at(p) + 0.014
 					paths.stroke(p, p.move_toward(to + Vector3.UP * p.y, 0.6), 0.72, Color("#938473"))
 	ground_mesh = land.instance(self, "海岸与坡地", ink)
-	paths.instance(self, "道路", ink)
+	if map.level_height <= 0:
+		paths.instance(self, "道路", ink)
 	for id in ["gate", "weak"]:
 		var rect: Array = cfg.gate_rect if id == "gate" else cfg.weak_rect
 		structures[id] = wall(rect, Color("#665347") if id == "gate" else Color("#776c62"), id)
@@ -113,6 +90,11 @@ func build_fallback() -> void:
 			props.block(p + Vector3(1.45, -0.04, 0), Vector3(3.68, 0.19, 2.2), Color("#776553"))
 		else:
 			props.block(p + Vector3(0.49, 0.31, 0), Vector3(0.35, 0.62, 0.74), Color("#232b31"))
+	var scene_path: String = world.params.view.get("terrain_scene", "")
+	for rect: Array in world.params.deployment.get("scene_footprints", {}).get(scene_path, []) + cfg.get("building_rects", []):
+		var p := Vector3(float(rect[0]) + float(rect[2]) * 0.5, 0, float(rect[1]) + float(rect[3]) * 0.5)
+		p.y = map.height_at(p) + 0.32
+		props.block(p, Vector3(float(rect[2]), 0.64, float(rect[3])), Color("#66615b"))
 	props.instance(self, "码头与山洞", ink)
 	ship = Node3D.new()
 	ship_origin = map.vec(cfg.boat)
@@ -124,6 +106,53 @@ func build_fallback() -> void:
 	hull.quad(Vector3(0, 0.66, -0.95), Vector3(0, 0.63, 0.87),
 		Vector3(0, 1.57, 0.50), Vector3(0, 1.65, -0.28), Color("#9e9985"))
 	hull.instance(ship, "撤离船", ink)
+
+func paint_tile(mesh, tile: Vector2i) -> void:
+	var map = world.terrain
+	var p := Vector3(tile.x + 0.5, 0, tile.y + 0.5)
+	var y: float = map.height_at(p)
+	var variation := 0.025 * sin(tile.x * 1.81 + tile.y * 0.713)
+	var color := Color("#636853")
+	if map.level_height > 0:
+		var palette := [Color("#8b7f62"), Color("#677e76"), Color("#7d8893")]
+		color = palette[roundi((y - float(map.cfg.base_height)) / map.level_height)]
+		if map.on_ramp(p):
+			color = Color("#ab9472")
+	elif map.in_rect(p, map.cfg.highland_rect):
+		color = Color("#555f58")
+	elif map.in_rect(p, map.cfg.keep_rect):
+		color = Color("#79736a")
+	elif tile.y >= 40:
+		color = Color("#72695a")
+	var corners: Array[Vector3] = [Vector3(tile.x, y, tile.y), Vector3(tile.x + 1, y, tile.y),
+		Vector3(tile.x + 1, y, tile.y + 1), Vector3(tile.x, y, tile.y + 1)]
+	if map.level_height > 0:
+		for i in corners.size():
+			corners[i].y = map.height_in_tile(tile, corners[i])
+	mesh.quad(corners[0], corners[1], corners[2], corners[3], color.lightened(variation))
+	for direction: Vector2i in map.DIRS:
+		var q := tile + direction
+		var edge := p + Vector3(direction.x, 0, direction.y) * 0.5
+		edge.y = y
+		var side := Vector3(direction.y, 0, -direction.x) * 0.5
+		var left := edge - side
+		var right := edge + side
+		if map.level_height > 0:
+			left.y = map.height_in_tile(tile, left)
+			right.y = map.height_in_tile(tile, right)
+		var low_left := Vector3(left.x, -0.36, left.z)
+		var low_right := Vector3(right.x, -0.36, right.z)
+		if map.in_bounds(q) and map.land[map.index(q)] != 0:
+			if map.level_height > 0:
+				low_left.y = minf(left.y, map.height_in_tile(q, left))
+				low_right.y = minf(right.y, map.height_in_tile(q, right))
+			else:
+				var neighbor: float = map.height_at(p + Vector3(direction.x, 0, direction.y))
+				low_left.y = minf(y, neighbor)
+				low_right.y = low_left.y
+		if low_left.y < left.y - 0.001 or low_right.y < right.y - 0.001:
+			var face := Color("#4f5359") if map.level_height > 0 else color.darkened(0.23)
+			mesh.quad(left, right, low_right, low_left, face.lightened(variation))
 
 func build_banners() -> void:
 	var poles := Ink.new()

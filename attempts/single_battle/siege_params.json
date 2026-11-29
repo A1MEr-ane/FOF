@@ -36,6 +36,14 @@
     "rally_seconds": 18,
     "rally_radius": 16
   },
+  "elevation": {
+    "level_height": 3.0,
+    "climb_seconds_per_level": 2.0,
+    "range_bonus_per_level": 0.25,
+    "uphill_attack_speed": 0.85,
+    "fall_stun_seconds": 1.5,
+    "fall_damage": 0.2
+  },
   "capture": {
     "seconds": 9,
     "defender_seconds": 9
@@ -300,8 +308,7 @@
     "line_sample_step": 0.22,
     "cave_entry_radius": 0.8,
     "path_arrival_radius": 0.22,
-    "direct_path_radius": 2,
-    "water_fall_depth": 0.65
+    "direct_path_radius": 2
   },
   "structures": {
     "gate_hp": 34,
@@ -557,7 +564,7 @@
       "count": 3,
       "anchor": [
         29,
-        34
+        29
       ]
     },
     {
@@ -742,7 +749,6 @@
       12,
       21
     ],
-    "cliff_seconds": 4,
     "breakable_walls": [
       {
         "id": "wall_west",

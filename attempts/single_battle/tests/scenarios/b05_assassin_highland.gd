@@ -12,7 +12,7 @@ var shield_damaged_before := false
 
 func build() -> void:
 	make_world({}, true)
-	assassin = add("assassin", 0, vec(w.params.phase_b.cliff_entry), "coast")
+	assassin = add("assassin", 0, w.phase_b.cliff_approach(), "coast")
 	assassin.route = "cliff"
 	assassin.stage = 0
 	assassin.initial_route = "cliff"

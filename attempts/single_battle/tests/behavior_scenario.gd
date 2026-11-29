@@ -3,6 +3,7 @@ extends RefCounted
 ## 每个场景继承本类，实现 build()/observe()/evaluate()，用 check() 记录失败原因。
 
 const World = preload("res://attempts/single_battle/siege.gd")
+const Assets = preload("res://attempts/single_battle/battle_assets.gd")
 const State = preload("res://scripts/agent_state.gd")
 const BASE_PARAMS := "res://attempts/single_battle/siege_params.json"
 
@@ -48,6 +49,8 @@ func merge_dict(base: Dictionary, override: Dictionary) -> void:
 ## 建立独立模拟世界。默认清空正式驻军，避免场景之间互相干扰。
 func make_world(overrides: Dictionary = {}, _use_phase_b: bool = false, keep_garrisons: bool = false) -> void:
 	var params = JSON.parse_string(FileAccess.get_file_as_string(BASE_PARAMS))
+	var load_error := Assets.apply_terrain(params, {})
+	assert(load_error.is_empty(), load_error)
 	merge_dict(params, overrides)
 	if not keep_garrisons:
 		params.garrisons = []

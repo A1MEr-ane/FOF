@@ -6,6 +6,26 @@
     "base_height": 0.3,
     "highland_height": 2.65,
     "keep_height": 0.9,
+    "elevation": {
+      "assassin_deploy": [12, 29],
+      "land_rects": [[12, 29, 2, 7]],
+      "terraces": [
+        {"level": 1, "rect": [15, 14, 33, 14]},
+        {"level": 1, "rect": [47, 18, 3, 3]},
+        {"level": 1, "rect": [8, 32, 4, 1]},
+        {"level": 1, "rect": [12, 29, 2, 7]},
+        {"level": 2, "rect": [4, 19, 10, 10]},
+        {"level": 2, "rect": [25, 4, 15, 8]}
+      ],
+      "ramps": [
+        {"id": "gate", "rect": [26, 28, 7, 8], "axis": "z", "levels": [1, 0]},
+        {"id": "side_lower", "rect": [8, 33, 4, 3], "axis": "z", "levels": [1, 0]},
+        {"id": "side_upper", "rect": [8, 29, 4, 3], "axis": "z", "levels": [2, 1]},
+        {"id": "weak", "rect": [14, 23, 3, 3], "axis": "x", "levels": [2, 1]},
+        {"id": "wall_highland", "rect": [14, 20, 3, 2], "axis": "x", "levels": [2, 1]},
+        {"id": "keep", "rect": [25, 12, 15, 4], "axis": "z", "levels": [2, 1]}
+      ]
+    },
     "land_rects": [[4, 36, 48, 10], [26, 28, 7, 10], [8, 27, 4, 11], [4, 19, 10, 10], [15, 14, 33, 14], [25, 4, 15, 11], [13, 23, 3, 3], [47, 18, 3, 3], [14, 20, 1, 2]],
     "highland_rect": [4, 19, 10, 10],
     "keep_rect": [25, 4, 15, 10],
@@ -66,7 +86,6 @@
     "cave_permission": "all",
     "cliff_entry": [12, 37],
     "cliff_exit": [12, 21],
-    "cliff_seconds": 4,
     "breakable_walls": [
       {
         "id": "wall_west",
