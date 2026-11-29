@@ -5,8 +5,8 @@ owner: codex
 status: queued
 branch: codex/t94-deploy-rule
 worktree: ../FOF-t94
-allowed: [attempts/single_battle/siege_map.gd, attempts/single_battle/siege.gd, attempts/single_battle/siege_bot.gd, attempts/single_battle/siege_view.gd, attempts/single_battle/camera/, attempts/single_battle/tests/, attempts/single_battle/siege_params.json, tools/verify/single_battle.sh, reports/agents/]
-forbidden: [attempts/single_battle/terrain/, attempts/single_battle/painted_field.gd, attempts/single_battle/battle_assets.gd, attempts/single_battle/units3d/, assets/, scripts/, proto/, docs/, tasks/, art/]
+allowed: [attempts/single_battle/siege_map.gd, attempts/single_battle/siege.gd, attempts/single_battle/siege_bot.gd, attempts/single_battle/siege_view.gd, attempts/single_battle/camera/, attempts/single_battle/painted_field.gd, attempts/single_battle/tests/, attempts/single_battle/siege_params.json, tools/verify/single_battle.sh, reports/agents/]
+forbidden: [attempts/single_battle/terrain/, attempts/single_battle/style_frame/, attempts/single_battle/battle_assets.gd, attempts/single_battle/units3d/, assets/, scripts/, proto/, docs/, tasks/, art/]
 verify: tools/verify/single_battle.sh
 retry_limit: 3
 max_minutes: 240
@@ -25,6 +25,9 @@ escalate_if: [需要改地形或建筑文件（T95 正在改）, 新规则下行
 - 选中兵种卡、准备部署时：禁放区的外缘画一条**白色细线**（半透明，约 1.5 px，可以是细虚线），每块禁放区各自闭合。不再整片铺红色。
 - 玩家点到或拖到禁放区内：在那块禁放区**闪一下淡红色**（约 0.4 秒淡出），兵不放下。
 - 平时（没选卡）白线隐去。
+
+## 文件分工
+- `painted_field.gd` 你只改部署显示相关的部分（`deployment_` 开头的变量和函数）；地形外观归并行的 T95，不要动。
 
 ## 连带调整
 - `siege_bot.gd` 的自动部署要适应新规则（能从多个方向放兵）。

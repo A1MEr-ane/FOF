@@ -5,8 +5,8 @@ owner: codex
 status: queued
 branch: codex/t95-map-art
 worktree: ../FOF-t95
-allowed: [attempts/single_battle/terrain/, attempts/single_battle/painted_field.gd, attempts/single_battle/battle_assets.gd, assets/models/terrain/, assets/textures/terrain/, tools/blender/terrain/, docs/terrain-art.md, reports/agents/]
-forbidden: [attempts/single_battle/siege*.gd, attempts/single_battle/camera/, attempts/single_battle/tests/, attempts/single_battle/units3d/, assets/models/units/, scripts/, proto/, tasks/, art/]
+allowed: [attempts/single_battle/terrain/, attempts/single_battle/style_frame/, attempts/single_battle/battle_assets.gd, assets/models/terrain/, assets/textures/terrain/, tools/blender/terrain/, docs/terrain-art.md, reports/agents/]
+forbidden: [attempts/single_battle/painted_field.gd, attempts/single_battle/siege*.gd, attempts/single_battle/camera/, attempts/single_battle/tests/, attempts/single_battle/units3d/, assets/models/units/, scripts/, proto/, tasks/, art/]
 verify: tools/verify/single_battle.sh
 retry_limit: 3
 max_minutes: 300
@@ -29,6 +29,9 @@ escalate_if: [需要改模拟、镜头或部署代码（T94 正在改）, 整图
 4. **地面**：草地、泥地、石板路、沙岸至少四种材质，用涂色或贴图混合；加杂物：石块、木桶、栅栏、残破的木车、草丛、墓碑或枯树，沿路和建筑边缘布置。
 5. **建筑**：保持现有的占地和碰撞**不变**（T94 的部署禁放区依赖它们），只改外观：屋顶的瓦和檐、木梁、墙面的砖石起伏和污迹、旗帜、手绘感的墨线轮廓（与小兵墨线风格一致）。
 6. **性能**：整图视角加上 T92 的 300 单位基准规模，平均帧率不低于 55。
+
+## 文件分工
+- `painted_field.gd` 归 T94（部署显示在里面）。你的改动放在 `terrain/`、`style_frame/` 的着色器和新节点里；如果确实需要在 `painted_field.gd` 里加一两行接入，写进报告的"需要 Lead 接入"，由 Lead 合并时加。
 
 ## 验收
 - `tools/verify/single_battle.sh` 全过（只改外观，seed 7 结果应与改前一致）。
