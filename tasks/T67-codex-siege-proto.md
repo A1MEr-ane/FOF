@@ -4,7 +4,7 @@ title: 原型 A：灰盒夜袭攻城（冥火部署、自主单位、守军跨�
 owner: codex
 status: done
 branch: codex/t67-siege-proto
-worktree: ../亡魂王子-t67
+worktree: ../FOF-t67
 allowed: [proto/siege/, tools/verify/proto_siege.sh]
 forbidden: [scripts/, shaders/, scenes/, data/, docs/, tasks/, art/, assets/, project.godot]
 verify: tools/verify/proto_siege.sh

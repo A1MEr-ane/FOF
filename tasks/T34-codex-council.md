@@ -4,8 +4,8 @@ title: 新画风人物 3：五名仇人（伯爵、女伯爵、大主教、元�
 owner: codex
 status: queued
 branch: codex/t34-council
-worktree: ../亡魂王子-t34
-images: [/Users/cyy/Projects/亡魂王子/art/style/prince_hero.png, /Users/cyy/Projects/亡魂王子/art/style/ui_dialogue.png]
+worktree: ../FOF-t34
+images: [/Users/cyy/Projects/FOF/art/style/prince_hero.png, /Users/cyy/Projects/FOF/art/style/ui_dialogue.png]
 allowed: [art/chars/]
 forbidden: [scripts/, scenes/, docs/, tasks/, project.godot, assets/, art/style/, art/archive/]
 verify: test -f art/chars/CHAR-EARL/hero.png && test -f art/chars/RESULTS-T34.json

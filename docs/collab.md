@@ -11,11 +11,12 @@
 
 ## 2. 一个任务的生命周期
 1. Lead 在 `TASKS.md` 登记：编号、负责人、分支、允许修改的文件、状态
-2. Lead 建 worktree：`git worktree add -b <前缀>/<任务名> ../亡魂王子-<任务名> main`
+2. Lead 建 worktree：`git worktree add -b <前缀>/<任务名> ../FOF-<任务名> main`
 3. Lead 写简报（模板见第 3 节），执行者开工
 4. 执行者在分支上提交，写交付报告（模板见第 4 节）
 5. Lead 审查：读 diff、跑验证、看截图；不合格就把具体问题写回给同一个执行者
-6. Lead 合并到 main（`git merge --no-ff`），再跑一次完整验证，更新 `TASKS.md`，清理 worktree
+6. Lead 合并到 main（`git merge --no-ff`），再跑一次完整验证，更新 `TASKS.md`
+7. **合并后立即清理 worktree**：`tools/agents/cleanup_worktrees.sh`（`--dry` 先看）。它只删已合并进 main、且没有未提交改动的 worktree，删除前把被忽略的 `shots/`、`reports/inbox/` 收回主仓库。主仓库的 `.git/hooks/post-merge` 和 `run_queue.sh` 结尾会自动调用；新克隆后要重新装这个钩子（见 `tools/agents/hooks/post-merge`）。未合并的 worktree 不会被删，被放弃的任务要手动 `git worktree remove`。
 
 ## 3. 任务简报模板
 ```

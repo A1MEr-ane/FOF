@@ -37,5 +37,6 @@ for card in $(ls tasks/T*.md 2>/dev/null | sort); do
   say "结束 ${id}：${st}（退出码 ${code}）"
 done
 say "队列结束"
+tools/agents/cleanup_worktrees.sh >>"$QLOG" 2>&1
 
 exit 0

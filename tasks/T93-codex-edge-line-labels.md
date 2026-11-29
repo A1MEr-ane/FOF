@@ -4,7 +4,7 @@ title: 整体视角修正：部署边线连成闭合线、禁放区着色、缩�
 owner: codex
 status: queued
 branch: codex/t93-edge-line
-worktree: ../亡魂王子-t93
+worktree: ../FOF-t93
 allowed: [attempts/single_battle/siege_view.gd, attempts/single_battle/siege_map.gd, attempts/single_battle/camera/, attempts/single_battle/painted_field.gd, attempts/single_battle/tests/, reports/agents/]
 forbidden: [attempts/single_battle/units3d/, attempts/single_battle/siege.gd, attempts/single_battle/siege_unit.gd, attempts/single_battle/siege_swordsman.gd, attempts/single_battle/siege_params.json, assets/, tools/blender/, scripts/, proto/, docs/, tasks/, art/]
 verify: tools/verify/single_battle.sh

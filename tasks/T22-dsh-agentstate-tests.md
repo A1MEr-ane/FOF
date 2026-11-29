@@ -4,7 +4,7 @@ title: 状态树 AgentState 的无头单元测试
 owner: dsh
 status: done
 branch: dsh/t22-agentstate-tests
-worktree: ../亡魂王子-t22
+worktree: ../FOF-t22
 allowed: [tests/]
 forbidden: [scripts/, shaders/, docs/, tasks/, project.godot]
 verify: godot --headless --path . -s tests/run_tests.gd

@@ -4,7 +4,7 @@ title: 美术资产自动检查工具
 owner: dsh
 status: done
 branch: dsh/t63-art-qa
-worktree: ../亡魂王子-t63
+worktree: ../FOF-t63
 allowed: [tools/art/, reports/agents/]
 forbidden: [art/, scripts/, data/, docs/, shaders/, assets/]
 verify: python3 -I tools/art/check_assets.py --selftest

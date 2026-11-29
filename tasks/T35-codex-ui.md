@@ -4,8 +4,8 @@ title: 新画风 UI 套件：边框、增益卡框、图标、航海图元素、
 owner: codex
 status: queued
 branch: codex/t35-ui
-worktree: ../亡魂王子-t35
-images: [/Users/cyy/Projects/亡魂王子/art/style/ui_dialogue.png, /Users/cyy/Projects/亡魂王子/art/style/ui_boons.png, /Users/cyy/Projects/亡魂王子/art/style/battle_mock.png]
+worktree: ../FOF-t35
+images: [/Users/cyy/Projects/FOF/art/style/ui_dialogue.png, /Users/cyy/Projects/FOF/art/style/ui_boons.png, /Users/cyy/Projects/FOF/art/style/battle_mock.png]
 allowed: [art/ui/]
 forbidden: [scripts/, scenes/, docs/, tasks/, project.godot, assets/, art/style/, art/archive/]
 verify: test -f art/ui/RESULTS.json

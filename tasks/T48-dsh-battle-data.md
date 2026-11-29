@@ -4,7 +4,7 @@ title: 战斗配置数据化（守军、出生点、夺旗规则从代码移到�
 owner: dsh
 status: done
 branch: dsh/t48-battle-data
-worktree: ../亡魂王子-t48
+worktree: ../FOF-t48
 allowed: [scripts/main.gd, data/battles/, tests/test_battles.gd, tests/run_tests.gd]
 forbidden: [scripts/unit.gd, scripts/swordsman.gd, scripts/squad.gd, scripts/terrain.gd, shaders/, docs/, scripts/campaign/]
 verify: tools/verify/verify.sh all

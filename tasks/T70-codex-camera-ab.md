@@ -4,7 +4,7 @@ title: 镜头试验：战区固定视角 + 总览切换（主方案）对比连�
 owner: codex
 status: done
 branch: codex/t70-camera-ab
-worktree: ../亡魂王子-t70
+worktree: ../FOF-t70
 allowed: [proto/siege/camera/, proto/siege/README.md]
 forbidden: [scripts/, shaders/, data/, docs/, tasks/, art/, assets/, project.godot]
 verify: tools/verify/proto_siege.sh

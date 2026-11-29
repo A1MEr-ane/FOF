@@ -4,8 +4,8 @@ title: 立绘 A 风格重画 2：五名仇人（15 张）
 owner: codex
 status: done
 branch: codex/t59-chars-v2b
-worktree: ../亡魂王子-t59
-images: [/Users/cyy/Projects/亡魂王子/art/compare/EDMUND_A.png, /Users/cyy/Projects/亡魂王子/art/compare/ELEANOR_A.png, /Users/cyy/Projects/亡魂王子/art/compare/BERNARD_A.png]
+worktree: ../FOF-t59
+images: [/Users/cyy/Projects/FOF/art/compare/EDMUND_A.png, /Users/cyy/Projects/FOF/art/compare/ELEANOR_A.png, /Users/cyy/Projects/FOF/art/compare/BERNARD_A.png]
 allowed: [art/chars/]
 forbidden: [art/prompts/, art/compare/, art/style/, art/ui/, art/units/, art/story/, scripts/, scenes/, docs/, tasks/, project.godot, assets/]
 verify: test -f art/chars/RESULTS-T59.json

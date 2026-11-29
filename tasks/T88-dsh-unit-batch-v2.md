@@ -4,7 +4,7 @@ title: 按新基准批量重做其余 5 个兵种（缝合巨人、巫妖、盾�
 owner: dsh
 status: done
 branch: dsh/t88-unit-batch-v2
-worktree: ../亡魂王子-t88
+worktree: ../FOF-t88
 allowed: [assets/specs/units/, assets/sprites/units/, reports/agents/]
 forbidden: [assets/specs/units/zombie.yml, assets/sprites/units/zombie/, assets/specs/units/shadow_assassin.yml, assets/sprites/units/shadow_assassin/, assets/archive/, tools/, scripts/, proto/, attempts/, docs/, tasks/, art/]
 verify: tools/verify/verify.sh sprites

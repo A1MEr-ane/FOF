@@ -4,7 +4,7 @@ title: 阶段 B 预备：暗影刺客、缝合巨人、可破墙段、山洞权�
 owner: codex
 status: done
 branch: codex/t74-siege-phaseB
-worktree: ../亡魂王子-t74
+worktree: ../FOF-t74
 allowed: [proto/siege/, tools/verify/proto_siege.sh]
 forbidden: [scripts/, shaders/, data/, docs/, tasks/, art/, assets/, project.godot]
 verify: tools/verify/proto_siege.sh

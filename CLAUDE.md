@@ -6,3 +6,5 @@
 - 长时间的后台任务：用工具原生的后台运行（run_in_background）等待，结束时通知一次，不另设监视脚本（用户 2026-11-28）。卡死由 run_agent.sh 的 max_minutes 超时兜底。
 
 - 大局上不确定的点（玩法、美术、程序的方向与先后，是否开新一批任务）先向用户确认，不擅自判断（用户 2026-11-28）。按 `docs/alignment-2026-11-28.md` 的关口推进，上游关口未过不开下游任务。
+
+- worktree 用完即清（用户 2026-11-29，磁盘曾被 57 个历史 worktree 占满 28G）：任务合并进 main 后由 post-merge 钩子自动跑 `tools/agents/cleanup_worktrees.sh`；放弃的任务手动 `git worktree remove`。开新任务前先跑 `tools/agents/cleanup_worktrees.sh --dry` 看有没有遗留。

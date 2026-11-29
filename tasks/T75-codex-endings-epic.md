@@ -4,7 +4,7 @@ title: 结局插画史诗风重画（10 张，Claude 提示词，画面无文字
 owner: codex
 status: done
 branch: codex/t75-endings-epic
-worktree: ../亡魂王子-t75
+worktree: ../FOF-t75
 images: []
 allowed: [art/story/]
 forbidden: [art/prompts/, art/chars/, art/style/, art/ui/, art/units/, scripts/, proto/, docs/, tasks/, project.godot, assets/]

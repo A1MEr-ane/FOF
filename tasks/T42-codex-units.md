@@ -4,8 +4,8 @@ title: 新画风兵种阵容：亡魂、王国、局内 Q 版
 owner: codex
 status: queued
 branch: codex/t42-units
-worktree: ../亡魂王子-t42
-images: [/Users/cyy/Projects/亡魂王子/art/style/prince_hero.png, /Users/cyy/Projects/亡魂王子/art/style/battle_mock.png]
+worktree: ../FOF-t42
+images: [/Users/cyy/Projects/FOF/art/style/prince_hero.png, /Users/cyy/Projects/FOF/art/style/battle_mock.png]
 allowed: [art/units/]
 forbidden: [scripts/, scenes/, docs/, tasks/, project.godot, assets/, art/style/, art/archive/]
 verify: test -f art/units/RESULTS.json

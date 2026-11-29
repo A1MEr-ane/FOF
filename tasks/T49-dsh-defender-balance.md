@@ -4,7 +4,7 @@ title: 守军联动与夺旗条件 + 参数扫描（T19 第一步）
 owner: dsh
 status: done
 branch: dsh/t49-defender-balance
-worktree: ../亡魂王子-t49
+worktree: ../FOF-t49
 allowed: [scripts/squad.gd, scripts/main.gd, data/battles/, reports/agents/]
 forbidden: [scripts/unit.gd, scripts/swordsman.gd, scripts/terrain.gd, shaders/, docs/, scripts/campaign/]
 verify: tools/verify/verify.sh all

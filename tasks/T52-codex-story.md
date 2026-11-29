@@ -4,8 +4,8 @@ title: 按 Claude 提示词生成剧情插画 8 张 + 结局图 10 张
 owner: codex
 status: done
 branch: codex/t50-story
-worktree: ../亡魂王子-t50
-images: [/Users/cyy/Projects/亡魂王子/art/style/prince_hero.png, /Users/cyy/Projects/亡魂王子/art/style/ui_dialogue.png]
+worktree: ../FOF-t50
+images: [/Users/cyy/Projects/FOF/art/style/prince_hero.png, /Users/cyy/Projects/FOF/art/style/ui_dialogue.png]
 allowed: [art/story/]
 forbidden: [art/prompts/, art/style/, art/ui/, art/chars/, art/units/, scripts/, scenes/, docs/, tasks/, project.godot, assets/]
 verify: test -f art/story/RESULTS-T50.json

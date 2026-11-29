@@ -4,7 +4,7 @@ title: 多种子对战统计与平衡分析（只出报告）
 owner: dsh
 status: done
 branch: dsh/t21-battle-stats
-worktree: ../亡魂王子-t21
+worktree: ../FOF-t21
 allowed: [reports/agents/T21.md]
 forbidden: [scripts/, shaders/, docs/, tasks/]
 verify: tools/verify/verify.sh battle --seeds 1,2,3,4,5,6,7,8,9,10

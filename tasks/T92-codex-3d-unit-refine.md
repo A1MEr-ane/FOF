@@ -4,7 +4,7 @@ title: 3D 小兵样张精修：墨线、地面影子、冥火边光、脸部、�
 owner: codex
 status: queued
 branch: codex/t92-3d-refine
-worktree: ../亡魂王子-t92
+worktree: ../FOF-t92
 allowed: [attempts/single_battle/units3d/, tools/blender/units3d/, assets/models/units/, docs/unit-3d.md, reports/agents/]
 forbidden: [attempts/single_battle/siege*.gd, attempts/single_battle/camera/, attempts/single_battle/terrain/, attempts/single_battle/tests/, attempts/single_battle/main.tscn, assets/sprites/, scripts/, proto/, tasks/, art/]
 verify: tools/verify/verify.sh parse

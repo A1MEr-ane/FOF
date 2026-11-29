@@ -4,7 +4,7 @@ title: 攻城原型性能优化（近邻查询、索敌、流场增量重算、�
 owner: codex
 status: done
 branch: codex/t73-siege-perf
-worktree: ../亡魂王子-t73
+worktree: ../FOF-t73
 allowed: [proto/siege/, tools/verify/proto_siege.sh]
 forbidden: [scripts/, shaders/, data/, docs/, tasks/, art/, assets/, project.godot]
 verify: tools/verify/proto_siege.sh

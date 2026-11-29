@@ -4,7 +4,7 @@ title: 航海图与回溯闭环（第一阶段 E00/E01，战斗先用桩）
 owner: codex
 status: done
 branch: codex/t28-campaign
-worktree: ../亡魂王子-t28
+worktree: ../FOF-t28
 allowed: [scripts/campaign/, scenes/campaign.tscn, data/campaign/, tests/test_campaign.gd, tests/run_tests.gd, project.godot]
 forbidden: [scripts/main.gd, scripts/unit.gd, scripts/swordsman.gd, scripts/squad.gd, docs/canon/, docs/roguelike.md, tasks/]
 verify: tools/verify/verify.sh all

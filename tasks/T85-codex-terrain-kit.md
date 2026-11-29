@@ -4,8 +4,8 @@ title: 灰潮外岛地形套件与基础单局战场（模块、材质、夜到�
 owner: codex
 status: queued
 branch: codex/t85-terrain-kit
-worktree: ../亡魂王子-t85
-images: [/Users/cyy/Projects/亡魂王子/shots/t84/02-midnight.png, /Users/cyy/Projects/亡魂王子/shots/t84/04-daybreak.png]
+worktree: ../FOF-t85
+images: [/Users/cyy/Projects/FOF/shots/t84/02-midnight.png, /Users/cyy/Projects/FOF/shots/t84/04-daybreak.png]
 allowed: [attempts/single_battle/terrain/, tools/blender/terrain/, reports/agents/]
 forbidden: [attempts/single_battle/*.gd, attempts/single_battle/units/, scripts/, proto/, shaders/, data/, docs/, tasks/, art/, assets/]
 verify: test -f attempts/single_battle/terrain/README.md

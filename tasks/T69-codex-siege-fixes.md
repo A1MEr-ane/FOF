@@ -4,7 +4,7 @@ title: 原型 A 的最小修正（按技术审查）：援军默认关、显式�
 owner: codex
 status: done
 branch: codex/t69-siege-fixes
-worktree: ../亡魂王子-t69
+worktree: ../FOF-t69
 allowed: [proto/siege/, tools/verify/proto_siege.sh]
 forbidden: [scripts/, shaders/, scenes/, data/, docs/, tasks/, art/, assets/, project.godot]
 verify: tools/verify/proto_siege.sh

@@ -3,7 +3,7 @@
 # 用法：tools/agents/run_batch.sh MAX card1 card2 ...
 cd "$(dirname "$0")/../.." || exit 1
 MAX=$1; shift
-running() { pgrep -f "codex exec -C /Users/cyy/Projects/亡魂王子-t" | wc -l | tr -d ' '; }
+running() { pgrep -f "codex exec -C $(dirname "$(pwd)")/FOF-t" | wc -l | tr -d ' '; }
 for c in "$@"; do
   while [ "$(running)" -ge "$MAX" ]; do sleep 30; done
   id=$(grep -m1 '^id:' "$c" | sed 's/id:[[:space:]]*//')

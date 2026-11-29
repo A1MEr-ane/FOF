@@ -4,7 +4,7 @@ title: 结局插画补画：E06、E07、真结局（修订后的提示词）
 owner: codex
 status: done
 branch: codex/t76-endings-fix
-worktree: ../亡魂王子-t76
+worktree: ../FOF-t76
 images: []
 allowed: [art/story/]
 forbidden: [art/prompts/, art/chars/, art/style/, art/ui/, art/units/, scripts/, proto/, docs/, tasks/, project.godot, assets/]

@@ -4,8 +4,8 @@ title: 新画风样张（手绘墨线叙事风）：王子立绘、对话界面�
 owner: codex
 status: done
 branch: codex/t31-style
-worktree: ../亡魂王子-t31
-images: [/Users/cyy/Projects/亡魂王子/concept/canon-art/B/u8_prince.png, /Users/cyy/Projects/亡魂王子/shots/t23/shot_0.png]
+worktree: ../FOF-t31
+images: [/Users/cyy/Projects/FOF/concept/canon-art/B/u8_prince.png, /Users/cyy/Projects/FOF/shots/t23/shot_0.png]
 allowed: [art/style/]
 forbidden: [scripts/, scenes/, docs/, tasks/, project.godot, assets/, art/canon/]
 verify: test -f art/style/STYLE-RESULTS.json

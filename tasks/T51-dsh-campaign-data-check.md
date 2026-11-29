@@ -4,7 +4,7 @@ title: 战役数据一致性检查 + 航路难度分布报告
 owner: dsh
 status: done
 branch: dsh/t51-campaign-check
-worktree: ../亡魂王子-t51
+worktree: ../FOF-t51
 allowed: [tests/test_campaign_data.gd, tests/run_tests.gd, reports/agents/]
 forbidden: [scripts/, data/, docs/, shaders/]
 verify: godot --headless --path . -s tests/run_tests.gd

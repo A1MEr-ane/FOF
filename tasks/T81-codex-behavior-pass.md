@@ -4,7 +4,7 @@ title: 攻城原型行动逻辑修正（按 behavior-goals 第 1–3 节）
 owner: codex
 status: done
 branch: codex/t81-behavior
-worktree: ../亡魂王子-t81
+worktree: ../FOF-t81
 allowed: [proto/siege/, tools/verify/proto_siege.sh]
 forbidden: [proto/siege/tests/, scripts/, shaders/, data/, docs/, tasks/, art/, assets/, project.godot]
 verify: tools/verify/proto_siege.sh

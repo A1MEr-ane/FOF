@@ -4,8 +4,8 @@ title: 局内风格样张（G4）：一个战区按目标画风在引擎里做�
 owner: codex
 status: done
 branch: codex/t84-style-frame
-worktree: ../亡魂王子-t84
-images: [/Users/cyy/Projects/亡魂王子/art/style/battle_mock.png, /Users/cyy/Projects/亡魂王子/art/units/chibi_lineup.png]
+worktree: ../FOF-t84
+images: [/Users/cyy/Projects/FOF/art/style/battle_mock.png, /Users/cyy/Projects/FOF/art/units/chibi_lineup.png]
 allowed: [attempts/single_battle/style_frame/, tools/blender/style_frame/]
 forbidden: [scripts/, proto/, shaders/, data/, docs/, tasks/, art/, assets/sprites/k2_*, project.godot]
 verify: test -f attempts/single_battle/style_frame/README.md

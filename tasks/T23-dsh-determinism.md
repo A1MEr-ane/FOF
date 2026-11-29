@@ -4,7 +4,7 @@ title: 同种子对战结果可复现
 owner: dsh
 status: done
 branch: dsh/t23-determinism
-worktree: ../亡魂王子-t23
+worktree: ../FOF-t23
 allowed: [scripts/main.gd, scripts/unit.gd, scripts/swordsman.gd, scripts/squad.gd, scripts/presence.gd, scripts/beats.gd, tools/verify/determinism.sh]
 forbidden: [shaders/, scripts/terrain.gd, scripts/sprite_factory.gd, docs/, tasks/, project.godot]
 verify: tools/verify/verify.sh all

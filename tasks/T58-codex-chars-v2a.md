@@ -4,8 +4,8 @@ title: 立绘 A 风格重画 1：王室、渡魂人、旧部（30 张）
 owner: codex
 status: done
 branch: codex/t58-chars-v2a
-worktree: ../亡魂王子-t58
-images: [/Users/cyy/Projects/亡魂王子/art/compare/EDMUND_A.png, /Users/cyy/Projects/亡魂王子/art/compare/ELEANOR_A.png, /Users/cyy/Projects/亡魂王子/art/compare/BERNARD_A.png]
+worktree: ../FOF-t58
+images: [/Users/cyy/Projects/FOF/art/compare/EDMUND_A.png, /Users/cyy/Projects/FOF/art/compare/ELEANOR_A.png, /Users/cyy/Projects/FOF/art/compare/BERNARD_A.png]
 allowed: [art/chars/]
 forbidden: [art/prompts/, art/compare/, art/style/, art/ui/, art/units/, art/story/, scripts/, scenes/, docs/, tasks/, project.godot, assets/]
 verify: test -f art/chars/RESULTS-T58.json

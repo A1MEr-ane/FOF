@@ -4,8 +4,8 @@ title: 局内小兵形象、动作清单与 Blender 管线设计（为 DSH 批�
 owner: codex
 status: done
 branch: codex/t82-unit-pipeline
-worktree: ../亡魂王子-t82
-images: [/Users/cyy/Projects/亡魂王子/shots/t84/02-midnight.png, /Users/cyy/Projects/亡魂王子/art/units/chibi_lineup.png]
+worktree: ../FOF-t82
+images: [/Users/cyy/Projects/FOF/shots/t84/02-midnight.png, /Users/cyy/Projects/FOF/art/units/chibi_lineup.png]
 allowed: [tools/blender/, assets/specs/, assets/sprites/units/, docs/unit-sprites.md, reports/agents/]
 forbidden: [tools/blender/terrain/, attempts/, scripts/, proto/, shaders/, data/, tasks/, art/, docs/canon/, assets/sprites/k2_*]
 verify: tools/verify/verify.sh sprites

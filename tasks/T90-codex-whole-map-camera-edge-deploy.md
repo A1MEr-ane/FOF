@@ -4,7 +4,7 @@ title: 单局改为整体视角加缩放，部署改为沿边线
 owner: codex
 status: queued
 branch: codex/t90-camera-deploy
-worktree: ../亡魂王子-t90
+worktree: ../FOF-t90
 allowed: [attempts/single_battle/, tools/verify/single_battle.sh]
 forbidden: [assets/, tools/blender/, scripts/, proto/, docs/, tasks/, art/]
 verify: tools/verify/single_battle.sh

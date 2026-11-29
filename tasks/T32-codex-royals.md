@@ -4,8 +4,8 @@ title: 新画风人物 1：王子（生前/亡灵）、女王、国王、王后�
 owner: codex
 status: queued
 branch: codex/t32-royals
-worktree: ../亡魂王子-t32
-images: [/Users/cyy/Projects/亡魂王子/art/style/prince_hero.png, /Users/cyy/Projects/亡魂王子/art/style/ui_dialogue.png]
+worktree: ../FOF-t32
+images: [/Users/cyy/Projects/FOF/art/style/prince_hero.png, /Users/cyy/Projects/FOF/art/style/ui_dialogue.png]
 allowed: [art/chars/]
 forbidden: [scripts/, scenes/, docs/, tasks/, project.godot, assets/, art/style/, art/archive/]
 verify: test -f art/chars/CHAR-PRINCE-UNDEAD/hero.png && test -f art/chars/RESULTS-T32.json

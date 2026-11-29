@@ -4,7 +4,7 @@ title: 结局 E06 重画（新构图，无文书）
 owner: codex
 status: done
 branch: codex/t79-e06
-worktree: ../亡魂王子-t79
+worktree: ../FOF-t79
 images: []
 allowed: [art/story/]
 forbidden: [art/prompts/, art/chars/, art/style/, art/ui/, art/units/, scripts/, proto/, docs/, tasks/, project.godot, assets/]

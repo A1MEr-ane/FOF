@@ -4,7 +4,7 @@ title: 实时 3D 低模小兵样张：普通丧尸和缝合巨人，加同屏性
 owner: codex
 status: queued
 branch: codex/t91-3d-units
-worktree: ../亡魂王子-t91
+worktree: ../FOF-t91
 allowed: [attempts/single_battle/units3d/, tools/blender/units3d/, assets/models/units/, docs/unit-3d.md, reports/agents/]
 forbidden: [attempts/single_battle/siege*.gd, attempts/single_battle/camera/, attempts/single_battle/terrain/, attempts/single_battle/tests/, assets/sprites/, scripts/, proto/, tasks/, art/]
 verify: tools/verify/verify.sh parse

@@ -4,8 +4,8 @@ title: 新画风场景 2：地点 13 张
 owner: codex
 status: queued
 branch: codex/t39-env2
-worktree: ../亡魂王子-t39
-images: [/Users/cyy/Projects/亡魂王子/art/style/ui_chart.png, /Users/cyy/Projects/亡魂王子/art/style/ui_dialogue.png, /Users/cyy/Projects/亡魂王子/art/style/battle_mock.png]
+worktree: ../FOF-t39
+images: [/Users/cyy/Projects/FOF/art/style/ui_chart.png, /Users/cyy/Projects/FOF/art/style/ui_dialogue.png, /Users/cyy/Projects/FOF/art/style/battle_mock.png]
 allowed: [art/env/]
 forbidden: [scripts/, scenes/, docs/, tasks/, project.godot, assets/, art/style/, art/archive/]
 verify: test -f art/env/RESULTS-T39.json

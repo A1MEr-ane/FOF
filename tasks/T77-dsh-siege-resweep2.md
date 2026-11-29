@@ -4,7 +4,7 @@ title: 攻城原型第二轮矩阵（T74 之后）：目标 3、4 复测 + 阶�
 owner: dsh
 status: done
 branch: dsh/t77-siege-resweep2
-worktree: ../亡魂王子-t77
+worktree: ../FOF-t77
 allowed: [proto/siege/params/, reports/agents/]
 forbidden: [proto/siege/*.gd, scripts/, docs/, tasks/, art/, assets/]
 verify: proto/siege/run_matrix.sh --seeds 3

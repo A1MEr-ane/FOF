@@ -4,7 +4,7 @@ title: 按 T82 手册批量制作其余 6 个兵种（暗影刺客、缝合巨�
 owner: dsh
 status: superseded   # 被 T88 取代（新基准 2026-11-28）
 branch: dsh/t83-unit-batch
-worktree: ../亡魂王子-t83
+worktree: ../FOF-t83
 allowed: [assets/specs/units/, assets/sprites/units/, reports/agents/]
 forbidden: [assets/specs/units/skeleton.yml, assets/sprites/units/skeleton/, tools/, scripts/, proto/, attempts/, docs/, tasks/, art/]
 verify: tools/verify/verify.sh sprites

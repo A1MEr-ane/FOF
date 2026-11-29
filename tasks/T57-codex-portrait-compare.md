@@ -4,8 +4,8 @@ title: 立绘高级化对比：3 种风格 × 3 个角色（Claude 提示词）
 owner: codex
 status: queued
 branch: codex/t57-portrait-compare
-worktree: ../亡魂王子-t57
-images: [/Users/cyy/Projects/亡魂王子/art/chars/CHAR-PRINCE-UNDEAD/turnaround.png, /Users/cyy/Projects/亡魂王子/art/chars/CHAR-QUEEN/hero.png, /Users/cyy/Projects/亡魂王子/art/chars/CHAR-CAPTAIN/hero.png]
+worktree: ../FOF-t57
+images: [/Users/cyy/Projects/FOF/art/chars/CHAR-PRINCE-UNDEAD/turnaround.png, /Users/cyy/Projects/FOF/art/chars/CHAR-QUEEN/hero.png, /Users/cyy/Projects/FOF/art/chars/CHAR-CAPTAIN/hero.png]
 allowed: [art/compare/]
 forbidden: [art/prompts/, art/chars/, art/style/, art/ui/, scripts/, scenes/, docs/, tasks/, project.godot, assets/]
 verify: test -f art/compare/RESULTS-T57.json

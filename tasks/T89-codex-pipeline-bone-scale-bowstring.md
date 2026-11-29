@@ -4,7 +4,7 @@ title: 精灵管线补两项能力：逐骨缩放、跟手弓弦；并重出巨�
 owner: codex
 status: queued
 branch: codex/t89-pipeline-ext
-worktree: ../亡魂王子-t89
+worktree: ../FOF-t89
 allowed: [tools/blender/, docs/unit-sprites.md, reports/agents/]
 forbidden: [assets/, attempts/, scripts/, proto/, shaders/, tasks/, art/, tools/blender/terrain/]
 verify: tools/verify/verify.sh sprites

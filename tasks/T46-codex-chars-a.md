@@ -4,8 +4,8 @@ title: 按 Claude 提示词重画人物 A：王室、渡魂人、旧部（29 张
 owner: codex
 status: done
 branch: codex/t46-chars-a
-worktree: ../亡魂王子-t46
-images: [/Users/cyy/Projects/亡魂王子/art/style/prince_hero.png, /Users/cyy/Projects/亡魂王子/art/style/ui_dialogue.png, /Users/cyy/Projects/亡魂王子/art/ui/ui_hub.png]
+worktree: ../FOF-t46
+images: [/Users/cyy/Projects/FOF/art/style/prince_hero.png, /Users/cyy/Projects/FOF/art/style/ui_dialogue.png, /Users/cyy/Projects/FOF/art/ui/ui_hub.png]
 allowed: [art/chars/, art/units/]
 forbidden: [art/prompts/, art/style/, art/ui/, scripts/, scenes/, docs/, tasks/, project.godot, assets/]
 verify: test -f art/chars/RESULTS-T46.json -o -f art/units/RESULTS-T46.json

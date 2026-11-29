@@ -4,7 +4,7 @@ title: 战斗 bug 修复：1.2 米站立僵持、拼刀进度差、蛇形末行�
 owner: codex
 status: parked
 branch: codex/t65-battle-fixes
-worktree: ../亡魂王子-t65
+worktree: ../FOF-t65
 allowed: [scripts/swordsman.gd, scripts/squad.gd, scripts/unit.gd, tests/test_battle_baseline.gd, tests/run_tests.gd]
 forbidden: [scripts/main.gd, data/, docs/, shaders/, art/, assets/, tasks/]
 verify: tools/verify/verify.sh all

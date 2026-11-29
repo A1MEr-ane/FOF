@@ -4,7 +4,7 @@ title: canon 第二轮写回：T72 列出的表格外残留（光热、召唤与
 owner: dsh
 status: done
 branch: dsh/t78-canon-writeback2
-worktree: ../亡魂王子-t78
+worktree: ../FOF-t78
 allowed: [docs/canon/A/WORLD-BIBLE.md, docs/canon/A/NARRATIVE-DESIGN.md, docs/canon/shared/CANON-COMPACT.md, docs/canon/WORLD-COMPENDIUM.md, docs/canon/B/, docs/canon/C/, docs/canon/CHANGELOG-R2.md]
 forbidden: [docs/world-r2.md, scripts/, art/, tasks/, proto/]
 verify: test -f docs/canon/CHANGELOG-R2.md

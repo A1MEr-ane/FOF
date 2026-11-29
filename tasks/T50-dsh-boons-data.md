@@ -4,7 +4,7 @@ title: 增益表转成数据文件 + 校验测试
 owner: dsh
 status: done
 branch: dsh/t50-boons-data
-worktree: ../亡魂王子-t50
+worktree: ../FOF-t50
 allowed: [data/boons/, tests/test_boons.gd, tests/run_tests.gd]
 forbidden: [scripts/, shaders/, docs/, tasks/]
 verify: godot --headless --path . -s tests/run_tests.gd

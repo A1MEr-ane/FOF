@@ -4,7 +4,7 @@ title: 实验 A：360° 连续旋转 + 飞行物 + 魔法特效原型（独立�
 owner: codex
 status: queued
 branch: codex/t49-rotation-proto
-worktree: ../亡魂王子-t55
+worktree: ../FOF-t55
 allowed: [proto/rotation/, tools/verify/proto_rotation.sh]
 forbidden: [scripts/, shaders/, scenes/, assets/, art/, docs/, tasks/, project.godot]
 verify: tools/verify/proto_rotation.sh

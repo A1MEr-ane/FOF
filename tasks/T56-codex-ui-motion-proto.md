@@ -4,7 +4,7 @@ title: UI 动效与转场原型（增益选择、对话、出航涨潮、败北�
 owner: codex
 status: done
 branch: codex/t56-ui-motion
-worktree: ../亡魂王子-t56
+worktree: ../FOF-t56
 allowed: [proto/ui_motion/, docs/research/FONT_CANDIDATES.md]
 forbidden: [scripts/, shaders/, scenes/, assets/, art/, tasks/, project.godot, docs/ui-motion.md]
 verify: test -f proto/ui_motion/README.md

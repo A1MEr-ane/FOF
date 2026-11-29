@@ -4,7 +4,7 @@ title: 航海图难度颜色、首领据点覆盖、敌情记忆与残响（局�
 owner: codex
 status: done
 branch: codex/t29-difficulty
-worktree: ../亡魂王子-t29
+worktree: ../FOF-t29
 allowed: [scripts/campaign/, scenes/campaign.tscn, data/campaign/, tests/test_campaign.gd, tests/run_tests.gd]
 forbidden: [scripts/main.gd, scripts/unit.gd, scripts/swordsman.gd, scripts/squad.gd, docs/, tasks/, project.godot]
 verify: tools/verify/verify.sh all

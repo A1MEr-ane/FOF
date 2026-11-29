@@ -4,7 +4,7 @@ title: T45 前置：Blender 精灵管线端到端小规模验证
 owner: dsh
 status: done
 branch: dsh/t64-sprite-e2e
-worktree: ../亡魂王子-t64
+worktree: ../FOF-t64
 allowed: [tools/blender/, assets/sprites/e2e/, reports/agents/, shots/]
 forbidden: [scripts/, data/, docs/, shaders/, art/, assets/sprites/k2_*]
 verify: blender -b --factory-startup --python-exit-code 1 -P tools/blender/validate.py

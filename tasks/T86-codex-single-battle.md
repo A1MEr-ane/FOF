@@ -4,7 +4,7 @@ title: 基础单局程序：attempts/single_battle（4 种亡灵 + 3 种守军�
 owner: codex
 status: queued
 branch: codex/t86-single-battle
-worktree: ../亡魂王子-t86
+worktree: ../FOF-t86
 allowed: [attempts/single_battle/, tools/verify/single_battle.sh]
 forbidden: [attempts/single_battle/terrain/, attempts/single_battle/style_frame/, assets/, tools/blender/, scripts/, proto/, shaders/, data/, docs/, tasks/, art/, project.godot]
 verify: tools/verify/single_battle.sh

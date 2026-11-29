@@ -4,8 +4,8 @@ title: 通用 Q 版身体模板 + 按 B 比例重建盾兵
 owner: codex
 status: done
 branch: codex/t27-chibi
-worktree: ../亡魂王子-t27
-images: [/Users/cyy/Projects/亡魂王子/concept/turnaround/t_k2_shieldman_B_turn.png, /Users/cyy/Projects/亡魂王子/concept/turnaround/t_k2_shieldman_B_props.png, /Users/cyy/Projects/亡魂王子/concept/proportion/prop_shieldman.png]
+worktree: ../FOF-t27
+images: [/Users/cyy/Projects/FOF/concept/turnaround/t_k2_shieldman_B_turn.png, /Users/cyy/Projects/FOF/concept/turnaround/t_k2_shieldman_B_props.png, /Users/cyy/Projects/FOF/concept/proportion/prop_shieldman.png]
 allowed: [tools/blender/, assets/sprites/, docs/sprite-pipeline.md]
 forbidden: [scripts/, shaders/, assets/specs/, project.godot, tasks/]
 verify: tools/verify/verify.sh sprites

@@ -4,8 +4,8 @@ title: 小兵画质与可读性升级：128 像素图集、关键姿势、受击
 owner: codex
 status: queued
 branch: codex/t87-sprite-quality
-worktree: ../亡魂王子-t87
-images: [/Users/cyy/Projects/亡魂王子/shots/t84/02-midnight.png, /Users/cyy/Projects/亡魂王子/shots/t83/shadow_assassin_48px.png, /Users/cyy/Projects/亡魂王子/shots/t83/archer_48px.png]
+worktree: ../FOF-t87
+images: [/Users/cyy/Projects/FOF/shots/t84/02-midnight.png, /Users/cyy/Projects/FOF/shots/t83/shadow_assassin_48px.png, /Users/cyy/Projects/FOF/shots/t83/archer_48px.png]
 allowed: [tools/blender/, assets/archive/, assets/specs/units/, assets/sprites/units/, docs/unit-sprites.md, reports/agents/]
 forbidden: [tools/blender/terrain/, attempts/, scripts/, proto/, shaders/, data/, tasks/, art/]
 verify: tools/verify/verify.sh sprites

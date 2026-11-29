@@ -3,7 +3,7 @@ id: T00
 title: 一句话任务名
 owner: codex            # claude | codex | dsh
 branch: codex/t00-name  # 前缀与 owner 一致
-worktree: ../亡魂王子-t00
+worktree: ../FOF-t00
 allowed: [scripts/example.gd, tools/example/]   # 只能改这些（文件或目录）
 forbidden: [scripts/main.gd]                    # 明确不能碰的
 verify: tools/verify/verify.sh all               # 必须通过的命令（Lead 定，执行者不得修改阈值）

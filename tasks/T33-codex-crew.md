@@ -4,8 +4,8 @@ title: 新画风人物 2：据点旧部（伯纳德、玛蒂尔达、奥斯温�
 owner: codex
 status: queued
 branch: codex/t33-crew
-worktree: ../亡魂王子-t33
-images: [/Users/cyy/Projects/亡魂王子/art/style/prince_hero.png, /Users/cyy/Projects/亡魂王子/art/style/ui_dialogue.png]
+worktree: ../FOF-t33
+images: [/Users/cyy/Projects/FOF/art/style/prince_hero.png, /Users/cyy/Projects/FOF/art/style/ui_dialogue.png]
 allowed: [art/chars/]
 forbidden: [scripts/, scenes/, docs/, tasks/, project.godot, assets/, art/style/, art/archive/]
 verify: test -f art/chars/CHAR-CAPTAIN/hero.png && test -f art/chars/RESULTS-T33.json

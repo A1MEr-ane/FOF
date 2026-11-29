@@ -4,7 +4,7 @@ title: T19 前置：批量模拟、统计与异常检测工具
 owner: dsh
 status: done
 branch: dsh/t60-sim-tools
-worktree: ../亡魂王子-t60
+worktree: ../FOF-t60
 allowed: [tools/sim/, tests/test_sim_tools.gd, tests/run_tests.gd]
 forbidden: [scripts/, data/, docs/, shaders/, assets/, art/]
 verify: tools/sim/batch.sh 5 && godot --headless --path . -s tests/run_tests.gd

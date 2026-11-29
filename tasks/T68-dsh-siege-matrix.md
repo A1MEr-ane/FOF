@@ -4,7 +4,7 @@ title: 灰盒攻城原型的策略矩阵与参数扫描（T67 续）
 owner: dsh
 status: done
 branch: dsh/t68-siege-matrix
-worktree: ../亡魂王子-t68
+worktree: ../FOF-t68
 allowed: [proto/siege/params/, reports/agents/]
 forbidden: [proto/siege/*.gd, scripts/, docs/, tasks/, art/, assets/]
 verify: proto/siege/run_matrix.sh --seeds 3
