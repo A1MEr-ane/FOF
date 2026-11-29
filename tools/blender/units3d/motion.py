@@ -7,7 +7,7 @@ from mathutils import Euler, Vector
 
 FPS = 60
 LAST_FRAME = 60
-LOOPS = {"idle", "walk"}
+LOOPS = {"idle", "walk", "stealth_walk"}
 
 
 def pose(*, root=(0, 0, 0), lean=0, twist=0, tilt=0, head=(0, 0, 0),
@@ -143,13 +143,13 @@ def death(heavy):
             (55, floor), (60, floor)]
 
 
-def animate(skeleton, height, heavy):
+def animate(skeleton, height, actions):
     scene = bpy.context.scene
     scene.render.fps = FPS
     scene.frame_start, scene.frame_end = 0, LAST_FRAME
     data = skeleton.animation_data_create()
     clips = {}
-    for name, (poses, events) in (giant_actions() if heavy else zombie_actions()).items():
+    for name, (poses, events) in actions.items():
         action = bpy.data.actions.new(name)
         data.action = action
         previous = {}
@@ -179,7 +179,7 @@ def animate(skeleton, height, heavy):
         track.name = name
         track.strips.new(name, 0, action).action_slot = slot
         track.mute = True
-        clips[name] = dict(frames=LAST_FRAME, loop=name in LOOPS, events=events)
+        clips[name] = dict(frames=poses[-1][0], loop=name in LOOPS, events=events)
     data.action = None
     scene.frame_set(0)
     return clips

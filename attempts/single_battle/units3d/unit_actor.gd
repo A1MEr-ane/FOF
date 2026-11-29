@@ -4,6 +4,7 @@ extends Node3D
 signal clip_event(clip: StringName, event: StringName)
 
 const Art := preload("unit_art.gd")
+const Catalog := preload("unit_catalog.gd")
 
 var speed: float
 var _rig: Skeleton3D
@@ -14,6 +15,7 @@ var _shadow: MeshInstance3D
 var _shadow_material: ShaderMaterial
 var _ground_height: float
 var _last_position := 0.0
+var _hover_shadow := false
 
 
 func setup(giant: bool, random: RandomNumberGenerator, material: ShaderMaterial) -> void:
@@ -106,6 +108,9 @@ func _add_ground_mark(giant: bool) -> void:
 func _update_ground_mark() -> void:
 	var feet := global_position
 	var clearance := maxf(0.0, feet.y - _ground_height)
+	if _hover_shadow:
+		var root_height := _rig.get_bone_pose_position(_rig.find_bone(&"root")).y
+		clearance = maxf(0.0, feet.y - _ground_height + root_height)
 	feet.y = _ground_height + Art.SHADOW_LIFT
 	var world_size := global_transform.basis.get_scale().abs()
 	var ground_basis := Basis(Vector3.UP, global_rotation.y).scaled_local(world_size)
@@ -149,3 +154,48 @@ func _add_dust() -> void:
 	_dust.draw_pass_1 = pebble
 	_dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_dust)
+
+
+## Kind-based counterpart to setup. Returns false for a recipe outside this catalog.
+func setup_kind(kind: StringName, random: RandomNumberGenerator,
+		material: ShaderMaterial = null) -> bool:
+	var recipe := Catalog.scene(kind)
+	if recipe == null:
+		return false
+	var giant := kind == &"stitched_giant"
+	if material == null:
+		material = Art.material(null, Catalog.rim_color(kind))
+	if kind == &"zombie" or giant:
+		setup(giant, random, material)
+		return true
+	var source := recipe.instantiate()
+	add_child(source)
+	_rig = Art.skeleton(source)
+	_player = source.get_node("AnimationPlayer") as AnimationPlayer
+	_spec = Catalog.spec(kind)
+	Art.configure_loops(_player, _spec)
+	var figure := Art.figure(source)
+	figure.material_override = material
+	figure.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	speed = random.randf_range(0.92, 1.08)
+	_player.speed_scale = speed
+	_add_ground_mark(false)
+	(_shadow.mesh as QuadMesh).size = Catalog.shadow_size(kind)
+	if kind == &"lich":
+		_hover_shadow = true
+	play(Art.WALK, random.randf(), 0.0)
+	return true
+
+
+## Spawn plays in source time so its landmarks stay aligned with EntranceFx.
+func play_spawn(variant: int = 0) -> void:
+	var clip := Catalog.spawn_clip(&"zombie", variant)
+	if not _player.has_animation(clip):
+		clip = &"spawn"
+	if not _player.has_animation(clip):
+		return
+	_player.play(clip, 0.0, 1.0 / _player.speed_scale)
+	_last_position = 0.0
+	_player.seek(0.0, true)
+	_emit_at_frame(clip, 0.0)
+

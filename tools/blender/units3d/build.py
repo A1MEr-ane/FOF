@@ -10,6 +10,8 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from batch_models import EXTRA_PARENTS, MODELS
+from batch_motion import actions_for
 from motion import animate
 
 
@@ -339,12 +341,13 @@ def rig(geometry, figure, joints):
     parents = dict(hips="root", spine="hips", head="spine", foot_l="hips", foot_r="hips")
     for side in ("l", "r"):
         parents.update({f"arm_{side}": "spine", f"fore_{side}": f"arm_{side}", f"hand_{side}": f"fore_{side}"})
+    parents.update(EXTRA_PARENTS.get(figure.name, {}))
     for name, pos in joints.items():
         bone = armature.edit_bones.new(name)
         bone.head = Vector(pos) * figure.height
         bone.tail = bone.head + Vector((0, 0, .12 * figure.height))
-        if name in parents:
-            bone.parent = armature.edit_bones[parents[name]]
+    for name, parent in parents.items():
+        armature.edit_bones[name].parent = armature.edit_bones[parent]
     bpy.ops.object.mode_set(mode='OBJECT')
     geometry.parent = skeleton
     skin = geometry.modifiers.new("Skin", 'ARMATURE')
@@ -355,14 +358,16 @@ def rig(geometry, figure, joints):
 def build(name, output, sources):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     giant_unit = name == "stitched_giant"
-    figure = Figure(name, 2.55 if giant_unit else 1.50, GIANT if giant_unit else ZOMBIE)
-    joints = giant(figure) if giant_unit else zombie(figure)
+    height, palette, recipe = MODELS.get(
+        name, (2.55, GIANT, giant) if giant_unit else (1.50, ZOMBIE, zombie))
+    figure = Figure(name, height, palette)
+    joints = recipe(figure)
     geometry = figure.finish(joints)
     geometry.data.calc_loop_triangles()
     count = len(geometry.data.loop_triangles)
-    assert (0 < count <= 2000) if giant_unit else (600 <= count <= 1200), (name, count)
+    assert (600 <= count <= (2000 if giant_unit or name == "cavalry" else 1200)), (name, count)
     skeleton = rig(geometry, figure, joints)
-    clips = animate(skeleton, figure.height, giant_unit)
+    clips = animate(skeleton, figure.height, actions_for(name, joints))
     metadata = dict(fps=60, height=figure.height, triangles=count, clips=clips)
     (output / f"{name}.json").write_text(json.dumps(metadata, indent=2) + "\n")
     if sources:
@@ -380,11 +385,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True, help="Staging directory for GLB and JSON")
     parser.add_argument("--blend-dir", type=Path, help="Optional editable copies, generated from the same sources")
+    names = ("zombie", "stitched_giant", *MODELS)
+    parser.add_argument("--kind", action="append", choices=names, help="Rebuild only the selected units")
     args = parser.parse_args(sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else [])
     args.output.mkdir(parents=True, exist_ok=True)
     if args.blend_dir:
         args.blend_dir.mkdir(parents=True, exist_ok=True)
-    for name in ("zombie", "stitched_giant"):
+    for name in args.kind or names:
         build(name, args.output.resolve(), args.blend_dir.resolve() if args.blend_dir else None)
 
 

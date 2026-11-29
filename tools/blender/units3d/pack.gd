@@ -2,16 +2,21 @@ extends SceneTree
 ## Pack the Blender export using the same glTF implementation as the Godot editor.
 
 const DEST := "res://assets/models/units"
-const UNITS := ["zombie", "stitched_giant"]
+const UNITS := ["zombie", "stitched_giant", "shadow_assassin", "lich",
+	"shieldman", "archer", "cavalry"]
 
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.size() != 1:
-		push_error("Pass the absolute Blender output directory after --.")
+	if args.is_empty():
+		push_error("Pass the Blender output directory and optional unit IDs after --.")
 		quit(2)
 		return
-	for id: String in UNITS:
+	for id: String in args.slice(1) if args.size() > 1 else UNITS:
+		if id not in UNITS:
+			push_error("Unknown unit ID: " + id)
+			quit(2)
+			return
 		var error := _pack(args[0], id)
 		if error != OK:
 			push_error("Cannot pack %s: %s." % [id, error_string(error)])
