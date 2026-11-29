@@ -314,7 +314,8 @@ func _tower(x: float, y: float, z: float) -> void:
 	_banner(x - 0.26, TOWER_WALK - 0.22, z + 1.57, 0.65, 1.28)
 
 
-func _banner(x: float, y: float, z: float, width: float, height: float) -> void:
+func _banner(x: float, y: float, z: float, width: float, height: float,
+		cloth := Color("#716447")) -> void:
 	_ink.block(Vector3(x, y, z), Vector3(width + 0.2, 0.076, 0.074), DARK_WOOD)
 	var a := Vector3(x - width * 0.5, y, z + 0.031)
 	var b := a + Vector3.RIGHT * width
@@ -326,7 +327,7 @@ func _banner(x: float, y: float, z: float, width: float, height: float) -> void:
 		var shift := Vector3.BACK * (0.004 * i)
 		var left := Vector3.LEFT * grow + shift
 		var right := Vector3.RIGHT * grow + shift
-		var color := Ink.INK if i == 0 else Color("#716447")
+		var color := Ink.INK if i == 0 else cloth
 		_ink.quad(a + left, b + right, c + right, tip + shift, color)
 		_ink.triangle(a + left, tip + shift, d + left, color.darkened(0.15))
 	var crest := Vector3(x, y - height * 0.44, z + 0.045)

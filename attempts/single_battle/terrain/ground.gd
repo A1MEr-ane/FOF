@@ -2,12 +2,13 @@ extends RefCounted
 ## World-space mesh for the coastline, grade changes and road markings.
 
 const Ink := preload("res://attempts/single_battle/style_frame/ink_mesh.gd")
-const GRASS := Color("#565d4e")
-const SAND := Color("#71695b")
-const STONE := Color("#50616a")
-const ROAD := Color("#767061")
+const GRASS := Color("4d5e5300")
+const SAND := Color("8a7d6233")
+const STONE := Color("#526372")
+const DIRT := Color("77635666")
+const PAVERS := Color("747b8199")
 const SHORE_ORIGIN := Vector2(-2.0, -2.0)
-const SHORE_SIZE := Vector2(60.0, 53.0)
+const SHORE_SIZE := Vector2(60.0, 57.0)
 const SHORE_REACH := 3.4
 const COAST := [
 	[3.55,36.1],[5.7,35.55],[7.76,35.66],[7.6,33.72],[7.81,31.69],[7.68,29.36],
@@ -72,11 +73,10 @@ func build(parent: Node3D, material: ShaderMaterial) -> void:
 	_landing_sand()
 	for region in _surfaces:
 		_terrace(region)
-	_brushwork(edge, lagoon)
 	_plaza()
 	for i in ROADS.size():
 		var road: Dictionary = ROADS[i]
-		_road(ring(road.path), road.width, 0.022 + i * 0.012)
+		_road(ring(road.path), road.width, 0.022 + i * 0.012, i)
 	_ink.instance(parent, "Coast, slopes and roads", material)
 
 
@@ -87,13 +87,13 @@ func height_at(xz: Vector2) -> float:
 	return _base
 
 
-func shore_field() -> ImageTexture:
-	var image := Image.create_empty(226, 200, false, Image.FORMAT_R8)
+func shore_distance_image() -> Image:
+	var image := Image.create_empty(226, 216, false, Image.FORMAT_RGB8)
 	var dims := Vector2(image.get_size())
-	image.fill(Color.WHITE)
+	image.fill(Color.RED)
 	for shore in _shorelines:
 		_trace_shore(image, dims, shore)
-	return ImageTexture.create_from_image(image)
+	return image
 
 
 func _trace_shore(image: Image, dims: Vector2, shore: PackedVector2Array) -> void:
@@ -136,8 +136,11 @@ func _tidal_edge(edge: PackedVector2Array, direction: float, shoreline: PackedVe
 		var shelf_b := Ink.point(toe_b, 0.15 + 0.055 * sin(j * 1.68))
 		var tide_a := Ink.point(shoreline[i], wave_height)
 		var tide_b := Ink.point(shoreline[j], wave_height)
-		var tint := SAND.lerp(STONE, 0.34 + 0.31 * sin(i * 0.71))
-		_ink.quad(a, b, shelf_b, shelf_a, GRASS.lerp(tint, _rng.randf_range(0.61, 0.92)))
+		var tint := SAND.lerp(STONE, 0.27 + 0.24 * sin(i * 0.71))
+		tint.a = SAND.a
+		var shoulder_tint := GRASS.lerp(tint, _rng.randf_range(0.61, 0.92))
+		shoulder_tint.a = SAND.a
+		_ink.quad(a, b, shelf_b, shelf_a, shoulder_tint)
 		_ink.quad(shelf_a, shelf_b, tide_b, tide_a, tint.darkened(0.13))
 		_ink.quad(tide_a, tide_b, Ink.point(seabed[j], -0.20),
 				Ink.point(seabed[i], -0.20), tint.darkened(0.25))
@@ -201,44 +204,13 @@ func _grade(region: Dictionary, xz: Vector2) -> float:
 	return lerpf(float(grade.from[1]), float(grade.to[1]), clampf(t, 0.0, 1.0))
 
 
-func _brushwork(edge: PackedVector2Array, lagoon: PackedVector2Array) -> void:
-	for i in 560:
-		var p := Vector2(_rng.randf_range(3.6, 52.2), _rng.randf_range(4.0, 46.0))
-		var width := _rng.randf_range(0.16, 1.20)
-		var depth := _rng.randf_range(0.12, 0.48)
-		var q := p + Vector2(width, depth)
-		if not Geometry2D.is_point_in_polygon(p, edge) or not Geometry2D.is_point_in_polygon(q, edge):
-			continue
-		if Geometry2D.is_point_in_polygon(p, lagoon) or Geometry2D.is_point_in_polygon(q, lagoon):
-			continue
-		var height := height_at(p)
-		if absf(height - height_at(q)) > 0.15:
-			continue
-		var color := GRASS.lerp(SAND, 0.31 + 0.22 * sin(i * 1.15))
-		if i % 3 == 0:
-			color = color.darkened(0.15)
-		var offset := 0.008 if p.y > 43.0 else 0.004
-		_ink.quad(_lift(p, offset), _lift(p + Vector2(width * 0.64, -0.04), offset),
-				_lift(q, offset), _lift(p + Vector2(width * 0.22, depth * 0.84), offset), color)
-
-
 func _plaza() -> void:
 	var rim := ring([[25.8,18.08],[29.4,17.4],[34.94,17.6],[36.4,19.0],[36.18,21.54],
 		[35.1,23.7],[31.2,24.25],[27.5,23.74],[25.1,22.19],[24.9,19.6]])
-	_ink.sheet(rim, _base + 0.009, Color("#64635c"))
-	var inset := Ink.inset(rim, 0.35)
-	for i in 170:
-		var p := Vector2(_rng.randf_range(25.2, 36.0), _rng.randf_range(17.8, 24.0))
-		if Geometry2D.is_point_in_polygon(p, inset):
-			var y := _base + 0.013
-			var width := _rng.randf_range(0.20, 0.64)
-			var depth := _rng.randf_range(0.11, 0.38)
-			var color := Color("#757469").darkened(_rng.randf_range(0.0, 0.22))
-			_ink.quad(Ink.point(p, y), Ink.point(p + Vector2(width, 0.03), y),
-					Ink.point(p + Vector2(width * 0.84, depth), y), Ink.point(p + Vector2(0.04, depth), y), color)
+	_ink.sheet(rim, _base + 0.009, PAVERS.darkened(0.08))
 
 
-func _road(points: PackedVector2Array, width: float, height: float) -> void:
+func _road(points: PackedVector2Array, width: float, height: float, road_id: int) -> void:
 	var left := PackedVector2Array()
 	var right := PackedVector2Array()
 	for i in points.size():
@@ -246,6 +218,8 @@ func _road(points: PackedVector2Array, width: float, height: float) -> void:
 		left.append(points[i] + normal * width * (0.55 + 0.043 * sin(i * 2.8)))
 		right.append(points[i] - normal * width * (0.49 + 0.037 * cos(i * 1.6)))
 	for i in range(1, points.size()):
+		var paved := road_id in [2, 4] or (road_id == 0 and i >= 7)
+		var material := PAVERS if paved else DIRT
 		var steps := ceili(points[i - 1].distance_to(points[i]) * 4.0)
 		for step in steps:
 			var t0 := float(step) / steps
@@ -258,12 +232,12 @@ func _road(points: PackedVector2Array, width: float, height: float) -> void:
 			var lb := a.lerp(b, 0.88)
 			var lc := d.lerp(c, 0.88)
 			var ld := d.lerp(c, 0.12)
-			_ink.quad(_lift(a, height), _lift(la, height), _lift(ld, height), _lift(d, height), ROAD.darkened(0.18))
-			_ink.quad(_lift(la, height), _lift(lb, height), _lift(lc, height), _lift(ld, height), ROAD)
-			_ink.quad(_lift(lb, height), _lift(b, height), _lift(c, height), _lift(lc, height), ROAD.darkened(0.16))
-			if step % 4 != 3 and width >= 2:
+			_ink.quad(_lift(a, height), _lift(la, height), _lift(ld, height), _lift(d, height), DIRT.darkened(0.22))
+			_ink.quad(_lift(la, height), _lift(lb, height), _lift(lc, height), _lift(ld, height), material)
+			_ink.quad(_lift(lb, height), _lift(b, height), _lift(c, height), _lift(lc, height), DIRT.darkened(0.19))
+			if not paved and step % 4 != 3 and width >= 2:
 				for t: float in [0.28, 0.72]:
-					_ink.stroke(_lift(a.lerp(b, t), height + 0.005), _lift(d.lerp(c, t), height + 0.005), 0.038, ROAD.darkened(0.25))
+					_ink.stroke(_lift(a.lerp(b, t), height + 0.005), _lift(d.lerp(c, t), height + 0.005), 0.054, DIRT.darkened(0.23))
 
 
 func _lift(p: Vector2, offset := 0.021) -> Vector3:
