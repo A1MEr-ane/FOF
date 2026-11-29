@@ -3,6 +3,7 @@ extends Node3D
 
 const Ground := preload("res://attempts/single_battle/terrain/ground.gd")
 const Kit := preload("res://attempts/single_battle/terrain/kit.gd")
+const ShoreMasks := preload("res://attempts/single_battle/terrain/shore_masks.gd")
 const PAINT := preload("res://attempts/single_battle/terrain/paint.gdshader")
 const TIDE := preload("res://attempts/single_battle/terrain/tide.gdshader")
 const DATA := "res://attempts/single_battle/terrain/grey_tide.json"
@@ -30,7 +31,8 @@ func _ready() -> void:
 	_paint.shader = PAINT
 	_tide.shader = TIDE
 	_ground.build(self, _paint)
-	var kit := Kit.new(_ground, _paint)
+	var masks := ShoreMasks.new(_ground.shore_distance_image(), Ground.SHORE_ORIGIN, Ground.SHORE_SIZE)
+	var kit := Kit.new(_ground, _paint, masks)
 	kit.build_static(self)
 	_structures.gate = kit.build_structure(self, "gate", _layout.map.gate_rect, "gate")
 	_structures.weak_wall = kit.build_structure(self, "weak_wall", _layout.map.weak_rect, "wall")
@@ -40,6 +42,12 @@ func _ready() -> void:
 	_mooring = Vector3(boat_cell[0] + 1.55, 0, boat_cell[1] + 0.50)
 	_boat = kit.build_boat(self, _mooring)
 	_add_sea()
+	var field := masks.texture()
+	for material in [_paint, _tide]:
+		material.set_shader_parameter("shore_field", field)
+		material.set_shader_parameter("shore_origin", Ground.SHORE_ORIGIN + Vector2(global_position.x, global_position.z))
+		material.set_shader_parameter("shore_size", Ground.SHORE_SIZE)
+	set_boat_progress(0.0)
 	set_time(_time)
 
 
@@ -80,7 +88,10 @@ func set_structure_state(structure_id: String, state: String) -> bool:
 
 
 func set_boat_progress(progress: float) -> void:
-	_boat.position = _mooring + Vector3.RIGHT * 10.0 * clampf(progress, 0.0, 1.0)
+	var destination := _mooring + Vector3.RIGHT * 10.0 * clampf(progress, 0.0, 1.0)
+	_boat.position = destination
+	var world := _boat.global_position
+	_tide.set_shader_parameter("boat_position", Vector2(world.x, world.z))
 
 
 func set_time(elapsed_fraction: float) -> void:
@@ -89,17 +100,17 @@ func set_time(elapsed_fraction: float) -> void:
 		return
 	var midnight := smoothstep(0.0, 0.34, _time)
 	var dawn := smoothstep(0.42, 1.0, _time)
-	var exposure := Vector3(0.47, 0.59, 0.75).lerp(Vector3(0.38, 0.50, 0.66), midnight)
+	var exposure := Vector3(0.55, 0.64, 0.77).lerp(Vector3(0.44, 0.53, 0.68), midnight)
 	exposure = exposure.lerp(Vector3(1.04, 1.09, 1.08), dawn)
 	_paint.set_shader_parameter("dawn", dawn)
 	_paint.set_shader_parameter("exposure", exposure)
 	_paint.set_shader_parameter("air", Vector3(0.021, 0.037, 0.057).lerp(Vector3(0.073, 0.080, 0.080), dawn))
 	_tide.set_shader_parameter("dawn", dawn)
-	_tide.set_shader_parameter("water", Color("#132837").lerp(Color("#4e6773"), dawn))
-	_tide.set_shader_parameter("headland", Color("#233648").lerp(Color("#879797"), dawn))
-	_tide.set_shader_parameter("horizon", Color("#3e4b60").lerp(Color("#d8cdb9"), dawn))
-	_tide.set_shader_parameter("shallows", Color("#283a42").lerp(Color("#657d77"), dawn))
-	_tide.set_shader_parameter("froth", Color("#617e83").lerp(Color("#bec8b6"), dawn))
+	_tide.set_shader_parameter("water", Color("#192936").lerp(Color("#4e6773"), dawn))
+	_tide.set_shader_parameter("mist_color", Color("#485d70").lerp(Color("#adb6b3"), dawn))
+	_tide.set_shader_parameter("moon", Color("#607c91").lerp(Color("#bacbd0"), dawn))
+	_tide.set_shader_parameter("shallows", Color("#385457").lerp(Color("#657d77"), dawn))
+	_tide.set_shader_parameter("froth", Color("#768e95").lerp(Color("#bec8b6"), dawn))
 
 
 func _add_sea() -> void:
@@ -111,7 +122,4 @@ func _add_sea() -> void:
 	sea.mesh = mesh
 	sea.material_override = _tide
 	add_child(sea)
-	_tide.set_shader_parameter("shore_field", _ground.shore_field())
-	_tide.set_shader_parameter("shore_origin", Ground.SHORE_ORIGIN)
-	_tide.set_shader_parameter("shore_size", Ground.SHORE_SIZE)
 	_tide.set_shader_parameter("shore_reach", Ground.SHORE_REACH)

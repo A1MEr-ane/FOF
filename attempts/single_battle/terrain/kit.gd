@@ -4,15 +4,22 @@ extends "res://attempts/single_battle/style_frame/coast.gd"
 const ASH := Color("#766f62")
 const SLATE := Color("#4c5c66")
 const GOLD := Color("#ae8a53")
+const BANNER := Color("#84463d")
+const PANE := Color("cd8436cc")
+const FLAME := Color("d98540de")
+const FLAME_CORE := Color("d79a58de")
+const OUTLINE := Color("#241d24")
 const STATES := {"gate": ["closed", "open", "broken"], "wall": ["intact", "breached"]}
 
 var _ground: RefCounted
 var _material: ShaderMaterial
+var _shore_masks: RefCounted
 
 
-func _init(ground: RefCounted, material: ShaderMaterial) -> void:
+func _init(ground: RefCounted, material: ShaderMaterial, shore_masks: RefCounted) -> void:
 	_ground = ground
 	_material = material
+	_shore_masks = shore_masks
 	_rng.seed = 85126
 
 
@@ -31,6 +38,7 @@ func build_static(parent: Node3D) -> void:
 			[39, 16.51, 3.32, 2.30, "#71554d"], [19, 16.50, 3.12, 2.16, "#51636b"],
 			[7.51, 40.02, 2.42, 1.54, "#6c564e"]]:
 		_house(item[0], 0.3, item[1], item[2], item[3], Color(item[4]))
+		_house_trim(item[0], 0.3, item[1], item[2], item[3])
 	_keep()
 	_dock(Vector3(24.63, 0.34, 45.10), Vector2(-0.20, 0.98), 5.5, 2.35, true)
 	_dock(Vector3(15.45, 0.34, 45.36), Vector2(-0.12, 0.99), 3.6, 1.56, false)
@@ -55,6 +63,10 @@ func build_structure(parent: Node3D, id: String, rect: Array, kind: String) -> D
 	if not across_x:
 		assembly.rotation_degrees.y = -90
 	parent.add_child(assembly)
+	if kind == "gate":
+		for side: float in [-1.0, 1.0]:
+			var anchor := assembly.position + assembly.basis * _gate_torch(side * width)
+			_shore_masks.lamp(Vector2(anchor.x, anchor.z + 0.37), Vector2(2.1, 2.8), 0.88)
 	var pieces := {}
 	for state: String in STATES[kind]:
 		_ink = Ink.new()
@@ -127,6 +139,7 @@ func _masonry(at: Vector3, width: float, height: float, across_x: bool) -> void:
 					across_x, color, 0.99, course - 0.027)
 			left += brick
 	_wall_brick(at, width + 0.04, 0.0, height + 0.03, across_x, SLATE.lightened(0.16), 1.08, 0.16)
+	_wall_brick(at, width + 0.04, 0.0, height - 0.052, across_x, OUTLINE, 1.07, 0.038)
 	var crenels := maxi(1, roundi(width / 0.86))
 	for i in crenels:
 		var x := width * ((i + 0.5) / crenels - 0.5)
@@ -179,7 +192,8 @@ func _gate_variant(width: float, state: String) -> void:
 		for row in 6:
 			_ink.block(Vector3(side * (opening + 0.104), (row + 0.5) * 0.32, 0),
 					Vector3(0.26, 0.308, 0.99), STONE.darkened(0.03 + (row % 3) * 0.075))
-		_banner(side * opening, 2.67, 0.565, 0.39, 0.81)
+		_banner(side * opening, 2.67, 0.565, 0.39, 0.81, BANNER)
+		_torch(_gate_torch(side * width))
 	var arch_center := Vector2(0, 1.74)
 	var points := PackedVector2Array()
 	for i in 13:
@@ -232,6 +246,10 @@ func _gate_variant(width: float, state: String) -> void:
 			_ink.stroke(p, p + Vector3(0.18, 0.0, 0.18), 0.11, WOOD)
 
 
+func _gate_torch(signed_width: float) -> Vector3:
+	return Vector3(signed_width * 0.466, 1.54, 0.65)
+
+
 func _turret(at: Vector3, radius: float, height: float) -> void:
 	var center := Vector2(at.x, at.z)
 	var rim := PackedVector2Array()
@@ -251,6 +269,8 @@ func _turret(at: Vector3, radius: float, height: float) -> void:
 				Ink.point(lip[j], at.y + height), Ink.point(lip[i], at.y + height), tint.lightened(0.15))
 		var outward := ((a + b) * 0.5 - center).normalized()
 		var normal := Ink.point(outward, 0)
+		_ink.stroke(Ink.point(a + outward * 0.011, at.y + height - 0.24),
+				Ink.point(b + outward * 0.011, at.y + height - 0.24), 0.074, OUTLINE, normal)
 		for row in range(1, ceili((height - 0.26) / 0.31)):
 			var y := at.y + 0.31 * row
 			var offset := outward * 0.007
@@ -267,6 +287,15 @@ func _turret(at: Vector3, radius: float, height: float) -> void:
 			var across := normal.cross(Vector3.UP) * 0.075
 			_ink.quad(slit - across, slit + across, slit + across + Vector3.UP * 0.58,
 					slit - across + Vector3.UP * 0.58, MORTAR.darkened(0.4))
+			if i in [0, 2]:
+				var glass := slit + normal * 0.011 + Vector3.UP * 0.07
+				_ink.quad(glass - across * 0.55, glass + across * 0.55,
+						glass + across * 0.34 + Vector3.UP * 0.40,
+						glass - across * 0.47 + Vector3.UP * 0.48, PANE.darkened(0.16))
+		if i == 1:
+			var torch := Ink.point((a + b) * 0.5 + outward * 0.17, at.y + height * 0.48)
+			_torch(torch)
+			_shore_masks.lamp(Vector2(torch.x, torch.z + 0.30), Vector2(1.7, 1.8), 0.54)
 
 
 func _keep() -> void:
@@ -287,19 +316,67 @@ func _keep() -> void:
 	_ink.block(Vector3(32, y + 0.93, 8.05), Vector3(1.29, 1.88, 0.099), MORTAR)
 	_ink.block(Vector3(32, y + 0.84, 8.11), Vector3(1.01, 1.70, 0.075), WOOD.darkened(0.17))
 	_ink.block(Vector3(32, y + 1.83, 8.15), Vector3(1.44, 0.21, 0.32), STONE.lightened(0.12))
-	_banner(32, y + 3.08, 8.14, 0.70, 1.08)
-	_banner(36.68, y + 3.47, 8.48, 0.60, 1.24)
-	_banner(27.34, y + 3.34, 8.48, 0.60, 1.24)
+	_banner(32, y + 3.08, 8.14, 0.70, 1.08, BANNER)
+	_banner(36.68, y + 3.47, 8.48, 0.60, 1.24, BANNER)
+	_banner(27.34, y + 3.34, 8.48, 0.60, 1.24, BANNER)
+	for x: float in [30.91, 33.09]:
+		_torch(Vector3(x, y + 1.32, 8.26))
+		_shore_masks.lamp(Vector2(x, 8.95), Vector2(1.82, 2.3), 0.83)
 	for x in [26.98, 37.98]:
 		_ink.block(Vector3(x, y + 0.18, 9.48), Vector3(1.40, 0.35, 2.52), SLATE)
 		_crate(x, y + 0.35, 9.65, 0.46)
 	_ink.block(Vector3(32, y + 0.025, 9.45), Vector3(2.34, 0.05, 1.81), ASH)
 	var pole := Vector3(34.09, y, 9.95)
 	_ink.block(pole + Vector3.UP * 1.23, Vector3(0.086, 2.46, 0.086), DARK_WOOD)
-	_banner(pole.x + 0.31, pole.y + 2.42, pole.z, 0.57, 0.91)
+	_banner(pole.x + 0.31, pole.y + 2.42, pole.z, 0.57, 0.91, BANNER)
+
+
+func _window(x: float, y: float, z: float) -> void:
+	_ink.block(Vector3(x, y, z), Vector3(0.40, 0.49, 0.096), OUTLINE)
+	_ink.block(Vector3(x, y, z + 0.044), Vector3(0.28, 0.34, 0.07),
+			PANE.darkened(0.14 * (0.5 + 0.5 * sin(x * 8.7))))
+	_ink.block(Vector3(x, y, z + 0.081), Vector3(0.045, 0.35, 0.026), DARK_WOOD)
+	_ink.block(Vector3(x, y - 0.031, z + 0.081), Vector3(0.29, 0.034, 0.026), DARK_WOOD)
+	_ink.block(Vector3(x, y - 0.23, z + 0.067), Vector3(0.49, 0.08, 0.17), WOOD)
+	_shore_masks.lamp(Vector2(x, z + 0.46), Vector2(1.04, 1.55), 0.40)
+
+
+func _house_trim(x: float, y: float, z: float, width: float, depth: float) -> void:
+	var front := z + depth * 0.5
+	var eave := y + 1.51
+	_ink.block(Vector3(x, eave - 0.065, front + 0.045), Vector3(width + 0.06, 0.13, 0.12), DARK_WOOD)
+	_ink.stroke(Vector3(x - width * 0.49, eave, front + 0.11),
+			Vector3(x + width * 0.49, eave, front + 0.11), 0.063, OUTLINE, Vector3.BACK)
+	for side: float in [-1.0, 1.0]:
+		var edge := x + side * (width * 0.5 + 0.011)
+		_ink.stroke(Vector3(edge, y + 0.37, z - depth * 0.44),
+				Vector3(edge, eave - 0.02, z + depth * 0.43), 0.16, DARK_WOOD, Vector3.RIGHT)
+		_ink.stroke(Vector3(edge, eave, z - depth * 0.46),
+				Vector3(edge, eave, z + depth * 0.46), 0.13, OUTLINE, Vector3.RIGHT)
+		_ink.stroke(Vector3(edge, eave - 0.23, z - depth * 0.10),
+				Vector3(edge, eave + 0.93, z), 0.13, DARK_WOOD, Vector3.RIGHT)
+	for i in 7:
+		var left := x + width * ((i + 0.5) / 7.0 - 0.5)
+		var stone := STONE.lightened(0.06 * (i % 3))
+		_ink.block(Vector3(left, y + 0.23 + 0.024 * sin(i * 2.6), front + 0.07),
+				Vector3(width / 7.0 - 0.026, 0.23, 0.08), stone, 0.027)
+
+
+func _torch(at: Vector3) -> void:
+	_ink.block(at - Vector3.UP * 0.17, Vector3(0.10, 0.34, 0.16), OUTLINE, 0.02)
+	_ink.block(at, Vector3(0.22, 0.095, 0.22), DARK_WOOD)
+	var base := at + Vector3.UP * 0.025
+	var mid := base + Vector3(-0.030, 0.16, 0.012)
+	var tip := base + Vector3(0.076, 0.39, -0.016)
+	for axis: Vector3 in [Vector3.RIGHT, Vector3.BACK]:
+		_ink.quad(base - axis * 0.077, base + axis * 0.080, mid + axis * 0.112, tip, FLAME)
+		_ink.triangle(base - axis * 0.077, tip, mid - axis * 0.087, FLAME.darkened(0.12))
+		_ink.triangle(base - axis * 0.041 + Vector3.UP * 0.016, base + axis * 0.061,
+				mid + axis * 0.016 + Vector3.UP * 0.055, FLAME_CORE)
 
 
 func _dock(origin: Vector3, heading: Vector2, length: float, width: float, ropes: bool) -> void:
+	_shore_masks.dock(Vector2(origin.x, origin.z), heading.normalized(), length, width)
 	var along := Ink.point(heading.normalized(), 0)
 	var across := Vector3(along.z, 0, -along.x)
 	var edge := across * width * 0.5
@@ -342,8 +419,13 @@ func _harbor() -> void:
 	_crate(47.95, 0.41, 20.55, 0.45)
 	_crate(48.57, 0.41, 20.59, 0.32)
 	_ink.block(Vector3(49.26, 0.67, 20.42), Vector3(0.19, 0.65, 0.21), DARK_WOOD)
-	_ink.block(Vector3(49.26, 1.11, 20.42), Vector3(0.24, 0.24, 0.24), GOLD, 0.04)
+	_ink.block(Vector3(49.26, 1.11, 20.42), Vector3(0.24, 0.24, 0.24), PANE, 0.04)
+	_ink.block(Vector3(49.26, 1.11, 20.55), Vector3(0.037, 0.25, 0.035), DARK_WOOD)
 	_ink.block(Vector3(49.26, 1.25, 20.42), Vector3(0.30, 0.08, 0.29), DARK_WOOD)
+	_shore_masks.lamp(Vector2(49.26, 20.28), Vector2(2.02, 1.68), 0.78)
+	_torch(Vector3(46.41, 1.24, 18.64))
+	_ink.block(Vector3(46.41, 0.78, 18.64), Vector3(0.15, 0.85, 0.15), DARK_WOOD)
+	_shore_masks.lamp(Vector2(46.67, 19.01), Vector2(1.92, 1.58), 0.62)
 
 
 func _cave(at: Vector3, inside_wall: bool) -> void:
@@ -435,3 +517,72 @@ func _dressing() -> void:
 			[18.08, 25.7, 0.55], [38.64, 26.51, 0.45], [41.48, 17.22, 0.48],
 			[6.24, 22.47, 0.31], [45.46, 18.67, 0.37]]:
 		_crate(item[0], _ground.height_at(Vector2(item[0], item[1])), item[1], item[2])
+	for p: Vector2 in [Vector2(23.7, 44.04), Vector2(24.13, 44.33), Vector2(20.34, 27.01),
+			Vector2(40.01, 17.67), Vector2(40.42, 17.91), Vector2(47.39, 20.32)]:
+		_barrel(Ink.point(p, _ground.height_at(p)), _rng.randf_range(0.83, 1.16))
+	_fence(Vector2(5.18, 39.13), Vector2(6.15, 38.82), 3)
+	_fence(Vector2(40.74, 16.58), Vector2(42.02, 16.08), 3)
+	_fence(Vector2(34.88, 39.43), Vector2(36.49, 39.18), 3)
+	_cart(Vector3(20.64, 0.3, 26.64))
+	for p: Vector2 in [Vector2(39.89, 37.61), Vector2(40.52, 37.19), Vector2(41.05, 37.79)]:
+		var at := Ink.point(p, _ground.height_at(p))
+		_ink.block(at + Vector3.UP * 0.22, Vector3(0.42, 0.48, 0.19), STONE.darkened(0.11), 0.07)
+		_ink.block(at + Vector3(0, 0.085, 0.006), Vector3(0.48, 0.13, 0.32), OUTLINE)
+		_ink.stroke(at + Vector3(-0.10, 0.34, 0.10), at + Vector3(0.09, 0.32, 0.10),
+				0.045, MORTAR, Vector3.BACK)
+
+
+func _barrel(at: Vector3, scale: float) -> void:
+	var foot := PackedVector2Array()
+	var belly := PackedVector2Array()
+	var lid := PackedVector2Array()
+	var center := Vector2(at.x, at.z)
+	for i in 8:
+		var ray := Vector2.from_angle(TAU * i / 8.0) * scale
+		foot.append(center + ray * 0.19)
+		belly.append(center + ray * 0.24)
+		lid.append(center + ray * 0.17)
+	var top := at.y + 0.55 * scale
+	_ink.sheet(lid, top, WOOD.lightened(0.24))
+	for i in foot.size():
+		var j := (i + 1) % foot.size()
+		var a := Ink.point(foot[i], at.y)
+		var b := Ink.point(foot[j], at.y)
+		var c := Ink.point(belly[j], at.y + 0.27 * scale)
+		var d := Ink.point(belly[i], at.y + 0.27 * scale)
+		var e := Ink.point(lid[j], top)
+		var f := Ink.point(lid[i], top)
+		var tint := WOOD.lightened(0.13 * (i % 3))
+		_ink.quad(a, b, c, d, tint)
+		_ink.quad(d, c, e, f, tint)
+		var normal := (d - at).slide(Vector3.UP).normalized()
+		_ink.stroke(a.lerp(d, 0.26) + normal * 0.004, b.lerp(c, 0.26) + normal * 0.004, 0.076, OUTLINE, normal)
+		_ink.stroke(d.lerp(f, 0.69) + normal * 0.004, c.lerp(e, 0.69) + normal * 0.004, 0.071, OUTLINE, normal)
+
+
+func _fence(start: Vector2, end: Vector2, posts: int) -> void:
+	for i in posts:
+		var p := start.lerp(end, float(i) / (posts - 1))
+		var foot := Ink.point(p, _ground.height_at(p))
+		_ink.block(foot + Vector3.UP * 0.29, Vector3(0.12, 0.60 + 0.08 * (i % 2), 0.13), WOOD)
+	var a := Ink.point(start, _ground.height_at(start))
+	var b := Ink.point(end, _ground.height_at(end))
+	_ink.stroke(a + Vector3.UP * 0.37, b + Vector3.UP * 0.50, 0.18, DARK_WOOD, Vector3.BACK)
+	_ink.stroke(a + Vector3.UP * 0.20, a.lerp(b, 0.73) + Vector3.UP * 0.18, 0.15, WOOD, Vector3.BACK)
+
+
+func _cart(at: Vector3) -> void:
+	_shadow(at.x, at.y + 0.011, at.z + 0.11, 1.55, 0.85)
+	for i in 4:
+		_ink.block(at + Vector3(-0.50 + 0.26 * i, 0.26 + 0.015 * i, -0.12),
+				Vector3(0.23, 0.09, 0.75 - 0.09 * (i % 2)), WOOD)
+	_ink.stroke(at + Vector3(0.11, 0.22, 0.24), at + Vector3(0.28, 0.07, 0.92), 0.15, DARK_WOOD, Vector3.BACK)
+	_ink.stroke(at + Vector3(-0.36, 0.19, 0.22), at + Vector3(-0.41, 0.23, 0.59), 0.13, WOOD, Vector3.BACK)
+	var hub := at + Vector3(-0.50, 0.32, 0.32)
+	for i in 9:
+		var a := Vector2.from_angle(TAU * i / 9.0) * 0.28
+		var b := Vector2.from_angle(TAU * (i + 1) / 9.0) * 0.28
+		var spoke := hub + Vector3(a.x, a.y, 0)
+		_ink.stroke(spoke, hub + Vector3(b.x, b.y, 0), 0.12, OUTLINE, Vector3.BACK)
+		if i % 2 == 0:
+			_ink.stroke(hub, spoke, 0.083, WOOD.lightened(0.16), Vector3.BACK)
