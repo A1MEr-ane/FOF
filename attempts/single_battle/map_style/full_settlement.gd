@@ -372,7 +372,7 @@ func _plantings() -> void:
 			if j == 0 and frame:
 				_grove_tree(nearby, scale * 0.61, index + 105, true)
 			elif j == 1:
-				_rock(nearby, Vector3(0.41, 0.37, 0.31) * (scale + 0.49), index, Color("#65748d"))
+				_rock(nearby, Vector3(0.50, 0.37, 0.39) * (scale + 0.49), index, Color("#a1a6b0"))
 			else:
 				_bush(nearby, index, scale + 0.48)
 
@@ -406,21 +406,22 @@ func _plantings() -> void:
 
 func _grove_tree(at: Vector3, scale: float, seed: int, frame: bool) -> void:
 	var axes := Basis(Vector3.UP, seed * 0.72)
-	var pigment := Color("#41567b") if frame else Color("#55748c")
-	var fork := at + axes * Vector3(-0.22, 1.77, -0.06) * scale
-	_beam(at + Vector3.UP * 0.035, fork, 0.35 * scale, Color("#565272"))
-	_beam(at + Vector3.UP * 0.72 * scale, at + axes * Vector3(0.76, 1.80, -0.44) * scale,
-		0.22 * scale, Color("#565272"))
-	_crown(fork - Vector3.UP * 0.28 * scale, Vector3(1.18, 1.96, 1.08) * scale, pigment, seed)
-	_crown(at + axes * Vector3(0.61, 1.42, -0.33) * scale, Vector3(0.79, 1.41, 0.82) * scale,
-		pigment.lightened(0.09), seed + 2)
-	_crown(at + axes * Vector3(-0.73, 1.20, 0.15) * scale, Vector3(0.76, 1.45, 0.72) * scale,
-		pigment.darkened(0.16), seed + 4)
+	var pigment := Color("#365f50") if frame else Color("#42735b")
+	var bark := Color("#826b59")
+	var fork := at + axes * Vector3(-0.22, 2.35, -0.06) * scale
+	_beam(at + Vector3.UP * 0.035, fork, 0.33 * scale, bark)
+	_beam(at + Vector3.UP * 1.12 * scale, at + axes * Vector3(0.67, 2.12, -0.36) * scale,
+		0.20 * scale, bark)
+	_crown(fork - Vector3.UP * 0.38 * scale, Vector3(0.98, 1.66, 0.95) * scale, pigment, seed)
+	_crown(at + axes * Vector3(0.60, 1.83, -0.31) * scale, Vector3(0.69, 1.34, 0.72) * scale,
+		pigment.lightened(0.08), seed + 2)
+	_crown(at + axes * Vector3(-0.63, 1.76, 0.15) * scale, Vector3(0.69, 1.32, 0.67) * scale,
+		pigment.darkened(0.10), seed + 4)
 	_land.shadow(at + Vector3(0.52, 0, -0.42) * scale, Vector2(1.84, 1.38) * scale, 0.68)
 
 
 func _bush(at: Vector3, seed: int, scale: float) -> void:
-	var color := Color("#596f8c")
+	var color := Color("#4d7461")
 	_crown(at, Vector3(0.46, 0.36, 0.45) * scale, color, seed)
 	_crown(at + Vector3(0.22, 0, -0.13) * scale, Vector3(0.37, 0.25, 0.34) * scale,
 		color.lightened(0.08), seed + 2)

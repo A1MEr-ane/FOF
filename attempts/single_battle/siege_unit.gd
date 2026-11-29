@@ -2,6 +2,7 @@ extends RefCounted
 ## 灰盒本体适配器：保留剑兵的备战/狩猎/冲锋/招架/拼刀，导航与渲染解耦。
 
 const Brain = preload("res://attempts/single_battle/siege_swordsman.gd")
+const Map = preload("res://attempts/single_battle/siege_map.gd")
 const State = preload("res://scripts/agent_state.gd")
 
 class ClockBeat:
@@ -39,7 +40,7 @@ var movement_since := -1.0
 var movement_origin := Vector3.ZERO
 var movement_reported := false
 var main
-var terrain
+var terrain: Map
 var squad: Dictionary
 var id: int
 var faction: int
@@ -123,13 +124,13 @@ var next_target := 0.0
 var cave_until := -1.0
 var cave_exit := Vector3.ZERO
 var congestion_count := 0
-var root
-var alive_grounded
-var dead
-var hopping
-var sliding
-var move_animate
-var brain
+var root: State
+var alive_grounded: State
+var dead: State
+var hopping: State
+var sliding: State
+var move_animate: State
+var brain: Brain
 var beats := ClockBeat.new()
 
 func setup(world, unit_id: int, type: String, side: int, pos: Vector3, zone: String) -> void:
@@ -199,31 +200,33 @@ func change_behavior() -> bool:
 func sense() -> void:
 	if not targetable():
 		return
+	var current_visible := can_see_enemy(enemy)
 	if not retreating and (main.time >= next_sense or (enemy != null and not enemy.alive)):
 		# 半步余量使感知间隔保持为固定步数。
 		var steps := int(main.params.combat.get("sense_steps", ceili(float(main.params.combat.sense_seconds) / float(main.params.simulation.step))))
 		next_sense = main.time + (steps - 0.5) * float(main.params.simulation.step)
 		var candidate = main.nearest_enemy(self)
-		var current_valid := can_see_enemy(enemy)
 		if enemy != null and not enemy.alive:
 			enemy = null
 		if candidate != null and candidate != enemy:
-			var improves: bool = not current_valid or main.enemy_score(self, candidate) + float(main.params.targeting.enemy_switch_margin) < main.enemy_score(self, enemy)
+			var improves: bool = not current_visible or main.enemy_score(self, candidate) + float(main.params.targeting.enemy_switch_margin) < main.enemy_score(self, enemy)
 			if enemy == null or (main.time >= enemy_lock_until and improves and change_behavior()):
 				enemy = candidate
+				current_visible = true
 				enemy_lock_until = main.time + float(main.params.targeting.enemy_lock_seconds)
 				main.note("enemy_switch")
 		target_key = str(enemy.id) if enemy != null else ""
 	enemy_dist = 1.0e6
 	enemy_dir = Vector3.ZERO
 	enemy_dangerous = false
-	if can_see_enemy(enemy):
+	if current_visible:
 		var delta: Vector3 = enemy.nav_pos - nav_pos
 		delta.y = 0
 		enemy_dist = delta.length()
 		enemy_dir = delta.normalized()
 		enemy_dangerous = enemy.dangerous
-		if not enemy.retreating and not retreating and (faction == 1 or main.phase_b.visible(self)) and terrain.line_clear(nav_pos, enemy.nav_pos):
+		if (not enemy.retreating and not retreating and (faction == 1 or main.phase_b.visible(self))
+				and (terrain.level_height <= 0 or not is_ranged() or terrain.line_clear(nav_pos, enemy.nav_pos))):
 			enemy.brain.on_proximity(self)
 	order_dist = distance_to(slot)
 	order_dir = terrain.direction(nav_pos, slot, uses_cave(), kind == "cavalry" and not retreating, main.phase_b.can_climb(self))
@@ -317,13 +320,13 @@ func tick(dt: float) -> void:
 	queued_behind = wants_to_move and not in_combat() and main.should_queue(self)
 	if waiting_for_passage or queued_behind:
 		walk_dir = Vector3.ZERO
-	var separation: Vector3 = main.separation(self)
+	var separation := Vector3.ZERO
+	if walk_dir != Vector3.ZERO or not (waiting_for_passage or wants_to_move):
+		separation = main.separation(self)
 	var movement_speed := speed * move_scale()
 	if charge_target != null:
 		movement_speed *= float(main.params.units.cavalry.charge_speed_scale)
 	var delta := walk_dir.limit_length(minf(1.0, 1.0 / maxf(movement_speed * dt, 0.001))) * movement_speed * dt
-	if walk_dir == Vector3.ZERO and (waiting_for_passage or wants_to_move):
-		separation = Vector3.ZERO
 	var before := nav_pos
 	if knockback_source != null:
 		var min_speed := float(main.params.units.giant.sweep_fall_min_speed) if sweep_push else 0.0
@@ -538,6 +541,8 @@ func update_knockdown() -> void:
 		play("down")
 
 func move_safe(pos: Vector3, delta: Vector3) -> Vector3:
+	if delta == Vector3.ZERO:
+		return pos
 	for d in [delta, Vector3(delta.x, 0, 0), Vector3(0, 0, delta.z)]:
 		var q: Vector3 = pos + d
 		if terrain.line_clear(pos, q) and (kind != "cavalry" or retreating or terrain.mounted_line_clear(pos, q)):

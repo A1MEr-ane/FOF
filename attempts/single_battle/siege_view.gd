@@ -6,6 +6,7 @@ const Map = preload("res://attempts/single_battle/siege_map.gd")
 const InkMesh = preload("res://attempts/single_battle/style_frame/ink_mesh.gd")
 const PaintedField = preload("res://attempts/single_battle/painted_field.gd")
 const Sprites = preload("res://attempts/single_battle/battle_sprites.gd")
+const Soldier = preload("siege_unit.gd")
 const INK := Color("#131c2a")
 const GOLD := Color("#c6aa74")
 const TEXT := Color("#ece5d5")
@@ -14,7 +15,7 @@ const DEPLOYMENT_EDGE := Color(1.0, 1.0, 1.0, 0.73)
 const DEPLOYMENT_LINE_PIXELS := 1.5
 const DEPLOYMENT_SWITCH_SECONDS := 0.15
 const T98_SHOTS := ["01-zombie-selected.png", "02-giant-selected.png", "03-assassin-selected.png", "04-forbidden-flash.png"]
-const T100_SHOTS := ["01-full-map.png", "02-deploying-zombie.png", "03-gate.png", "04-keep.png"]
+const FULL_MAP_SHOTS := ["01-full-map.png", "02-deploying-zombie.png", "03-gate.png", "04-keep.png"]
 const OVERVIEW_ZONES := ["keep", "plaza", "coast"]
 const CARDS := [
 	["ghost", "普通丧尸", "残躯再起"],
@@ -118,9 +119,9 @@ func setup(world) -> void:
 		elif capture_preset == "t98":
 			shot_times = [0, 0, 0, 0]
 			default_dir = "res://shots/t98"
-		elif capture_preset == "t100":
+		elif capture_preset in ["t100", "t102"]:
 			shot_times = [0, 0, 0, 0]
-			default_dir = "res://shots/t100"
+			default_dir = "res://shots/" + capture_preset
 		screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path(default_dir)))
 		var error := DirAccess.make_dir_recursive_absolute(screenshot_dir)
 		if error != OK:
@@ -641,9 +642,12 @@ func place_zone_label(id: String, zoom: float, opacity: float, occupied: Array[R
 	place_map_label(marker, ground(main.zone_point(id)) + Vector3.UP * 2.7, opacity, occupied)
 
 func refresh_units(alpha: float) -> void:
-	for u in main.units:
-		var death_length := float(sprites.clip_for(u.kind, "death").get("duration", 0.45))
-		var dead: bool = not u.alive and not u.escaped and u.anim_name == "death" and main.time < u.death_at + death_length
+	for u: Soldier in main.units:
+		var death_length := 0.0
+		var dead := false
+		if not u.alive and not u.escaped and u.anim_name == "death":
+			death_length = float(sprites.clip_for(u.kind, "death").get("duration", 0.45))
+			dead = main.time < u.death_at + death_length
 		var bones: bool = not dead and not u.alive and u.bones_until > main.time
 		var visible_here: bool = (u.alive and (u.cave_until < 0.0 or u.transit_kind == "cliff")) or bones or dead
 		if not visible_here:
@@ -676,42 +680,47 @@ func refresh_units(alpha: float) -> void:
 			if action == "hurt":
 				clock = float(main.params.combat.animation_lengths.hurt) - (u.hurt_until - main.time)
 		var art := sprites.appearance(u.kind, action, clock)
-		sprite.texture = art.texture
-		sprite.pixel_size = float(main.params.view.sprite_heights[u.kind]) / float(art.height)
-		sprite.offset = Vector2(sprite.texture.get_width() * 0.5 - art.foot.x, art.foot.y - sprite.texture.get_height() * 0.5)
+		var texture: Texture2D = art.texture
+		var height := float(main.params.view.sprite_heights[u.kind])
 		var facing: Vector3 = -u.facing if not art.faces_right else u.facing
-		sprite.flip_h = camera.basis.x.dot(facing) < 0
-		if sprite.flip_h:
-			sprite.offset.x = -sprite.offset.x
+		var flipped := camera.basis.x.dot(facing) < 0
+		var foot: Vector2 = art.foot
+		var offset := Vector2(texture.get_width() * 0.5 - foot.x, foot.y - texture.get_height() * 0.5)
+		offset.x *= -1.0 if flipped else 1.0
+		sprite.texture = texture
+		sprite.pixel_size = height / float(art.height)
+		sprite.offset = offset
+		sprite.flip_h = flipped
 		var hop := 0.0
 		var tilt := 0.0
 		if not bones and not sprites.atlases.has(u.kind):
 			if action in ["walk", "charge", "retreat", "stealth"]:
 				hop = absf(sin(u.walked * 3.9)) * float(main.params.combat.hop_height)
 			elif action in ["attack", "backstab", "slam", "sweep", "cast", "hurt", "parry", "charge_impact"]:
-				tilt = sin(clampf(clock * 4.0, 0, PI)) * 0.19 * (-1 if sprite.flip_h else 1)
+				tilt = sin(clampf(clock * 4.0, 0, PI)) * 0.19 * (-1 if flipped else 1)
 			elif action in ["fall", "down", "death", "launch"]:
 				tilt = -1.05 * smoothstep(0.01, 0.24, clock)
 		var root: Node3D = actor.root
 		root.basis = camera.basis
 		root.position = field.display_position(u.previous_pos.lerp(u.nav_pos, alpha)) + Vector3.UP * hop
 		sprite.rotation.z = tilt
-		sprite.modulate = field.sprite_light
+		var tint: Color = field.sprite_light
 		if bones:
-			sprite.modulate = Color("#afbaa8")
+			tint = Color("#afbaa8")
 		elif u.kind == "assassin" and not main.phase_b.visible(u):
-			sprite.modulate.a = 0.53
+			tint.a = 0.53
 		if u.rallying:
-			sprite.modulate = sprite.modulate.lerp(Color("#f1dab1", sprite.modulate.a), 0.35)
+			tint = tint.lerp(Color("#f1dab1", tint.a), 0.35)
 		if main.time < u.frenzy_until:
-			sprite.modulate = sprite.modulate.lerp(effect_color("frenzy"), 0.35)
+			tint = tint.lerp(effect_color("frenzy"), 0.35)
 		elif main.time < u.weakness_until:
-			sprite.modulate = sprite.modulate.lerp(effect_color("weakness"), 0.35)
+			tint = tint.lerp(effect_color("weakness"), 0.35)
 		if dead and u.bones_until < 0.0:
-			sprite.modulate.a *= 1.0 - smoothstep(death_length * 0.72, death_length, clock)
+			tint.a *= 1.0 - smoothstep(death_length * 0.72, death_length, clock)
+		sprite.modulate = tint
 		actor.stun.visible = u.targetable() and (u.fall_stun_until > main.time
 			or (u.faction == 1 and u.stun_until > main.time and u.spell_stun_until > main.time))
-		actor.stun.position.y = float(main.params.view.sprite_heights[u.kind]) * 0.88
+		actor.stun.position.y = height * 0.88
 
 func pose_for(u) -> String:
 	if u.falling_until >= 0: return "launch"
@@ -806,7 +815,7 @@ func capture_if_due() -> void:
 	if not next_shot_due():
 		return
 	shot_pending = true
-	if capture_preset == "t100":
+	if capture_preset in ["t100", "t102"]:
 		match shot_index:
 			1:
 				select_kind("ghost")
@@ -867,8 +876,8 @@ func capture_if_due() -> void:
 		name = ["01-full-map-deploying.png", "02-forbidden-flash.png", "03-mid-zoom-deploying.png"][shot_index]
 	elif capture_preset == "t98":
 		name = T98_SHOTS[shot_index]
-	elif capture_preset == "t100":
-		name = T100_SHOTS[shot_index]
+	elif capture_preset in ["t100", "t102"]:
+		name = FULL_MAP_SHOTS[shot_index]
 	var path := screenshot_dir.path_join(name)
 	var image := get_viewport().get_texture().get_image()
 	if image == null or image.is_empty() or image.save_png(path) != OK:
@@ -878,5 +887,5 @@ func capture_if_due() -> void:
 	print("SHOT " + path)
 	shot_index += 1
 	shot_pending = false
-	if capture_preset in ["t90", "t93", "t94", "t98", "t100"] and shot_index == shot_times.size():
+	if capture_preset in ["t90", "t93", "t94", "t98", "t100", "t102"] and shot_index == shot_times.size():
 		get_tree().quit()

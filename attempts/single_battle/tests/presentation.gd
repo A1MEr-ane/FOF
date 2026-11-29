@@ -246,6 +246,13 @@ func check_deployment(view: View, world) -> void:
 		check(not world.can_deploy(Vector3(6.5, 0, 22.25)), "the highland tower has an exterior buffer")
 		if view.field.grey_tide != null:
 			check(world.can_deploy(Vector3(24.5, 0, 45.5)), "the landing beach has no dock footprint")
+			var grove := Vector3(17.5, 0, 41.5)
+			var beside := Vector3(18.24, 0, 41.5)
+			check(world.terrain.deployment_region_at(grove) < 0 and world.can_deploy(beside)
+				and world.can_deploy(beside, "giant"), "scenery adds no forbidden rectangle or deployment buffer")
+			check(not world.terrain.is_walkable_at(grove) and not world.can_deploy(grove)
+				and not world.terrain.line_clear(Vector3(16.5, 0, 41.5), beside),
+				"the occupied grove cell still blocks movement and placement")
 	for hint in [land, approach, highland]:
 		check(world.terrain.nearest_deploy_point(hint) == hint, "the bot keeps a legal hint in each approach")
 	var fallback: Vector3 = world.terrain.nearest_deploy_point(cave)

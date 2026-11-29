@@ -13,8 +13,9 @@ const FIELD_PIXELS := Vector2i(384, 336)
 const SHORE_REACH := 4.0
 const SHADE := Color(0.49, 0.47, 0.83)
 const MOON := Color(1.08, 1.06, 1.13)
-const GRASS := Color("#526f91")
+const GRASS := Color("#496b61")
 const PAVERS := Color("#9495a9")
+const FIELD_CHANNELS := 4
 
 var water_y: float
 var ground_mesh: MeshInstance3D
@@ -40,7 +41,7 @@ func _init(map: Dictionary) -> void:
 	for i in _lagoon.size():
 		if _lagoon[i].x < 14.0 and _lagoon[i].y >= 29.0:
 			_lagoon[i].x = 14.18
-	_pixels.resize(FIELD_PIXELS.x * FIELD_PIXELS.y * 3)
+	_pixels.resize(FIELD_PIXELS.x * FIELD_PIXELS.y * FIELD_CHANNELS)
 	for palette in [_ground, _paving]:
 		palette.cool_shade = SHADE
 		palette.moon_white = MOON
@@ -66,7 +67,7 @@ func _stamp(center: Vector2, radii: Vector2, strength: float, channel: int) -> v
 		for x in range(low.x, high.x):
 			var p := FIELD_ORIGIN + (Vector2(x, z) + Vector2(0.5, 0.5)) / ratio
 			var d := ((p - center) / radii).length_squared()
-			var offset := (z * FIELD_PIXELS.x + x) * 3 + channel
+			var offset := (z * FIELD_PIXELS.x + x) * FIELD_CHANNELS + channel
 			var value := roundi((1.0 - smoothstep(0.20, 1.0, d)) * strength * 255.0)
 			_pixels[offset] = maxi(_pixels[offset], value)
 
@@ -131,6 +132,11 @@ func _light_field() -> ImageTexture:
 					var closest := Geometry2D.get_closest_point_to_segment(point, a, b)
 					var i_pixel := z * FIELD_PIXELS.x + x
 					distances[i_pixel] = minf(distances[i_pixel], point.distance_squared_to(closest))
+	var grass := FastNoiseLite.new()
+	grass.seed = 102
+	grass.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	grass.fractal_type = FastNoiseLite.FRACTAL_NONE
+	grass.frequency = 0.085
 	for z in FIELD_PIXELS.y:
 		for x in FIELD_PIXELS.x:
 			var i := z * FIELD_PIXELS.x + x
@@ -138,9 +144,10 @@ func _light_field() -> ImageTexture:
 			var on_land := Geometry2D.is_point_in_polygon(p, _waterlines[0]) and (
 				not Geometry2D.is_point_in_polygon(p, _waterlines[1]))
 			var magnitude := sqrt(distances[i]) / SHORE_REACH
-			_pixels[i * 3 + 2] = roundi((0.5 - magnitude * 0.5 if on_land else 0.5 + magnitude * 0.5) * 255.0)
+			_pixels[i * FIELD_CHANNELS + 2] = roundi((0.5 - magnitude * 0.5 if on_land else 0.5 + magnitude * 0.5) * 255.0)
+			_pixels[i * FIELD_CHANNELS + 3] = roundi(clampf(0.5 + grass.get_noise_2dv(p) * 0.5, 0.0, 1.0) * 255.0)
 	return ImageTexture.create_from_image(Image.create_from_data(
-		FIELD_PIXELS.x, FIELD_PIXELS.y, false, Image.FORMAT_RGB8, _pixels))
+		FIELD_PIXELS.x, FIELD_PIXELS.y, false, Image.FORMAT_RGBA8, _pixels))
 
 
 func _pave(map: Dictionary) -> void:

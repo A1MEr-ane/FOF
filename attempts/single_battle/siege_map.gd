@@ -55,6 +55,7 @@ var deployment_buffer: float
 var water_height: float
 var surfaces: Array[Dictionary] = []
 var top_height := 0.0
+var flat_height := false
 
 func setup(params: Dictionary) -> void:
 	cfg = params.map
@@ -80,10 +81,12 @@ func setup(params: Dictionary) -> void:
 	for r in cfg.wall_rects:
 		for t in rect_cells(r):
 			blocked[index(t)] = 1
-	for r in cfg.get("blocked_rects", []):
+	for r in cfg.get("blocked_rects", []) + cfg.get("scenery_rects", []):
 		for t in rect_cells(r):
 			blocked[index(t)] = 1
 	setup_elevation(params)
+	flat_height = level_height <= 0 and surfaces.is_empty() and cfg.get("height_rects", []).is_empty() and (
+		float(cfg.base_height) == float(cfg.highland_height) and float(cfg.base_height) == float(cfg.keep_height))
 	cave_a = index(tile(vec(cfg.cave_a)))
 	cave_b = index(tile(vec(cfg.cave_b)))
 	cave_cost = float(cfg.cave_travel_seconds) * float(params.units.ghost.speed)
@@ -490,6 +493,8 @@ func knockback_edge(a: Vector3, b: Vector3) -> Vector3:
 	return Vector3.INF
 
 func height_at(p: Vector3) -> float:
+	if flat_height:
+		return float(cfg.base_height)
 	if level_height > 0:
 		return height_in_tile(tile(p), p) if in_bounds(tile(p)) else float(cfg.base_height)
 	if not surfaces.is_empty():
@@ -557,11 +562,12 @@ func capture_zone_at(p: Vector3) -> String:
 func line_clear(a: Vector3, b: Vector3, mounted := false, ranged := false) -> bool:
 	var here := tile(a)
 	var goal := tile(b)
-	if not walkable(here) or not walkable(goal):
+	if not walkable(goal) or (here != goal and not walkable(here)):
 		return false
 	if mounted and mounted_cells[index(goal)] == 0:
 		return false
-	if here == goal:
+	# On flat terrain, two walkable orthogonal neighbors always share an edge.
+	if here == goal or (level_height <= 0 and absi(here.x - goal.x) + absi(here.y - goal.y) == 1):
 		return true
 	var delta := Vector2(b.x - a.x, b.z - a.z)
 	var step := Vector2i(signf(delta.x), signf(delta.y))
@@ -604,7 +610,7 @@ func can_cross(from: Vector2i, to: Vector2i, mounted: bool, ranged: bool) -> boo
 	if not walkable(to):
 		return false
 	var i := index(to)
-	return (not mounted or mounted_cells[i] != 0) and adjacency[index(from)].has(i)
+	return (not mounted or mounted_cells[i] != 0) and (level_height <= 0 or adjacency[index(from)].has(i))
 
 func nearest(p: Vector3) -> Vector3:
 	if is_walkable_at(p):
@@ -774,20 +780,22 @@ func _build_field(g: int, cave: bool, mounted := false, climb := false) -> Dicti
 
 func prewarm(goal: Vector3, cave: bool = false) -> void:
 	var g := index(tile(nearest(goal)))
-	var key := "%d:%s:%s" % [g, cave, false]
+	var key := Vector3i(g, int(cave), 0)
 	if fields.has(key) or prebuilt.has(key) or fields.size() + prebuilt.size() >= int(cfg.flow_cache_limit):
 		return
 	prebuilt[key] = _build_field(g, cave)
 
 func field(goal: Vector3, cave: bool, mounted := false, climb := false) -> Dictionary:
-	var g := index(tile(nearest(goal)))
+	return field_at(index(tile(nearest(goal))), cave, mounted, climb)
+
+func field_at(g: int, cave: bool, mounted: bool, climb: bool) -> Dictionary:
 	if mounted:
 		if not mounted_fields.has(g):
 			if mounted_fields.size() >= int(cfg.flow_cache_limit):
 				mounted_fields.erase(mounted_fields.keys()[0])
 			mounted_fields[g] = _build_field(g, false, true)
 		return mounted_fields[g]
-	var key := "%d:%s:%s" % [g, cave, climb]
+	var key := Vector3i(g, int(cave), int(climb))
 	if fields.has(key):
 		return fields[key]
 	if fields.size() >= int(cfg.flow_cache_limit):
@@ -810,12 +818,14 @@ func distance(a: Vector3, b: Vector3, cave: bool = false, mounted := false, clim
 	return field(b, cave, mounted, climb).dist[index(tile(a))] if is_walkable_at(a) else float(cfg.flow_infinity)
 
 func direction(a: Vector3, b: Vector3, cave: bool = false, mounted := false, climb := false) -> Vector3:
-	if not is_walkable_at(a) or not is_walkable_at(b):
+	var from := tile(a)
+	var to := tile(b)
+	if not walkable(from) or not walkable(to):
 		return Vector3.ZERO
 	if Vector2(a.x - b.x, a.z - b.z).length_squared() <= float(cfg.direct_path_radius) ** 2 and line_clear(a, b, mounted):
 		return Vector3(b.x - a.x, 0, b.z - a.z).limit_length(1.0)
-	var f := field(b, cave, mounted, climb)
-	var i := index(tile(a))
+	var f := field_at(index(to), cave, mounted, climb)
+	var i := index(from)
 	var j: int = f.next[i]
 	if j < 0:
 		return Vector3.ZERO

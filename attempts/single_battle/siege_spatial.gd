@@ -2,11 +2,13 @@ extends RefCounted
 ## 细网格随单位移动更新；保留粗网格快照的候选边界与遍历次序。
 ## 队友协同查询按 id 返回，等价于原来的 squad.units 顺序。
 
+const Soldier := preload("siege_unit.gd")
+const NO_IDS: Array = []
+
 var bins := {}
 var members: Array = []
 var keys: Array = []
 var snapshot: Array = []
-var ranks := PackedInt64Array()
 var cell_size := 1.0
 var coarse_size := 3.0
 var rank_stride := 1
@@ -14,17 +16,15 @@ var rank_stride := 1
 func key(p: Vector3, faction: int) -> Vector3i:
 	return Vector3i(floori(p.x / cell_size), faction, floori(p.z / cell_size))
 
-func rebuild(units: Array, fine_size: float, legacy_size: float, map_width: int) -> void:
+func rebuild(units: Array, fine_size: float, legacy_size: float) -> void:
 	cell_size = fine_size
 	coarse_size = legacy_size
 	bins.clear()
 	members = units
 	keys.resize(units.size())
 	snapshot.resize(units.size())
-	ranks.resize(units.size())
 	rank_stride = units.size() + 1
-	var columns := ceili(map_width / coarse_size) + 1
-	for u in units:
+	for u: Soldier in units:
 		keys[u.id] = null
 		snapshot[u.id] = null
 		if not u.targetable():
@@ -34,12 +34,9 @@ func rebuild(units: Array, fine_size: float, legacy_size: float, map_width: int)
 		if not bins.has(k):
 			bins[k] = []
 		bins[k].append(u.id)
-		if u.cave_until < 0:
-			var coarse := Vector2i(floori(u.nav_pos.x / coarse_size), floori(u.nav_pos.z / coarse_size))
-			snapshot[u.id] = coarse
-			ranks[u.id] = (coarse.y * columns + coarse.x) * rank_stride + u.id
+		snapshot[u.id] = Vector2i(floori(u.nav_pos.x / coarse_size), floori(u.nav_pos.z / coarse_size))
 
-func moved(u) -> void:
+func moved(u: Soldier) -> void:
 	# 伤害和洞内状态仍在查询时检查；这里仅维护位置。
 	if not u.targetable() or u.id >= keys.size():
 		return
@@ -56,35 +53,44 @@ func moved(u) -> void:
 	bins[k].append(u.id)
 	keys[u.id] = k
 
-func _collect(p: Vector3, radius: float, faction: int, legacy: bool) -> Array:
+func _collect(p: Vector3, radius: float, faction: int, legacy: bool, ordered: bool, snapshot_radius: float) -> Array:
 	var ids: Array = []
-	var low := Vector2i(floori((p.x - radius) / coarse_size), floori((p.z - radius) / coarse_size))
-	var high := Vector2i(floori((p.x + radius) / coarse_size), floori((p.z + radius) / coarse_size))
+	var low := Vector2i(floori((p.x - snapshot_radius) / coarse_size), floori((p.z - snapshot_radius) / coarse_size))
+	var high := Vector2i(floori((p.x + snapshot_radius) / coarse_size), floori((p.z + snapshot_radius) / coarse_size))
+	var columns := high.x - low.x + 1
 	var radius_sq := radius * radius
 	for z in range(floori((p.z - radius) / cell_size), floori((p.z + radius) / cell_size) + 1):
 		for x in range(floori((p.x - radius) / cell_size), floori((p.x + radius) / cell_size) + 1):
-			for id in bins.get(Vector3i(x, faction, z), []):
-				var u = members[id]
+			for id: int in bins.get(Vector3i(x, faction, z), NO_IDS):
+				var u: Soldier = members[id]
+				if Vector2(u.nav_pos.x - p.x, u.nav_pos.z - p.z).length_squared() > radius_sq:
+					continue
+				var rank := id
 				if legacy:
 					var coarse = snapshot[id]
-					if coarse == null or coarse.x < low.x or coarse.x > high.x or coarse.y < low.y or coarse.y > high.y or not u.targetable():
+					if coarse == null or not u.targetable():
 						continue
+					var cell: Vector2i = coarse
+					if cell.x < low.x or cell.x > high.x or cell.y < low.y or cell.y > high.y:
+						continue
+					if ordered:
+						rank += ((cell.y - low.y) * columns + cell.x - low.x) * rank_stride
 				elif not u.alive_grounded.active:
 					continue
-				if Vector2(u.nav_pos.x - p.x, u.nav_pos.z - p.z).length_squared() <= radius_sq:
-					ids.append(ranks[id] if legacy else id)
+				ids.append(rank)
 	return ids
 
 func count(p: Vector3, radius: float, faction: int) -> int:
-	return _collect(p, radius, faction, true).size()
+	return _collect(p, radius, faction, true, false, radius).size()
 
-func query(p: Vector3, radius: float, faction: int, legacy: bool = true) -> Array:
-	var ids := _collect(p, radius, faction, legacy)
+func query(p: Vector3, radius: float, faction: int, legacy: bool = true, ordered: bool = true, snapshot_radius := -1.0) -> Array:
+	var ids := _collect(p, radius, faction, legacy, ordered, radius if snapshot_radius < 0.0 else snapshot_radius)
 	# 整数原生排序避免每次比较回调 GDScript；解码后仍是原粗格次序。
-	ids.sort()
+	if ordered:
+		ids.sort()
 	var out: Array = []
-	for id in ids:
-		out.append(members[id % rank_stride if legacy else id])
+	for id: int in ids:
+		out.append(members[id % rank_stride if legacy and ordered else id])
 	return out
 
 func candidates(p: Vector3, radius: float, faction: int, fallback: Array) -> Array:
@@ -92,7 +98,7 @@ func candidates(p: Vector3, radius: float, faction: int, fallback: Array) -> Arr
 	var ids: Array = []
 	for z in range(floori((p.z - radius) / cell_size), floori((p.z + radius) / cell_size) + 1):
 		for x in range(floori((p.x - radius) / cell_size), floori((p.x + radius) / cell_size) + 1):
-			ids.append_array(bins.get(Vector3i(x, faction, z), []))
+			ids.append_array(bins.get(Vector3i(x, faction, z), NO_IDS))
 	if ids.size() * 2 >= fallback.size():
 		return fallback
 	ids.sort()
@@ -106,4 +112,3 @@ func clear() -> void:
 	members = []
 	keys.clear()
 	snapshot.clear()
-	ranks.clear()

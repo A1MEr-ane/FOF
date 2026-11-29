@@ -15,6 +15,7 @@ const PhaseB = preload("res://attempts/single_battle/siege_phase_b.gd")
 enum Outcome { ACTIVE, WON, LOST }
 enum Presentation { BATTLE, RETREAT, COMPLETE }
 const DEFAULT_PARAMS := "res://attempts/single_battle/siege_params.json"
+const NO_UNITS: Array = []
 
 var phase_b := PhaseB.new()
 var spell_uses := 0
@@ -51,6 +52,7 @@ var sides: Array = [{"units": []}, {"units": []}]
 var spatial := {}
 var fine_spatial := Spatial.new()
 var spatial_counts := [0, 0]
+var spatial_max_radius := [0.0, 0.0]
 var zones := {}
 var seed_value := 7
 var strategy := "manual"
@@ -262,7 +264,7 @@ func _process(delta: float) -> void:
 		count = mini(int(params.simulation.max_frame_steps), floori(accumulator / float(params.simulation.step)))
 		accumulator -= count * float(params.simulation.step)
 	for n in count:
-		if capture_mode and view != null and (view.shot_pending or (view.capture_preset in ["t98", "t100"] and view.next_shot_due())):
+		if capture_mode and view != null and (view.shot_pending or (view.capture_preset in ["t98", "t100", "t102"] and view.next_shot_due())):
 			break
 		if finished and not capture_mode:
 			break
@@ -304,12 +306,12 @@ func simulate() -> void:
 		return
 	phase_b.sample_peaks()
 	rebuild_spatial()
-	phase_b.update_abilities()
-	rebuild_spatial()
+	if phase_b.update_abilities():
+		rebuild_spatial()
 	refresh_rally_members()
 	director.tick()
 	update_gate()
-	for u in units:
+	for u: Soldier in units:
 		if not u.alive or u.falling_until >= 0.0:
 			continue
 		u.waiting_for_passage = false
@@ -320,7 +322,7 @@ func simulate() -> void:
 			stage_defender_at_gate(u)
 			if phase_b.enabled and not u.retreating: try_cave(u)
 		u.sense()
-	for u in units:
+	for u: Soldier in units:
 		u.previous_pos = u.nav_pos
 		u.tick(dt)
 		fine_spatial.moved(u)
@@ -603,7 +605,7 @@ func choose_route(u, congestion_change: bool) -> String:
 		best = route
 	return best
 
-func ghost_order(u) -> void:
+func ghost_order(u: Soldier) -> void:
 	if u.cave_until >= 0:
 		return
 	u.rallying = false
@@ -694,17 +696,25 @@ func approach_structure(u, rect: Array) -> Dictionary:
 				approach = {"pos": p, "through": terrain.vec([cell.x - dir.x, cell.y - dir.y]), "distance": distance}
 	return approach
 
-func should_queue(u) -> bool:
-	var ahead: Vector3 = u.walk_dir.normalized()
-	for friend in nearby(u.nav_pos, 1.0, u.faction):
+func should_queue(u: Soldier) -> bool:
+	var ahead := u.walk_dir.normalized()
+	if ahead == Vector3.ZERO or spatial_counts[u.faction] == 0:
+		return false
+	var slack := float(params.combat.contact_slack)
+	# A blocker fits inside this forward rectangle. Its diagonal bounds the fine grid search.
+	var widest := absf(u.radius) + float(spatial_max_radius[u.faction])
+	var search := minf(1.0, Vector2(widest + maxf(0.0, slack), widest).length() + 0.00001)
+	var friends := fine_spatial.query(u.nav_pos, search, u.faction, true, false, 1.0) if fine_spatial.coarse_size > 1.0 else nearby(u.nav_pos, 1.0, u.faction)
+	for friend: Soldier in friends:
 		if friend == u:
 			continue
 		var offset: Vector3 = friend.nav_pos - u.nav_pos
 		offset.y = 0
 		var along := offset.dot(ahead)
-		if along <= 0 or along > u.radius + friend.radius + float(params.combat.contact_slack):
+		var reach := u.radius + friend.radius
+		if along <= 0 or along > reach + slack:
 			continue
-		if (offset - ahead * along).length_squared() >= (u.radius + friend.radius) ** 2 or not terrain.line_clear(u.nav_pos, friend.nav_pos):
+		if (offset - ahead * along).length_squared() >= reach ** 2 or not terrain.line_clear(u.nav_pos, friend.nav_pos):
 			continue
 		if terrain.tile(u.slot) == terrain.tile(friend.slot):
 			var remaining: float = u.distance_to(u.slot)
@@ -743,8 +753,9 @@ func retreat_direction(u, shortest: Vector3) -> Vector3:
 func rebuild_spatial() -> void:
 	spatial.clear()
 	spatial_counts = [0, 0]
+	spatial_max_radius = [0.0, 0.0]
 	var size := float(params.combat.spatial_cell_size)
-	for u in units:
+	for u: Soldier in units:
 		if not u.targetable():
 			continue
 		var key := Vector3i(floori(u.nav_pos.x / size), u.faction, floori(u.nav_pos.z / size))
@@ -752,7 +763,8 @@ func rebuild_spatial() -> void:
 			spatial[key] = []
 		spatial[key].append(u)
 		spatial_counts[u.faction] += 1
-	fine_spatial.rebuild(units, float(params.combat.get("near_cell_size", 1.0)), size, terrain.width)
+		spatial_max_radius[u.faction] = maxf(spatial_max_radius[u.faction], absf(u.radius))
+	fine_spatial.rebuild(units, float(params.combat.get("near_cell_size", 1.0)), size)
 
 func nearby(p: Vector3, radius: float, faction: int) -> Array:
 	if spatial_counts[faction] == 0:
@@ -763,7 +775,7 @@ func nearby(p: Vector3, radius: float, faction: int) -> Array:
 	var size := float(params.combat.spatial_cell_size)
 	for z in range(floori((p.z - radius) / size), floori((p.z + radius) / size) + 1):
 		for x in range(floori((p.x - radius) / size), floori((p.x + radius) / size) + 1):
-			for u in spatial.get(Vector3i(x, faction, z), []):
+			for u: Soldier in spatial.get(Vector3i(x, faction, z), NO_UNITS):
 				if u.targetable() and Vector2(u.nav_pos.x - p.x, u.nav_pos.z - p.z).length_squared() <= radius * radius:
 					out.append(u)
 	return out
@@ -780,14 +792,14 @@ func adjacent_units(u, radius: float) -> Array:
 		return u.squad.units
 	return fine_spatial.candidates(u.nav_pos, radius, u.faction, u.squad.units)
 
-func enemy_score(u, enemy) -> float:
+func enemy_score(u: Soldier, enemy: Soldier) -> float:
 	var score := phase_b.enemy_score(u, enemy)
 	if u.kind == "cavalry" and enemy.wants_to_move and not enemy.in_combat():
 		score -= float(params.combat.chase_radius)
 	return score
 
-func nearest_enemy(u, radius: float = -1):
-	var best = null
+func nearest_enemy(u: Soldier, radius: float = -1) -> Soldier:
+	var best: Soldier
 	var distance: float = u.sense_range() if radius < 0 else radius
 	var faction: int = 1 - u.faction
 	if spatial_counts[faction] == 0:
@@ -798,7 +810,7 @@ func nearest_enemy(u, radius: float = -1):
 	var radius_sq := distance * distance
 	for z in range(floori((p.z - distance) / size), floori((p.z + distance) / size) + 1):
 		for x in range(floori((p.x - distance) / size), floori((p.x + distance) / size) + 1):
-			for e in spatial.get(Vector3i(x, faction, z), []):
+			for e: Soldier in spatial.get(Vector3i(x, faction, z), NO_UNITS):
 				if not e.targetable():
 					continue
 				var delta := Vector2(e.nav_pos.x - p.x, e.nav_pos.z - p.z)
@@ -810,32 +822,24 @@ func nearest_enemy(u, radius: float = -1):
 					best = e
 	return best
 
-func separation(u) -> Vector3:
+func separation(u: Soldier) -> Vector3:
 	var v := Vector3.ZERO
 	var p: Vector3 = u.nav_pos
 	var radius := float(params.combat.separation_radius)
-	var radius_sq := radius * radius
-	var size := float(params.combat.spatial_cell_size)
 	var slack := float(params.combat.contact_slack)
 	var strength := float(params.combat.separation_strength)
-	# 原粗格次序内直接累计分离力，省掉候选数组与第二次位置读取。
+	# 细网格缩小候选，按原粗格快照顺序累计，保留浮点加法顺序。
 	for faction in 2:
-		if spatial_counts[faction] == 0:
-			continue
-		for z in range(floori((p.z - radius) / size), floori((p.z + radius) / size) + 1):
-			for x in range(floori((p.x - radius) / size), floori((p.x + radius) / size) + 1):
-				for other in spatial.get(Vector3i(x, faction, z), []):
-					if other == u or not other.targetable():
-						continue
-					var q: Vector3 = other.nav_pos
-					if Vector2(q.x - p.x, q.z - p.z).length_squared() > radius_sq:
-						continue
-					var delta := p - q
-					delta.y = 0
-					var d := delta.length()
-					var desired: float = u.radius + other.radius + slack
-					if d < desired and (terrain.level_height <= 0 or terrain.line_clear(p, q)):
-						v += (delta.normalized() if d > 0.000001 else Vector3.RIGHT * (1 if u.id > other.id else -1)) * (desired - d) * strength
+		for other: Soldier in nearby(p, radius, faction):
+			if other == u:
+				continue
+			var q := other.nav_pos
+			var delta := p - q
+			delta.y = 0
+			var d := delta.length()
+			var desired := u.radius + other.radius + slack
+			if d < desired and (terrain.level_height <= 0 or terrain.line_clear(p, q)):
+				v += (delta.normalized() if d > 0.000001 else Vector3.RIGHT * (1 if u.id > other.id else -1)) * (desired - d) * strength
 	return v.limit_length(float(params.combat.max_separation_speed))
 
 func attack_structures(dt: float) -> void:

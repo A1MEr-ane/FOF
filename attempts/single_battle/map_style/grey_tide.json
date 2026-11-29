@@ -132,7 +132,7 @@
     "path_arrival_radius": 0.22,
     "direct_path_radius": 2,
     "water_height": 0.1,
-    "blocked_rects": [
+    "scenery_rects": [
       [4, 25, 1, 1], [10, 18, 1, 1],
       [9, 45, 1, 1], [16, 44, 1, 1], [21, 45, 1, 1],
       [34, 45, 1, 1], [42, 44, 1, 1], [50, 44, 1, 1],

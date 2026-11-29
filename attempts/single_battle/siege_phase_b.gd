@@ -1,5 +1,8 @@
 extends RefCounted
 ## 四种亡灵的专属行为、冥火弹和攻城。
+
+const Soldier := preload("siege_unit.gd")
+
 var main
 var cfg := {}
 var enabled := false
@@ -79,17 +82,18 @@ func reveal(u, reason: String) -> void:
 	u.clear_since = -1.0
 	detections.append({"time": snappedf(main.time, 0.001), "unit": u.id, "reason": reason})
 
-func update_abilities() -> void:
+func update_abilities() -> bool:
 	for i in range(main.effects.size() - 1, -1, -1):
 		if main.effects[i].end <= main.time:
 			main.effects.remove_at(i)
-	resolve_bolts()
-	for u in main.sides[0].units:
+	var spatial_dirty := resolve_bolts()
+	for u: Soldier in main.sides[0].units:
 		if not u.alive and u.bones_until >= 0.0 and main.time >= u.bones_until:
 			u.bones_until = -1.0
 			if (main.outcome == main.Outcome.ACTIVE and main.terrain.is_walkable_at(u.nav_pos)
 					and main.nearby(u.nav_pos, float(main.params.units.ghost.reassemble_clear_radius), 1).is_empty()):
 				u.reassemble()
+				spatial_dirty = true
 		elif enabled and u.kind == "assassin" and u.targetable() and u.detected and not main.retreat_started:
 			if main.nearby(u.nav_pos, float(main.params.units.assassin.disengage_radius), 1).is_empty():
 				if u.clear_since < 0.0:
@@ -100,9 +104,13 @@ func update_abilities() -> void:
 					main.note("restealth")
 			else:
 				u.clear_since = -1.0
+	return spatial_dirty
 
-func resolve_bolts() -> void:
+func resolve_bolts() -> bool:
+	if main.bolts.is_empty():
+		return false
 	var pending: Array = []
+	var hit := false
 	var cfg: Dictionary = main.params.units.lich
 	for bolt in main.bolts:
 		if main.time < bolt.end - 0.000001:
@@ -116,7 +124,9 @@ func resolve_bolts() -> void:
 				guard.deal_damage({"damage": float(cfg.damage), "knockback": 0.0, "stun": float(cfg.stun),
 					"dir": flat_direction(bolt.to, guard.nav_pos), "source": bolt.source, "spell": true})
 				main.note("lich_stun")
+				hit = true
 	main.bolts = pending
+	return hit
 
 func visible(u) -> bool:
 	return not enabled or u.kind != "assassin" or (u.detected and (u.cave_until < 0.0 or u.transit_kind != "cliff"))
@@ -367,7 +377,7 @@ func attack_structures(dt: float) -> void:
 		if wall.broken:
 			continue
 		var attackers: Array = []
-		for u in main.sides[0].units:
+		for u: Soldier in main.sides[0].units:
 			if not u.targetable() or u.kind == "lich" or u.objective != id or main.time < maxf(u.stun_until, u.rise_until):
 				continue
 			if u.kind != "giant" and u.enemy_dist < float(main.params.combat.chase_radius):
@@ -414,14 +424,19 @@ func sample_peaks() -> void:
 	var progress: float = main.time / float(main.params.simulation.night_seconds)
 	var phase := "retreat" if main.retreat_started else "early" if progress < 0.4 else "middle" if progress < 0.8 else "late"
 	var record: Dictionary = phase_peaks[phase]
-	var counts := {"ghost": 0, "defender": 0}
+	var attackers := 0
+	var defenders := 0
 	var kinds := {}
-	for u in main.units:
+	for u: Soldier in main.units:
 		if u.alive:
-			counts["ghost" if u.faction == 0 else "defender"] += 1
+			if u.faction == 0:
+				attackers += 1
+			else:
+				defenders += 1
 			kinds[u.kind] = kinds.get(u.kind, 0) + 1
-	for side in counts: record[side] = maxi(record[side], counts[side])
-	record.total = maxi(record.total, counts.ghost + counts.defender)
+	record.ghost = maxi(record.ghost, attackers)
+	record.defender = maxi(record.defender, defenders)
+	record.total = maxi(record.total, attackers + defenders)
 	for kind in kinds: record.by_kind[kind] = maxi(record.by_kind.get(kind, 0), kinds[kind])
 
 func result() -> Dictionary:
