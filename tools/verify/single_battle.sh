@@ -58,6 +58,12 @@ with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
         sys.exit('SINGLE BATTLE FAIL: presentation summary missing')
     print(summary[0].decode())
 
+    water = run(logs, 'water-profile', '--script', 'res://attempts/single_battle/tests/presentation.gd',
+                '--', '--test-water-deploy', '--params=res://attempts/single_battle/tests/water_deploy_profile.json')
+    if b'T98 WATER PROFILE: 0 failures' not in water:
+        sys.exit('SINGLE BATTLE FAIL: water profile summary missing')
+    print('T98 WATER PROFILE: 0 failures')
+
     replay_args = ('--', '--strategy=mixed', '--seed=7')
     outputs = [
         run(logs, 'replay-default', scene, *replay_args),

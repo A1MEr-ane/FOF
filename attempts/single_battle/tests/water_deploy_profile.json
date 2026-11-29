@@ -1,0 +1,7 @@
+{
+  "units": {
+    "ghost": {
+      "deploy_profile": {"allow_city": false, "buffer_scale": 1.0, "allow_water": true}
+    }
+  }
+}

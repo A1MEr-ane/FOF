@@ -3,6 +3,7 @@ extends SceneTree
 
 const Battle := preload("res://attempts/single_battle/main.tscn")
 const View := preload("res://attempts/single_battle/siege_view.gd")
+const Map := preload("res://attempts/single_battle/siege_map.gd")
 const Assets := preload("res://attempts/single_battle/battle_assets.gd")
 const Sprites := preload("res://attempts/single_battle/battle_sprites.gd")
 
@@ -21,11 +22,18 @@ func verify() -> void:
 	world.add_child(view)
 	view.setup(world)
 	await process_frame
+	if world.args.has("test-water-deploy"):
+		check_water_deployment(view, world)
+		print("T98 WATER PROFILE: %d failures" % failures)
+		world.free()
+		quit(0 if failures == 0 else 1)
+		return
 	check(view.clock_label.text.ends_with("05:00"), "the HUD starts at five minutes")
 	check(view.unit_cards.size() == 4 and view.fire_bar.value == world.fire, "four cards and the fire gauge use the scene state")
 	check_camera(view, world)
 	check_map_labels(view, world)
 	check_deployment(view, world)
+	check_unit_deployment(view, world)
 	var elevation: bool = world.terrain.level_height > 0
 	var has_terrain: bool = not elevation and not world.args.has("graybox") and FileAccess.file_exists(Assets.NAVIGATION)
 	check((view.field.imported != null) == has_terrain, "asset presence selects the matching terrain presentation")
@@ -227,7 +235,7 @@ func check_deployment(view: View, world) -> void:
 	check(view.deployment_outline.visible and view.unit_cards.ghost.button_pressed
 		and view.field.ground_mesh.material_overlay == null, "selecting a card shows outlines without tint")
 	var endpoint_counts := {}
-	var edges: PackedVector2Array = world.terrain.deployment_edges
+	var edges: PackedVector2Array = world.terrain.deployment_area("ghost").edges
 	for vertex in edges:
 		endpoint_counts[vertex] = int(endpoint_counts.get(vertex, 0)) + 1
 	check(not endpoint_counts.is_empty() and endpoint_counts.values().all(func(count): return int(count) % 2 == 0),
@@ -290,6 +298,99 @@ func check_deployment(view: View, world) -> void:
 	for step in 12:
 		world.simulate()
 	check(world.spawned[0] == 3, "release stops repeated deployment")
+
+func check_unit_deployment(view: View, world) -> void:
+	var terrain = world.terrain
+	var buffer := float(world.params.deployment.building_buffer)
+	var giant_buffer := buffer * float(world.params.units.giant.deploy_profile.buffer_scale)
+	var near_cave := Vector3(46.8 + giant_buffer - 0.01, 0, 37.5)
+	var beyond_cave := near_cave + Vector3.RIGHT * 0.02
+	var interior := Vector3(28.5, 0, 25.5)
+	var near_inner_cave := Vector3(23.1, 0, 20.3)
+	var water := Vector3(2.5, 0, 45.5)
+	var count: int = world.spawned[0]
+	var fire_before: float = world.fire
+	check(giant_buffer > buffer and world.can_deploy(near_cave, "ghost") and world.can_deploy(near_cave, "lich")
+		and not world.can_deploy(near_cave, "giant") and world.can_deploy(beyond_cave, "giant"),
+		"the giant uses its configured extra clearance on continuous ground")
+	check(not world.deploy(near_cave, "giant") and not world.deploy(interior, "ghost")
+		and not world.deploy(interior, "lich") and not world.deploy(interior, "giant"), "restricted deployments are rejected")
+	check(terrain.is_walkable_at(near_inner_cave) and not world.deploy(near_inner_cave, "assassin")
+		and world.spawned[0] == count and world.fire == fire_before, "interior building clearance applies to assassins without a cost on rejection")
+	check(world.can_deploy(interior, "assassin") and terrain.nearest_deploy_point(interior, "assassin") == interior,
+		"the assassin and bot may use an empty city point")
+	var fallback: Vector3 = terrain.nearest_deploy_point(near_cave, "giant")
+	check(fallback != near_cave and world.can_deploy(fallback, "giant"), "the bot moves a giant hint beyond the larger boundary")
+	check(["ghost", "lich", "giant", "assassin"].all(func(kind): return not world.can_deploy(water, kind)),
+		"all current cards reject water")
+
+	var zombie: Map.DeploymentArea = terrain.deployment_area("ghost")
+	var giant: Map.DeploymentArea = terrain.deployment_area("giant")
+	var assassin: Map.DeploymentArea = terrain.deployment_area("assassin")
+	check(zombie == terrain.deployment_area("lich") and giant == terrain.deployment_area("giant")
+		and zombie.edges != giant.edges and zombie.edges != assassin.edges and view.deployment_outline_points.size() == 3,
+		"all four cards load three distinct cached outlines before input")
+	view.select_kind("ghost")
+	view.refresh()
+	view.select_kind("giant")
+	view.refresh()
+	view.advance_deployment_outline(View.DEPLOYMENT_SWITCH_SECONDS * 0.5)
+	check(view.deployment_outline_weights == {zombie: 0.5, giant: 0.5}, "the selected outlines crossfade halfway through the switch")
+	view.select_kind("assassin")
+	view.refresh()
+	view.advance_deployment_outline(View.DEPLOYMENT_SWITCH_SECONDS)
+	check(view.deployment_outline_weights == {assassin: 1.0}, "rapid switching resolves to only the final profile after 0.15 seconds")
+	var interior_screen := view.camera.unproject_position(view.ground(interior))
+	view.update_pointer(interior_screen, true)
+	check(view.preview.visible and not view.rejected_cursor.visible, "the selected assassin has a placement ring inside the wall")
+	view.target_at(view.camera.unproject_position(view.ground(near_inner_cave)))
+	world.apply_inputs()
+	check(view.field.deployment_flash_area == assassin and view.field.deployment_flash_region == assassin.region_at(near_inner_cave)
+		and view.field.ground_mesh.material_overlay != null and world.spawned[0] == count, "clicking the assassin's building band flashes its profile")
+	view.update_pointer(interior_screen, true)
+	world.simulate()
+	check(world.spawned[0] == count + 1 and world.input_events[-1].accepted and world.input_events[-1].kind == "assassin",
+		"dragging into city open ground deploys the selected assassin")
+	var unit = world.sides[0].units[-1]
+	check(unit.kind == "assassin" and unit.focus_archers and not unit.detected, "city deployment preserves assassin targeting and stealth")
+	view.cancel_deploy()
+	view.target_at(view.camera.unproject_position(Vector3(water.x, terrain.water_height, water.z)))
+	check(view.field.deployment_flash_region == Map.DEPLOYMENT_WATER_REGION and view.field.water_mesh.material_overlay != null
+		and view.field.ground_mesh.material_overlay == null and world.spawned[0] == count + 1, "blocked sea flashes at the click")
+	view.cancel_deploy()
+
+func check_water_deployment(view: View, world) -> void:
+	var terrain = world.terrain
+	var water := Vector3(2.5, terrain.water_height, 45.5)
+	var shore := Vector2(4, 44.5)
+	var area: Map.DeploymentArea = terrain.deployment_area("ghost")
+	var dry: Map.DeploymentArea = terrain.deployment_area("lich")
+	check(not terrain.is_land_at(water) and world.can_deploy(water, "ghost") and not world.can_deploy(water, "lich")
+		and terrain.nearest_deploy_point(water, "ghost") == water, "only the test water profile accepts a sea point")
+	check(outline_contains(dry.edges, shore) and not outline_contains(area.edges, shore), "a permitted shoreline is absent from the water profile's contour")
+	var wall_buffer := float(world.params.deployment.building_buffer)
+	var wall_edge := Vector2(23.5, float(world.params.map.gate_rect[1] + 1) + wall_buffer)
+	var in_band := Vector3(wall_edge.x, terrain.water_height, wall_edge.y - 0.01)
+	check(not world.can_deploy(Vector3(28.5, 0, 25.5), "ghost") and not terrain.is_land_at(in_band)
+		and not world.can_deploy(in_band, "ghost") and outline_contains(area.edges, wall_edge),
+		"independent city and wall restrictions still apply over water")
+	view.select_kind("ghost")
+	view.refresh()
+	var screen := view.camera.unproject_position(water)
+	view.update_pointer(screen, true)
+	check(view.deployment_outline_area == area and view.deployment_outline.visible and view.preview.visible
+		and not view.rejected_cursor.visible and view.preview.position.is_equal_approx(water + Vector3.UP * 0.07),
+		"the test card draws its own outline and previews at sea level")
+	view.target_at(screen)
+	world.simulate()
+	check(world.spawned[0] == 1 and world.sides[0].units[0].nav_pos.distance_to(water) < 0.02
+		and view.field.water_mesh.material_overlay == null, "the test card deploys at the water click without a red flash")
+
+func outline_contains(edges: PackedVector2Array, point: Vector2) -> bool:
+	for i in range(0, edges.size(), 2):
+		if Geometry2D.get_closest_point_to_segment(point, edges[i], edges[i + 1]).distance_to(point) < 0.001:
+			return true
+	return false
 
 func check(condition: bool, message: String) -> void:
 	if not condition:

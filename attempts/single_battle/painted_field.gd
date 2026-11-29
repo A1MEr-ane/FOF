@@ -1,6 +1,7 @@
 extends Node3D
 ## 灰盒沿用原型的通行格，使用样张的地面与海面材质。
 const Ink = preload("res://attempts/single_battle/style_frame/ink_mesh.gd")
+const Map = preload("res://attempts/single_battle/siege_map.gd")
 const INK_SHADER = preload("res://attempts/single_battle/style_frame/ink.gdshader")
 const SEA_SHADER = preload("res://attempts/single_battle/style_frame/sea.gdshader")
 const DEPLOYMENT_FLASH = preload("res://attempts/single_battle/camera/deployment_shade.gdshader")
@@ -18,7 +19,9 @@ var ship_origin := Vector3.ZERO
 var last_topology := {}
 var sprite_light := Color.WHITE
 var ground_mesh: MeshInstance3D
+var water_mesh: MeshInstance3D
 var deployment_flash_material := ShaderMaterial.new()
+var deployment_flash_area: Map.DeploymentArea
 var deployment_flash_region := -1
 var deployment_flash_left := 0.0
 
@@ -31,6 +34,7 @@ func setup(main) -> void:
 		imported = (load(scene_path) as PackedScene).instantiate() as Node3D
 		add_child(imported)
 		ground_mesh = imported.get_node("Coast, slopes and roads")
+		water_mesh = imported.get_node("Tide and surf")
 	else:
 		build_fallback()
 	build_banners()
@@ -213,13 +217,13 @@ func build_water() -> void:
 	sea.set_shader_parameter("shore_origin", -Vector2.ONE)
 	sea.set_shader_parameter("shore_size", Vector2(size + Vector2i(2, 2)))
 	sea.set_shader_parameter("shore_reach", SHORE_REACH)
-	var plane := MeshInstance3D.new()
+	water_mesh = MeshInstance3D.new()
 	var mesh := PlaneMesh.new()
 	mesh.size = Vector2(240, 240)
-	plane.mesh = mesh
-	plane.material_override = sea
-	plane.position = Vector3(size.x * 0.5, -0.034, size.y * 0.5)
-	add_child(plane)
+	water_mesh.mesh = mesh
+	water_mesh.material_override = sea
+	water_mesh.position = Vector3(size.x * 0.5, map.water_height, size.y * 0.5)
+	add_child(water_mesh)
 
 func sync() -> void:
 	var hour := clampf(world.time / float(world.params.simulation.night_seconds), 0.0, 1.0)
@@ -260,28 +264,42 @@ func sync_structure(id: String, state: String) -> void:
 		imported.set_structure_state(id, state)
 		last_topology[id] = state
 
-func deployment_flash(region: int) -> void:
-	if region < 0:
+func deployment_flash(area: Map.DeploymentArea, region: int, pos: Vector3) -> void:
+	if region == -1:
 		return
-	if region != deployment_flash_region:
-		var rects: Array = world.terrain.deployment_regions[region]
+	if area != deployment_flash_area or region != deployment_flash_region or region == Map.DEPLOYMENT_WATER_REGION:
+		var rects: Array
+		if region == Map.DEPLOYMENT_WATER_REGION:
+			rects = [Rect2(Vector2(pos.x - 1, pos.z - 1), Vector2(2, 2))]
+		else:
+			rects = area.regions[region]
 		var data := Image.create_empty(rects.size(), 1, false, Image.FORMAT_RGBAF)
 		for i in rects.size():
 			var rect: Rect2 = rects[i]
 			data.set_pixel(i, 0, Color(rect.position.x, rect.position.y, rect.end.x, rect.end.y))
 		deployment_flash_material.shader = DEPLOYMENT_FLASH
 		deployment_flash_material.set_shader_parameter("region_rects", ImageTexture.create_from_image(data))
+		deployment_flash_area = area
 		deployment_flash_region = region
+	clear_deployment_flash()
 	deployment_flash_left = DEPLOYMENT_FLASH_SECONDS
 	deployment_flash_material.set_shader_parameter("strength", 1.0)
-	ground_mesh.material_overlay = deployment_flash_material
+	if region != Map.DEPLOYMENT_WATER_REGION:
+		ground_mesh.material_overlay = deployment_flash_material
+	if not world.terrain.is_land_at(pos) or (area.allow_water and region >= 0):
+		water_mesh.material_overlay = deployment_flash_material
+
+func clear_deployment_flash() -> void:
+	deployment_flash_left = 0.0
+	ground_mesh.material_overlay = null
+	water_mesh.material_overlay = null
 
 func deployment_advance_flash(delta: float) -> void:
 	if deployment_flash_left <= 0.0:
 		return
 	deployment_flash_left = maxf(0.0, deployment_flash_left - delta)
 	if deployment_flash_left <= 0.0:
-		ground_mesh.material_overlay = null
+		clear_deployment_flash()
 	else:
 		deployment_flash_material.set_shader_parameter("strength", deployment_flash_left / DEPLOYMENT_FLASH_SECONDS)
 
