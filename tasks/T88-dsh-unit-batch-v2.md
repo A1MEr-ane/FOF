@@ -2,7 +2,7 @@
 id: T88
 title: 按新基准批量重做其余 5 个兵种（缝合巨人、巫妖、盾兵、弓兵、骑兵）
 owner: dsh
-status: queued
+status: done
 branch: dsh/t88-unit-batch-v2
 worktree: ../亡魂王子-t88
 allowed: [assets/specs/units/, assets/sprites/units/, reports/agents/]
