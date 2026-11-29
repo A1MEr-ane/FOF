@@ -3,7 +3,8 @@ extends Node3D
 const Ink = preload("res://attempts/single_battle/style_frame/ink_mesh.gd")
 const INK_SHADER = preload("res://attempts/single_battle/style_frame/ink.gdshader")
 const SEA_SHADER = preload("res://attempts/single_battle/style_frame/sea.gdshader")
-const DEPLOYMENT_SHADE = preload("res://attempts/single_battle/camera/deployment_shade.gdshader")
+const DEPLOYMENT_FLASH = preload("res://attempts/single_battle/camera/deployment_shade.gdshader")
+const DEPLOYMENT_FLASH_SECONDS := 0.4
 const SHORE_REACH := 3.0
 
 var world
@@ -17,10 +18,9 @@ var ship_origin := Vector3.ZERO
 var last_topology := {}
 var sprite_light := Color.WHITE
 var ground_mesh: MeshInstance3D
-var deployment_shade := ShaderMaterial.new()
-var deployment_walkable: ImageTexture
-var deployment_revision := -1
-var expanded_zones: Array[String] = []
+var deployment_flash_material := ShaderMaterial.new()
+var deployment_flash_region := -1
+var deployment_flash_left := 0.0
 
 func setup(main) -> void:
 	world = main
@@ -231,51 +231,30 @@ func sync_structure(id: String, state: String) -> void:
 		imported.set_structure_state(id, state)
 		last_topology[id] = state
 
-func show_deployment_shade(active: bool) -> void:
-	if not active:
-		ground_mesh.material_overlay = null
+func deployment_flash(region: int) -> void:
+	if region < 0:
 		return
-	var map = world.terrain
-	var friendly: Array[String] = []
-	if world.params.capture.expanded_deployment:
-		for zone in map.cfg.zones:
-			if world.zones[zone.id].owner == "ghost":
-				friendly.append(zone.id)
-	if deployment_shade.shader == null or friendly != expanded_zones:
-		update_deployment_boundaries(friendly)
-	if deployment_revision != map.topology_events.size():
-		var cells := Image.create_empty(map.width, map.depth, false, Image.FORMAT_R8)
-		for z in map.depth:
-			for x in map.width:
-				if map.walkable(Vector2i(x, z)):
-					cells.set_pixel(x, z, Color.WHITE)
-		if deployment_walkable == null:
-			deployment_walkable = ImageTexture.create_from_image(cells)
-			deployment_shade.set_shader_parameter("walkable_cells", deployment_walkable)
-		else:
-			deployment_walkable.update(cells)
-		deployment_revision = map.topology_events.size()
-	ground_mesh.material_overlay = deployment_shade
+	if region != deployment_flash_region:
+		var rects: Array = world.terrain.deployment_regions[region]
+		var data := Image.create_empty(rects.size(), 1, false, Image.FORMAT_RGBAF)
+		for i in rects.size():
+			var rect: Rect2 = rects[i]
+			data.set_pixel(i, 0, Color(rect.position.x, rect.position.y, rect.end.x, rect.end.y))
+		deployment_flash_material.shader = DEPLOYMENT_FLASH
+		deployment_flash_material.set_shader_parameter("region_rects", ImageTexture.create_from_image(data))
+		deployment_flash_region = region
+	deployment_flash_left = DEPLOYMENT_FLASH_SECONDS
+	deployment_flash_material.set_shader_parameter("strength", 1.0)
+	ground_mesh.material_overlay = deployment_flash_material
 
-func update_deployment_boundaries(friendly: Array[String]) -> void:
-	var line: PackedVector2Array = world.terrain.deployment_line
-	var rects: Array[Color] = []
-	if not friendly.is_empty():
-		# Preserve the first matching rectangle and the map's coast fallback.
-		for zone in world.terrain.cfg.zones:
-			for r in zone.rects:
-				rects.append(Color(r[0], r[1], r[2], r[3] if zone.id in friendly else -r[3]))
-	var data := Image.create_empty(maxi(line.size(), rects.size()), 2, false, Image.FORMAT_RGBAF)
-	for i in line.size():
-		data.set_pixel(i, 0, Color(line[i].x, line[i].y, 0, 0))
-	for i in rects.size():
-		data.set_pixel(i, 1, rects[i])
-	deployment_shade.shader = DEPLOYMENT_SHADE
-	deployment_shade.set_shader_parameter("boundaries", ImageTexture.create_from_image(data))
-	deployment_shade.set_shader_parameter("line_count", line.size())
-	deployment_shade.set_shader_parameter("zone_count", rects.size())
-	deployment_shade.set_shader_parameter("friendly_coast", "coast" in friendly)
-	expanded_zones = friendly
+func deployment_advance_flash(delta: float) -> void:
+	if deployment_flash_left <= 0.0:
+		return
+	deployment_flash_left = maxf(0.0, deployment_flash_left - delta)
+	if deployment_flash_left <= 0.0:
+		ground_mesh.material_overlay = null
+	else:
+		deployment_flash_material.set_shader_parameter("strength", deployment_flash_left / DEPLOYMENT_FLASH_SECONDS)
 
 static func solid(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()

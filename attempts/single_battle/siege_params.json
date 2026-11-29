@@ -38,8 +38,19 @@
   },
   "capture": {
     "seconds": 9,
-    "defender_seconds": 9,
-    "expanded_deployment": false
+    "defender_seconds": 9
+  },
+  "deployment": {
+    "building_buffer": 0.54,
+    "scene_footprints": {
+      "res://attempts/single_battle/terrain/grey_tide.tscn": [
+        [22.37, 44.86, 3.42, 5.87],
+        [14.24, 45.26, 1.99, 3.78],
+        [14.89, 27.99, 2.72, 2.72],
+        [45.27, 28.10, 2.56, 2.56],
+        [13.34, 13.39, 2.32, 2.32]
+      ]
+    }
   },
   "map": {
     "width": 56,
@@ -135,7 +146,6 @@
       1,
       3
     ],
-    "deployment_line": [[3, 17], [23, 17], [23, 3], [42, 3], [42, 12], [49, 12], [49, 17.5], [47.3, 18], [47.3, 21], [49, 22], [49, 32], [36, 32], [33, 35.2], [25, 35.2], [22, 33], [14, 34], [11, 36.4], [7, 37], [3, 36]],
     "cave_enabled": true,
     "cave_a": [
       45,

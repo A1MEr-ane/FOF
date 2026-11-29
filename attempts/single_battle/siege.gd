@@ -171,22 +171,9 @@ func merge_params(base: Dictionary, override: Dictionary) -> void:
 			base[key] = override[key]
 
 func validate_params() -> bool:
-	var line = params.map.get("deployment_line")
-	if not line is Array or line.size() < 3:
-		fail("map.deployment_line 必须包含至少三个顶点")
-		return false
-	var vertices := PackedVector2Array()
-	for coordinate in line:
-		if not coordinate is Array or coordinate.size() != 2 or not (coordinate[0] is float or coordinate[0] is int) or not (coordinate[1] is float or coordinate[1] is int):
-			fail("map.deployment_line 顶点必须使用 [x, z] 世界坐标")
-			return false
-		var point := Vector2(coordinate[0], coordinate[1])
-		if vertices.has(point) or not Rect2(0, 0, params.map.width, params.map.depth).abs().grow(0.001).has_point(point):
-			fail("map.deployment_line 顶点不可重复或超出地图")
-			return false
-		vertices.append(point)
-	if Geometry2D.triangulate_polygon(vertices).is_empty():
-		fail("map.deployment_line 必须围成有效的闭合多边形")
+	var buffer = params.deployment.building_buffer
+	if not (buffer is float or buffer is int) or not is_finite(float(buffer)) or float(buffer) < 0.0:
+		fail("deployment.building_buffer 必须为有限的非负数")
 		return false
 	if float(params.simulation.step) <= 0 or float(params.simulation.night_seconds) <= 0 or float(params.economy.unit_cost) <= 0 or float(params.economy.capacity) < float(params.economy.unit_cost):
 		fail("时间、费用必须为正，冥火上限必须足够部署一个单位")
@@ -430,13 +417,7 @@ func zone_point(id: String) -> Vector3:
 	return Vector3.ZERO
 
 func can_deploy(pos: Vector3) -> bool:
-	if outcome != Outcome.ACTIVE or finished or not pos.is_finite() or not terrain.is_walkable_at(pos):
-		return false
-	if terrain.outside_deployment_line(pos):
-		return true
-	if params.capture.expanded_deployment:
-		return zones[terrain.zone_at(pos)].owner == "ghost"
-	return false
+	return outcome == Outcome.ACTIVE and not finished and terrain.can_deploy_at(pos)
 
 func deploy(pos: Vector3, kind: String = "ghost", route_hint: String = "", focus: bool = true) -> bool:
 	if not phase_b.available(kind):

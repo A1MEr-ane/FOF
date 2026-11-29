@@ -148,60 +148,97 @@ func check_map_labels(view: View, world) -> void:
 	view.refresh_world_markers()
 
 func check_deployment(view: View, world) -> void:
-	var interior := Vector3(28.5, 0, 33.5)
-	var boundary := Vector3(28.5, 0, 35.2)
+	var interior := Vector3(28.5, 0, 25.5)
+	var boundary := Vector3(28.5, 0, 29.0)
+	var gate := Vector3(28.5, 0, 28.5)
 	var land := Vector3(28.5, 0, 40.5)
-	var dock := Vector3(48.5, 0, 19.5)
-	var blocked := Vector3(7.5, 0, 40.5) if view.field.imported != null else Vector3(14.5, 0, 24.5)
+	var highland := Vector3(12.5, 0, 24.5)
+	var approach := Vector3(28.5, 0, 31.5)
+	var water := Vector3(2.5, 0, 45.5)
+	var cave := Vector3(45.5, 0, 37.5)
+	var city_region: int = world.terrain.deployment_region_at(interior)
+	var cave_region: int = world.terrain.deployment_region_at(cave)
 	var fire_before: float = world.fire
-	check(world.terrain.is_walkable_at(interior), "the rejected test point is walkable inside the line")
+	var buffer := float(world.params.deployment.building_buffer)
+	check(world.terrain.is_walkable_at(interior) and city_region >= 0, "the closed walls enclose even walkable city ground")
 	check(not world.deploy(interior) and world.fire == fire_before and world.spawned[0] == 0,
 		"interior deployment is rejected without spending fire or spawning")
-	check(not world.can_deploy(boundary), "the line itself is not deployable")
-	check(not world.can_deploy(Vector3(2.5, 0, 45.5)), "water outside the line is not deployable")
-	check(not world.can_deploy(blocked), "obstacles are not deployable")
-	check(world.can_deploy(land) and world.can_deploy(dock), "walkable shore and dock points outside the line are both deployable")
-	world.zones.coast.owner = "ghost"
-	check(not world.can_deploy(interior), "capture expansion is off by default")
-	world.params.capture.expanded_deployment = true
-	check(world.can_deploy(interior), "capture expansion admits walkable ground in friendly territory")
-	world.params.capture.expanded_deployment = false
-	world.zones.coast.owner = "defender"
-	check(not view.unit_cards.ghost.button_pressed and view.field.ground_mesh.material_overlay == null
-		and view.deployment_line.material_override.albedo_color.a < 0.07, "deployment starts with a faint line and no tint")
+	check(not world.can_deploy(boundary), "the boundary itself rejects deployment")
+	check(not world.can_deploy(water) and world.terrain.deployment_region_at(water) < 0, "water cannot be deployed on")
+	check(world.can_deploy(land) and world.can_deploy(highland) and world.can_deploy(approach),
+		"all legal land is deployable, including the highland and ground formerly inside the line")
+	check(cave_region >= 0 and cave_region != city_region and not world.can_deploy(cave),
+		"the exterior cave has its own forbidden region")
+	check(not world.can_deploy(Vector3(46.8 + buffer - 0.01, 0, 37.5))
+		and world.can_deploy(Vector3(46.8 + buffer + 0.01, 0, 37.5)), "the cave buffer uses the configured continuous width")
+	check(world.terrain.deployment_region_at(Vector3(29.5, 0, 34.5)) >= 0, "the coast garrison has a deployment buffer")
+	if view.field.imported != null:
+		check(not world.can_deploy(Vector3(7.5, 0, 40.5)) and not world.can_deploy(Vector3(9.2, 0, 40.5)),
+			"the exterior house and its adjacent walkable band both reject deployment")
+		check(not world.can_deploy(Vector3(6.5, 0, 22.25)), "the highland tower has an exterior buffer")
+		check(not world.can_deploy(Vector3(24.5, 0, 45.5)), "the landing dock has a forbidden footprint")
+	for hint in [land, approach, highland]:
+		check(world.terrain.nearest_deploy_point(hint) == hint, "the bot keeps a legal hint in each approach")
+	var fallback: Vector3 = world.terrain.nearest_deploy_point(cave)
+	check(world.can_deploy(fallback) and fallback.distance_to(cave) < 3.0, "the bot corrects a forbidden hint to nearby legal land")
+
+	world.terrain.change(world.params.map.gate_rect, true, world.time, "deployment_test_open")
+	world.zones.plaza.owner = "ghost"
+	check(world.terrain.is_walkable_at(gate) and not world.can_deploy(gate) and not world.can_deploy(interior),
+		"breaches and capture do not permit spawning past the wall")
+	world.terrain.change(world.params.map.gate_rect, false, world.time, "deployment_test_close")
+	world.zones.plaza.owner = "defender"
+
+	check(not view.unit_cards.ghost.button_pressed and not view.deployment_outline.visible
+		and view.field.ground_mesh.material_overlay == null, "deployment starts without a line or tint")
 	view.unit_cards.ghost.pressed.emit()
 	view.refresh()
+	check(view.deployment_outline.visible and view.unit_cards.ghost.button_pressed
+		and view.field.ground_mesh.material_overlay == null, "selecting a card shows outlines without tint")
+	var endpoint_counts := {}
+	var edges: PackedVector2Array = world.terrain.deployment_edges
+	for vertex in edges:
+		endpoint_counts[vertex] = int(endpoint_counts.get(vertex, 0)) + 1
+	check(not endpoint_counts.is_empty() and endpoint_counts.values().all(func(count): return int(count) % 2 == 0),
+		"the union boundary consists of closed outlines")
+
 	var inside_screen: Vector2 = view.camera.unproject_position(view.ground(interior))
 	var shore_screen: Vector2 = view.camera.unproject_position(view.ground(land))
-	check(view.deployment_line.visible and view.deployment_line.material_override.albedo_color.a > 0.5
-		and view.field.ground_mesh.material_overlay == view.field.deployment_shade and view.unit_cards.ghost.button_pressed,
-		"selecting a card highlights the line and shades forbidden ground")
-	world.params.capture.expanded_deployment = true
-	world.zones.coast.owner = "ghost"
-	view.refresh()
-	check(view.field.expanded_zones == ["coast"], "the tint tracks deployment expansion into captured ground")
-	world.params.capture.expanded_deployment = false
-	world.zones.coast.owner = "defender"
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = view.camera.unproject_position(view.ground(gate))
+	view._unhandled_input(click)
+	world.simulate()
+	check(view.field.deployment_flash_region == city_region and view.field.ground_mesh.material_overlay == view.field.deployment_flash_material
+		and world.spawned[0] == 0 and world.fire_spent == 0.0, "clicking the wall flashes the city without deploying")
+	view.field.deployment_advance_flash(0.2)
+	check(is_equal_approx(view.field.deployment_flash_material.get_shader_parameter("strength"), 0.5),
+		"the region flash fades over real time")
+	view.update_pointer(inside_screen, true)
+	check(is_equal_approx(view.field.deployment_flash_left, 0.2), "holding in the same region does not restart the flash")
+	view.update_pointer(view.camera.unproject_position(view.ground(cave)), true)
+	check(view.field.deployment_flash_region == cave_region and is_equal_approx(view.field.deployment_flash_left, 0.4),
+		"dragging into another forbidden region flashes only that region")
+	view.field.deployment_advance_flash(0.4)
+	check(view.field.ground_mesh.material_overlay == null and view.deployment_outline.visible, "the flash expires while the outline stays visible")
+	click.pressed = false
+	view._input(click)
+
 	var cancel := InputEventKey.new()
 	cancel.physical_keycode = KEY_ESCAPE
 	cancel.pressed = true
 	view._unhandled_input(cancel)
 	view.refresh()
-	check(not view.unit_cards.ghost.button_pressed and view.field.ground_mesh.material_overlay == null,
-		"cancelling selection hides the tint")
+	check(not view.unit_cards.ghost.button_pressed and not view.deployment_outline.visible, "cancelling the card hides the line")
 	view.update_pointer(inside_screen, true)
-	check(view.rejected_cursor.visible and not view.preview.visible, "the cursor is red on an interior point")
+	check(view.rejected_cursor.visible and not view.preview.visible, "the cursor rejects a city point")
 	view.update_pointer(shore_screen, true)
 	check(not view.rejected_cursor.visible and view.preview.visible, "a legal point shows the placement ring")
 
-	var click := InputEventMouseButton.new()
-	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
 	click.position = shore_screen
 	view._unhandled_input(click)
-	view.refresh()
-	check(view.field.ground_mesh.material_overlay == view.field.deployment_shade,
-		"holding deploy without an explicit card selection highlights the overlay")
 	world.simulate()
 	check(world.spawned[0] == 1, "press deploys at the first fixed step")
 	var dragged: Vector3 = view.ground(land + Vector3.RIGHT * 5.0)
@@ -209,18 +246,16 @@ func check_deployment(view: View, world) -> void:
 	for step in 6:
 		world.simulate()
 	check(world.spawned[0] == 2 and absf(float(world.input_events[-1].point[0]) - dragged.x) < 0.02,
-		"holding the card keeps its cadence and places at the dragged point")
+		"holding keeps its cadence and places at the dragged point")
 	view.update_pointer(inside_screen, true)
 	for step in 6:
 		world.simulate()
-	check(world.spawned[0] == 2, "dragging across the interior pauses deployment")
+	check(world.spawned[0] == 2 and view.field.deployment_flash_region == city_region, "dragging through the city pauses deployment and flashes the city")
 	view.update_pointer(shore_screen, true)
 	world.simulate()
 	check(world.spawned[0] == 3, "dragging back to the shore resumes while still held")
 	click.pressed = false
 	view._input(click)
-	view.refresh()
-	check(view.field.ground_mesh.material_overlay == null, "release hides the held deployment overlay")
 	for step in 12:
 		world.simulate()
 	check(world.spawned[0] == 3, "release stops repeated deployment")
