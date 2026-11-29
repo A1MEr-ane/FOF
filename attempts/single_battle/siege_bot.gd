@@ -88,7 +88,10 @@ func tick_preparation() -> void:
 	if serial < prep_count and main.time < float(cfg.prep_deadline):
 		kind = prep_kind
 		route = "cliff" if kind == "assassin" else "breach:" + str(cfg.breach_target)
-		p.x = float(cfg.cliff_entry[0]) + 0.5 if kind == "assassin" else float(main.phase_b.walls[cfg.breach_target].rect[0]) + 0.5
+		if kind == "assassin":
+			p = main.phase_b.cliff_approach()
+		else:
+			p.x = float(main.phase_b.walls[cfg.breach_target].rect[0]) + 0.5
 	else:
 		if main.time < float(cfg.main_start):
 			return
@@ -123,6 +126,8 @@ func tick_mixed() -> void:
 	var kind: String = roster[serial % roster.size()]
 	var route := "side" if kind == "assassin" else "main"
 	var pos: Vector3 = main.terrain.vec(main.params.strategies.deploy_points[route])
+	if kind == "assassin" and main.terrain.level_height > 0:
+		pos = main.phase_b.cliff_approach()
 	var spread := float(main.params.strategies.lane_spread)
 	pos.x += main.sim_rng.randf_range(-spread, spread)
 	pos.z += main.sim_rng.randf_range(-0.5, 0.5)

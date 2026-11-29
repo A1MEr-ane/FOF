@@ -110,7 +110,10 @@ func _ready() -> void:
 		fail("默认参数无法读取")
 		return
 	params = loaded
-	var terrain_error := BattleAssets.apply_terrain(params, args)
+	var terrain_args := args
+	if args.has("graybox") and not args.has("terrain"):
+		terrain_args = {}
+	var terrain_error := BattleAssets.apply_terrain(params, terrain_args)
 	if not terrain_error.is_empty():
 		fail(terrain_error)
 		return
@@ -187,12 +190,18 @@ func validate_params() -> bool:
 	if float(params.combat.get("near_cell_size", 1.0)) <= 0 or float(params.combat.spatial_cell_size) <= 0 or int(params.combat.get("sense_steps", 4)) < 1 or int(params.map.flow_cache_limit) < 1:
 		fail("空间网格、索敌步数与流场缓存上限必须为正")
 		return false
+	var height_rules: Dictionary = params.elevation
+	if (not (float(height_rules.level_height) > 0.0 and float(height_rules.climb_seconds_per_level) > 0.0)
+			or not (float(height_rules.uphill_attack_speed) > 0.0 and float(height_rules.uphill_attack_speed) <= 1.0)
+			or not (float(height_rules.range_bonus_per_level) >= 0.0 and float(height_rules.fall_stun_seconds) >= 0.0 and float(height_rules.fall_damage) >= 0.0)):
+		fail("高低差参数无效")
+		return false
 	var b: Dictionary = params.get("phase_b", {})
 	if b.get("enabled", false):
 		if b.get("cave_permission", "all") not in ["all", "undead", "assassin"]:
 			fail("phase_b.cave_permission 必须为 all/undead/assassin")
 			return false
-		for key in ["cliff_entry", "cliff_exit", "cliff_seconds", "total_budget", "main_wave_fire", "breakable_walls"]:
+		for key in ["cliff_entry", "total_budget", "main_wave_fire", "breakable_walls"]:
 			if not b.has(key):
 				fail("阶段 B 缺参数: " + key + "；请使用 params/phase_b.json")
 				return false
@@ -200,8 +209,8 @@ func validate_params() -> bool:
 			if not params.units.has(kind) or float(params.units[kind].get("cost", 0)) <= 0 or float(params.units[kind].cost) > float(params.economy.capacity):
 				fail("阶段 B 兵种费用必须为正且不超过冥火上限")
 				return false
-		if float(b.cliff_seconds) <= 0 or float(b.main_wave_fire) < float(params.economy.unit_cost) or float(b.main_wave_fire) > float(params.economy.capacity):
-			fail("阶段 B 转移时间、感知半径或波次预算无效")
+		if float(b.main_wave_fire) < float(params.economy.unit_cost) or float(b.main_wave_fire) > float(params.economy.capacity):
+			fail("阶段 B 波次预算无效")
 			return false
 		var ids := ["gate", "weak"]
 		for wall in b.breakable_walls:
@@ -369,8 +378,8 @@ func observe_route(u) -> void:
 		route_observations[u.initial_route] = {"first_contact": null, "first_keep_arrival": null}
 	var record: Dictionary = route_observations[u.initial_route]
 	if u.enemy != null:
-		var reach := float(params.units.archer.range) if u.enemy.kind == "archer" else float(params.combat.chase_radius)
-		if u.enemy_dist <= reach and terrain.line_clear(u.nav_pos, u.enemy.nav_pos):
+		var reach: float = u.enemy.ranged_reach(u) if u.enemy.kind == "archer" else float(params.combat.chase_radius)
+		if u.enemy_dist <= reach and (u.enemy.kind == "archer" or terrain.line_clear(u.nav_pos, u.enemy.nav_pos)):
 			record_contact(u, u.enemy)
 	if record.first_keep_arrival == null and terrain.zone_at(u.nav_pos) == "keep":
 		record.first_keep_arrival = {"at": snappedf(time, 0.001), "travel_seconds": snappedf(time - u.spawn_time, 0.001), "unit": u.id}
@@ -432,7 +441,7 @@ func deploy(pos: Vector3, kind: String = "ghost", route_hint: String = "", focus
 	var u = spawn(kind, 0, pos, terrain.zone_at(pos))
 	u.focus_archers = focus
 	u.route = route_hint if valid_route(u, route_hint) else choose_route(u, false)
-	if kind == "assassin" and phase_b.can_climb(u):
+	if phase_b.cliff_shortcut(u):
 		u.route = "cliff"
 	u.initial_route = u.route
 	if phase_b.analysis: phase_b.deployed(u, cost)
@@ -499,7 +508,7 @@ func refresh_rally_members() -> void:
 
 func valid_route(u, route: String) -> bool:
 	if route == "cliff":
-		return phase_b.enabled and u.kind == "assassin" and phase_b.cfg.get("cliff_enabled", true)
+		return phase_b.can_climb(u)
 	if route.begins_with("breach:"):
 		return phase_b.enabled and phase_b.walls.has(route.trim_prefix("breach:"))
 	return params.map.routes.has(route) and (route != "cave" or phase_b.can_cave(u))
@@ -512,7 +521,7 @@ func try_cave(u) -> bool:
 		u.cave_queued_at = -1.0
 		return false
 	var other: int = terrain.cave_b if here == terrain.cave_a else terrain.cave_a
-	if terrain.field(u.slot, true).next[here] != other:
+	if terrain.field(u.slot, true, false, phase_b.can_climb(u)).next[here] != other:
 		u.cave_queued_at = -1.0
 		return false
 	return queue_cave(u, terrain.point(here), terrain.point(other))
@@ -544,9 +553,8 @@ func finish_transit(u) -> bool:
 	if not terrain.is_walkable_at(exit):
 		return false
 	var positions: Array[Vector3] = [exit]
-	if u.transit_kind == "cave":
-		for direction in Map.DIRS:
-			positions.append(exit + Vector3(direction.x, 0, direction.y) * 0.45)
+	for direction in Map.DIRS:
+		positions.append(exit + Vector3(direction.x, 0, direction.y) * 0.45)
 	for p in positions:
 		if not terrain.line_clear(exit, p):
 			continue
@@ -594,9 +602,9 @@ func ghost_order(u) -> void:
 		u.slot = u.enemy.nav_pos if u.can_see_enemy(u.enemy) else terrain.vec(params.map.port)
 		return
 	if rally_until > time and u.rally_received != rally_serial and rally_members.has(u.id):
-		if u.distance_to(rally_pos) <= maxf(float(params.map.path_arrival_radius), u.radius * 2.0):
+		if u.distance_to(rally_pos) <= maxf(float(params.map.path_arrival_radius), u.radius * 2.0) and terrain.line_clear(u.nav_pos, rally_pos):
 			u.rally_received = rally_serial
-		elif terrain.distance(u.nav_pos, rally_pos, phase_b.can_cave(u)) < float(params.map.flow_infinity):
+		elif terrain.distance(u.nav_pos, rally_pos, phase_b.can_cave(u), false, phase_b.can_climb(u)) < float(params.map.flow_infinity):
 			u.rallying = true
 			u.rally_order = rally_serial
 			u.slot = rally_pos
@@ -770,7 +778,7 @@ func enemy_score(u, enemy) -> float:
 
 func nearest_enemy(u, radius: float = -1):
 	var best = null
-	var distance := float(params.combat.sense_radius) if radius < 0 else radius
+	var distance: float = u.sense_range() if radius < 0 else radius
 	var faction: int = 1 - u.faction
 	if spatial_counts[faction] == 0:
 		return best
@@ -781,13 +789,13 @@ func nearest_enemy(u, radius: float = -1):
 	for z in range(floori((p.z - distance) / size), floori((p.z + distance) / size) + 1):
 		for x in range(floori((p.x - distance) / size), floori((p.x + distance) / size) + 1):
 			for e in spatial.get(Vector3i(x, faction, z), []):
-				if not e.targetable() or not u.can_engage(e) or (u.faction == 1 and not phase_b.visible(e)):
+				if not e.targetable():
 					continue
 				var delta := Vector2(e.nav_pos.x - p.x, e.nav_pos.z - p.z)
 				if delta.length_squared() > radius_sq:
 					continue
 				var score := enemy_score(u, e)
-				if (score < best_score or (score == best_score and e.id < best.id)) and terrain.line_clear(p, e.nav_pos):
+				if (score < best_score or (score == best_score and e.id < best.id)) and u.can_see_enemy(e):
 					best_score = score
 					best = e
 	return best
@@ -816,7 +824,7 @@ func separation(u) -> Vector3:
 					delta.y = 0
 					var d := delta.length()
 					var desired: float = u.radius + other.radius + slack
-					if d < desired:
+					if d < desired and (terrain.level_height <= 0 or terrain.line_clear(p, q)):
 						v += (delta.normalized() if d > 0.000001 else Vector3.RIGHT * (1 if u.id > other.id else -1)) * (desired - d) * strength
 	return v.limit_length(float(params.combat.max_separation_speed))
 

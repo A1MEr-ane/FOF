@@ -55,7 +55,7 @@ func choice(u, reason: String) -> void:
 		record.rerouted_in += 1
 
 func can_cave(u) -> bool:
-	if not u.main.params.map.cave_enabled or u.kind == "cavalry":
+	if not main.params.map.cave_enabled or u.kind == "cavalry" or (u.kind == "giant" and main.terrain.level_height > 0):
 		return false
 	if not enabled:
 		return true
@@ -108,18 +108,18 @@ func resolve_bolts() -> void:
 		if main.time < bolt.end - 0.000001:
 			pending.append(bolt)
 			continue
-		if not main.terrain.line_clear(bolt.from, bolt.to):
+		if not main.terrain.line_clear(bolt.from, bolt.to, false, true):
 			continue
 		main.effect("fire_impact", bolt.to, bolt.to, 0.42)
 		for guard in main.nearby(bolt.to, float(cfg.blast_radius), 1):
-			if main.terrain.line_clear(bolt.to, guard.nav_pos):
+			if main.terrain.line_clear(bolt.to, guard.nav_pos, false, true):
 				guard.deal_damage({"damage": float(cfg.damage), "knockback": 0.0, "stun": float(cfg.stun),
 					"dir": flat_direction(bolt.to, guard.nav_pos), "source": bolt.source, "spell": true})
 				main.note("lich_stun")
 	main.bolts = pending
 
 func visible(u) -> bool:
-	return not enabled or u.kind != "assassin" or u.detected
+	return not enabled or u.kind != "assassin" or (u.detected and (u.cave_until < 0.0 or u.transit_kind != "cliff"))
 
 func enemy_score(u, enemy) -> float:
 	var distance: float = u.distance_to(enemy.nav_pos)
@@ -128,16 +128,17 @@ func enemy_score(u, enemy) -> float:
 	return distance
 
 func can_climb(u) -> bool:
-	if not enabled or u.kind != "assassin" or not cfg.get("cliff_enabled", true):
+	return enabled and u.kind == "assassin" and main.terrain.level_height > 0 and cfg.get("cliff_enabled", true)
+
+func cliff_approach() -> Vector3:
+	return main.terrain.vec(main.params.map.get("elevation", {}).get("assassin_deploy", cfg.cliff_entry))
+
+func cliff_shortcut(u) -> bool:
+	if not can_climb(u):
 		return false
-	var entry: Vector3 = main.terrain.vec(cfg.cliff_entry)
-	var exit: Vector3 = main.terrain.vec(cfg.cliff_exit)
-	if not main.terrain.is_walkable_at(entry) or not main.terrain.is_walkable_at(exit):
-		return false
-	var to_entry: float = main.terrain.distance(u.nav_pos, entry)
-	if to_entry >= float(main.params.map.flow_infinity):
-		return false
-	return to_entry + float(cfg.cliff_seconds) * u.speed < main.terrain.distance(u.nav_pos, exit)
+	var goal: Vector3 = main.zone_point("highland")
+	var ground: float = main.terrain.distance(u.nav_pos, goal)
+	return main.terrain.distance(u.nav_pos, goal, false, false, true) < ground
 
 func special_order(u) -> bool:
 	if not enabled or u.retreating or main.retreat_started:
@@ -149,15 +150,8 @@ func special_order(u) -> bool:
 	return false
 
 func assassin_order(u) -> bool:
-	if u.route == "cliff" and u.stage == 0 and cfg.get("cliff_enabled", true):
-		u.slot = main.terrain.vec(cfg.cliff_entry)
-		u.objective = "cliff"
-		if u.distance_to(u.slot) <= float(main.params.map.cave_entry_radius):
-			start_transit(u, main.terrain.vec(cfg.cliff_exit), float(cfg.cliff_seconds), "cliff")
-		return true
 	if u.route == "cliff":
 		u.route = "side"
-		u.stage = 1
 	if u.rear_target >= 0:
 		var rear = main.units[u.rear_target]
 		if not rear.alive:
@@ -173,7 +167,7 @@ func assassin_order(u) -> bool:
 	for enemy in main.sides[1].units:
 		if not main.effective_defender(enemy) or not enemy.targetable() or enemy.kind not in ["archer", "priest"]:
 			continue
-		var distance: float = main.terrain.distance(u.nav_pos, enemy.nav_pos)
+		var distance: float = main.terrain.distance(u.nav_pos, enemy.nav_pos, false, false, can_climb(u))
 		if distance < best:
 			best = distance
 			u.rear_target = enemy.id
@@ -249,7 +243,7 @@ func special_tick(u) -> void:
 			u.walk_dir = Vector3.ZERO
 		u.look(u.enemy_dir)
 		if main.time >= u.next_melee:
-			u.next_melee = main.time + float(config.cooldown) / u.attack_scale()
+			u.next_melee = main.time + float(config.cooldown) / u.attack_scale(u.enemy.nav_pos)
 			var backstab: bool = u.kind == "assassin" and not u.detected and u.enemy.kind == "archer"
 			u.play("backstab" if backstab else "attack")
 			reveal(u, "attack")
@@ -286,7 +280,8 @@ func sweep(u, cfg: Dictionary) -> bool:
 		if count > best:
 			best = count
 			direction = axis
-	u.next_special = main.time + float(cfg.sweep_cooldown) / u.attack_scale()
+	var aim: Vector3 = u.nav_pos + direction * float(cfg.sweep_radius)
+	u.next_special = main.time + float(cfg.sweep_cooldown) / u.attack_scale(aim)
 	stats(u.kind).sweeps += 1
 	u.look(direction)
 	u.play("sweep")
@@ -299,11 +294,12 @@ func sweep(u, cfg: Dictionary) -> bool:
 func lich_tick(u, cfg: Dictionary) -> void:
 	if u.can_see_enemy(u.enemy):
 		u.look(u.enemy_dir)
-		if u.enemy_dist < float(cfg.backoff_range):
+		var reach: float = u.ranged_reach(u.enemy)
+		if u.enemy_dist < float(cfg.backoff_range) and main.terrain.line_clear(u.nav_pos, u.enemy.nav_pos):
 			u.walk_dir = -u.enemy_dir
-		elif u.enemy_dist <= float(cfg.range):
+		elif u.enemy_dist <= reach:
 			u.walk_dir = Vector3.ZERO
-		if u.enemy_dist <= float(cfg.range) and main.time >= u.next_special and not main.retreat_started:
+		if u.enemy_dist <= reach and main.time >= u.next_special and not main.retreat_started:
 			u.next_special = main.time + float(cfg.cooldown) / u.attack_scale()
 			var flight: float = u.enemy_dist / float(cfg.bolt_speed)
 			main.bolts.append({"source": u, "from": u.nav_pos, "to": u.enemy.nav_pos, "end": main.time + flight})

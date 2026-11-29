@@ -17,7 +17,12 @@ var reassembled := false
 var frenzy_until := -1.0
 var weakness_until := -1.0
 var next_structure_pose := 0.0
-var sweep_source = null
+var knockback_source = null
+var sweep_push := false
+var fall_origin := Vector3.ZERO
+var landing := Vector3.INF
+var fall_stun_until := -1.0
+var climb_origin := Vector3.ZERO
 var falling_until := -1.0
 var fall_started := -1.0
 var charge_target = null
@@ -169,13 +174,13 @@ func setup(world, unit_id: int, type: String, side: int, pos: Vector3, zone: Str
 
 func can_engage(victim) -> bool:
 	if faction == 0:
-		return main.retreat_started or kind != "assassin" or ((route != "cliff" or stage > 0) and (rear_target < 0 or rear_target == victim.id))
+		return main.retreat_started or kind != "assassin" or rear_target < 0 or rear_target == victim.id
 	if retreating:
 		return false
 	var leash := float(main.params.combat.defender_leash)
 	if marching:
 		return kind != "archer"
-	return order_dist_to_anchor(victim.nav_pos) <= leash or (kind == "archer" and order_dist_to(victim.nav_pos) <= float(main.params.units.archer.range))
+	return order_dist_to_anchor(victim.nav_pos) <= leash or (kind == "archer" and order_dist_to(victim.nav_pos) <= ranged_reach(victim))
 
 func order_dist_to_anchor(p: Vector3) -> float:
 	return Vector2(p.x - anchor.x, p.z - anchor.z).length()
@@ -215,42 +220,71 @@ func sense() -> void:
 		enemy_dist = delta.length()
 		enemy_dir = delta.normalized()
 		enemy_dangerous = enemy.dangerous
-		if not enemy.retreating and not retreating and (faction == 1 or main.phase_b.visible(self)):
+		if not enemy.retreating and not retreating and (faction == 1 or main.phase_b.visible(self)) and terrain.line_clear(nav_pos, enemy.nav_pos):
 			enemy.brain.on_proximity(self)
 	order_dist = distance_to(slot)
-	var use_cave: bool = (rallying or (faction == 1 and main.phase_b.enabled and not retreating)) and main.phase_b.can_cave(self)
-	order_dir = terrain.direction(nav_pos, slot, use_cave, kind == "cavalry" and not retreating)
+	order_dir = terrain.direction(nav_pos, slot, uses_cave(), kind == "cavalry" and not retreating, main.phase_b.can_climb(self))
 	recover_navigation()
 	soft_int = move_toward(soft_int, 0, State.dt * float(main.params.combat.threat_decay))
 	hard_int = move_toward(hard_int, 0, State.dt * float(main.params.combat.threat_decay))
 
+func uses_cave() -> bool:
+	return (rallying or (faction == 1 and main.phase_b.enabled and not retreating)) and main.phase_b.can_cave(self)
+
+func is_ranged() -> bool:
+	return kind in ["archer", "lich"]
+
+func ranged_reach(victim) -> float:
+	var reach := float(main.params.units[kind].range)
+	if terrain.level_height > 0:
+		var advantage := floori((nav_pos.y - victim.nav_pos.y) / terrain.level_height + 0.00001)
+		reach *= 1.0 + maxi(0, advantage) * float(main.params.elevation.range_bonus_per_level)
+	return reach
+
+func sense_range() -> float:
+	var reach := float(main.params.combat.sense_radius)
+	if terrain.level_height > 0 and is_ranged():
+		reach = maxf(reach, float(main.params.units[kind].range) * (1.0 + 2.0 * float(main.params.elevation.range_bonus_per_level)))
+	return reach
+
 func can_see_enemy(victim) -> bool:
-	return victim != null and victim.targetable() and not retreating and can_engage(victim) and (faction == 0 or main.phase_b.visible(victim)) and Vector2(victim.nav_pos.x - nav_pos.x, victim.nav_pos.z - nav_pos.z).length_squared() <= float(main.params.combat.sense_radius) ** 2 and terrain.line_clear(nav_pos, victim.nav_pos)
+	return (victim != null and victim.targetable() and not retreating and can_engage(victim)
+		and (faction == 0 or main.phase_b.visible(victim)) and distance_to(victim.nav_pos) <= sense_range()
+		and terrain.line_clear(nav_pos, victim.nav_pos, false, is_ranged()))
 
 func tick(dt: float) -> void:
 	if not alive:
 		return
 	if falling_until >= 0.0:
-		anim_t += dt
-		nav_pos += velocity * dt
-		nav_pos.y -= 11.0 * (main.time - fall_started) * dt
-		if main.time >= falling_until:
-			die(sweep_source)
-			sweep_source = null
+		tick_fall(dt)
 		return
 	if cave_until >= 0:
-		if main.time >= cave_until and main.finish_transit(self):
+		if main.time + 0.000001 >= cave_until and main.finish_transit(self):
 			cave_until = -1
 			cell = terrain.tile(nav_pos)
-			if faction == 0 and route == "cave" and not rallying:
+			if transit_kind == "cave" and faction == 0 and route == "cave" and not rallying:
 				stage = maxi(stage, 2)
-			elif transit_kind == "cliff":
-				stage = 1
+		elif transit_kind == "cliff":
+			tick_climb()
 		return
-	anim_t += dt * (attack_scale() if active_attack_pose() else 1.0)
+	if main.phase_b.can_climb(self) and main.time >= maxf(stun_until, rise_until):
+		var exit: Vector3 = terrain.climb_destination(nav_pos, slot, uses_cave())
+		if exit.is_finite():
+			main.phase_b.start_transit(self, exit, float(main.params.elevation.climb_seconds_per_level), "cliff")
+			climb_origin = nav_pos
+			velocity = Vector3.ZERO
+			knockback_source = null
+			brain.idle.set_true()
+			look(exit - nav_pos)
+			return
+	var swing = brain.target if brain.attack.active else enemy
+	var melee_target: Vector3 = swing.nav_pos if swing != null and anim_name != "cast" else Vector3.INF
+	anim_t += dt * (attack_scale(melee_target) if active_attack_pose() else 1.0)
 	impact = move_toward(impact, 0, dt * 0.25)
 	walk_dir = Vector3.ZERO
-	if retreating:
+	if main.time < fall_stun_until:
+		pass
+	elif retreating:
 		walk_dir = main.retreat_direction(self, order_dir).normalized()
 		look(walk_dir)
 	elif main.time < rise_until:
@@ -263,7 +297,7 @@ func tick(dt: float) -> void:
 		main.phase_b.special_tick(self)
 	elif kind == "archer" and archer_uses_bow():
 		brain.stamina = 1
-		if enemy_dist <= float(main.params.units.archer.range):
+		if enemy != null and enemy_dist <= ranged_reach(enemy):
 			look(enemy_dir)
 			if main.time >= next_arrow:
 				next_arrow = main.time + float(main.params.units.archer.cooldown)
@@ -288,16 +322,15 @@ func tick(dt: float) -> void:
 	if walk_dir == Vector3.ZERO and (waiting_for_passage or wants_to_move):
 		separation = Vector3.ZERO
 	var before := nav_pos
-	if sweep_source != null:
-		if velocity.length() < float(main.params.units.giant.sweep_fall_min_speed):
-			sweep_source = null
-		elif terrain.is_fall_edge(nav_pos, nav_pos + velocity * dt):
-			falling_until = main.time + float(main.params.combat.animation_lengths.launch)
-			fall_started = main.time
-			alive_grounded.set_false()
-			play("launch")
-			main.note("swept_off_edge")
-			return
+	if knockback_source != null:
+		var min_speed := float(main.params.units.giant.sweep_fall_min_speed) if sweep_push else 0.0
+		if velocity.length() <= min_speed:
+			knockback_source = null
+		else:
+			var edge: Vector3 = terrain.knockback_edge(nav_pos, nav_pos + velocity * dt)
+			if edge.is_finite():
+				begin_fall(edge)
+				return
 	nav_pos = move_safe(nav_pos, delta + separation * dt + velocity * dt)
 	nav_pos.y = terrain.height_at(nav_pos)
 	cell = terrain.tile(nav_pos)
@@ -305,14 +338,78 @@ func tick(dt: float) -> void:
 	velocity = velocity.move_toward(Vector3.ZERO, dt * float(main.params.combat.velocity_decay))
 	movement_congestion()
 
+func tick_climb() -> void:
+	var seconds := float(main.params.elevation.climb_seconds_per_level)
+	var progress := clampf(1.0 - (cave_until - main.time) / seconds, 0.0, 1.0)
+	var wall: Vector3 = (terrain.point(terrain.index(terrain.tile(climb_origin))) + cave_exit) * 0.5
+	var direction := (cave_exit - wall).normalized()
+	var ascending: bool = terrain.height_at(cave_exit) > climb_origin.y
+	var approach := wall - direction * 0.04
+	var departure := wall + direction * 0.04
+	var ledge := approach if ascending else departure
+	ledge.y = lerpf(climb_origin.y, terrain.height_at(cave_exit), smoothstep(0.15, 0.85, progress))
+	if progress < 0.15:
+		approach.y = climb_origin.y
+		var end := approach if ascending else Vector3(ledge.x, climb_origin.y, ledge.z)
+		nav_pos = climb_origin.lerp(end, progress / 0.15)
+	elif progress > 0.85:
+		var end: Vector3 = cave_exit
+		end.y = terrain.height_at(end)
+		ledge.y = end.y
+		nav_pos = ledge.lerp(end, (progress - 0.85) / 0.15)
+	else:
+		nav_pos = ledge
+
+func begin_fall(edge: Vector3) -> void:
+	fall_origin = nav_pos
+	fall_started = main.time
+	landing = edge if terrain.is_land_at(edge) else Vector3.INF
+	if landing.is_finite():
+		landing.y = terrain.height_at(landing)
+		falling_until = main.time + sqrt(2.0 * maxf(0.01, nav_pos.y - landing.y) / 11.0)
+		main.note("cliff_falls")
+	else:
+		falling_until = main.time + float(main.params.combat.animation_lengths.launch)
+		main.note("swept_off_edge" if sweep_push else "charged_off_edge")
+	alive_grounded.set_false()
+	charge_target = null
+	brain.idle.set_true()
+	play("launch")
+
+func tick_fall(dt: float) -> void:
+	anim_t += dt
+	if not landing.is_finite():
+		nav_pos += velocity * dt
+		nav_pos.y -= 11.0 * (main.time - fall_started) * dt
+		if main.time >= falling_until:
+			die(knockback_source)
+			knockback_source = null
+		return
+	var progress := clampf((main.time - fall_started) / (falling_until - fall_started), 0.0, 1.0)
+	nav_pos = fall_origin.lerp(landing, progress)
+	nav_pos.y = lerpf(fall_origin.y, landing.y, progress * progress)
+	if progress >= 1.0:
+		cell = terrain.tile(nav_pos)
+		falling_until = -1.0
+		velocity = Vector3.ZERO
+		alive_grounded.set_true()
+		fall_stun_until = main.time + float(main.params.elevation.fall_stun_seconds)
+		deal_damage({"damage": float(main.params.elevation.fall_damage), "knockback": 0.0,
+			"stun": float(main.params.elevation.fall_stun_seconds), "dir": Vector3.ZERO,
+			"source": knockback_source, "landing": true})
+		knockback_source = null
+
 func targetable() -> bool:
 	return alive and cave_until < 0.0 and falling_until < 0.0
 
 func move_scale() -> float:
 	return float(main.params.spell.frenzy.speed_scale) if main.time < frenzy_until else 1.0
 
-func attack_scale() -> float:
-	return float(main.params.spell.frenzy.attack_scale) if main.time < frenzy_until else 1.0
+func attack_scale(target := Vector3.INF) -> float:
+	var scale := float(main.params.spell.frenzy.attack_scale) if main.time < frenzy_until else 1.0
+	if target.is_finite() and terrain.on_ramp(nav_pos) and terrain.height_at(target) > nav_pos.y + 0.00001:
+		scale *= float(main.params.elevation.uphill_attack_speed)
+	return scale
 
 func active_attack_pose() -> bool:
 	return anim_name in ["attack", "backstab", "slam", "sweep", "cast"]
@@ -336,7 +433,7 @@ func tick_cavalry() -> bool:
 	look(delta)
 	if delta.length() <= radius + charge_target.radius + brain.range_():
 		charge_target.deal_damage({"damage": float(cfg.damage) * float(cfg.charge_damage_scale),
-			"knockback": float(cfg.charge_knockback), "stun": float(cfg.charge_stun), "dir": facing, "source": self})
+			"knockback": float(cfg.charge_knockback), "stun": float(cfg.charge_stun), "dir": facing, "source": self, "charge": true})
 		charge_target = null
 		play("charge_impact")
 		main.note("cavalry_charge_hit")
@@ -349,7 +446,7 @@ func archer_uses_bow() -> bool:
 		return false
 	if enemy_dist > float(main.params.combat.chase_radius):
 		return true
-	return terrain.height_at(enemy.nav_pos) < terrain.height_at(nav_pos) and enemy_dist > radius + enemy.radius + brain.range_()
+	return not terrain.line_clear(nav_pos, enemy.nav_pos) or (enemy.nav_pos.y < nav_pos.y and enemy_dist > radius + enemy.radius + brain.range_())
 
 func tick_melee() -> void:
 	root.update()
@@ -452,20 +549,22 @@ func deal_damage(atk: Dictionary) -> void:
 	if source != null:
 		main.record_contact(self if faction == 0 else source, source if faction == 0 else self)
 	var spell: bool = atk.get("spell", false)
+	var landing_hit: bool = atk.get("landing", false)
 	var backstab: bool = atk.get("backstab", false)
 	var sweep: bool = atk.get("sweep", false)
-	if not retreating and not rallying and kind != "archer" and main.time >= rise_until and not atk.get("arrow", false) and not spell and not backstab:
+	if not retreating and not rallying and kind != "archer" and main.time >= rise_until and not atk.get("arrow", false) and not spell and not backstab and not landing_hit:
 		brain.modify_attack(atk)
 	var damage: float = atk.damage
-	if source != null and main.time < source.weakness_until:
+	if source != null and not landing_hit and main.time < source.weakness_until:
 		damage *= float(main.params.spell.weakness.damage_scale)
-	if not retreating and kind == "shield" and not spell and not backstab and (-atk.dir as Vector3).dot(facing) > float(main.params.brain.shield_front_dot):
+	if not retreating and kind == "shield" and not spell and not backstab and not landing_hit and (-atk.dir as Vector3).dot(facing) > float(main.params.brain.shield_front_dot):
 		var scale := float(main.params.combat.arrow_shield_scale if atk.get("arrow", false) else main.params.units.shield.front_damage_scale)
 		damage *= scale
 	main.phase_b.damage(self, source, damage)
 	hp -= damage
-	if sweep:
-		sweep_source = source
+	if sweep or atk.get("charge", false):
+		knockback_source = source
+		sweep_push = sweep
 	velocity += atk.dir * float(atk.knockback) * float(main.params.combat.knockback_scale)
 	if damage > 0:
 		hurt_until = main.time + float(main.params.combat.animation_lengths.hurt)
@@ -476,7 +575,7 @@ func deal_damage(atk: Dictionary) -> void:
 				main.note("cavalry_charge_interrupted")
 			charge_target = null
 			brain.idle.set_true()
-		if hp > 0 and not retreating and not spell:
+		if hp > 0 and not retreating and not spell and not landing_hit:
 			impact += float(atk.stun) / float(main.params.units[kind].get("mass", 1.0))
 			if main.time >= rise_until and impact > main.sim_rng.randf_range(1.0, 3.0):
 				down_until = main.time + maxf(sqrt(impact), 2.0) * main.sim_rng.randf_range(0.5, 1.0)
@@ -582,7 +681,7 @@ func friend_ratio() -> float:
 	return float(friends) / maxf(1, friends + foes)
 
 func dispose() -> void:
-	sweep_source = null
+	knockback_source = null
 	charge_target = null
 	_clear_state(root)
 	brain.target = null
