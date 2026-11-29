@@ -6,6 +6,8 @@ const View := preload("res://attempts/single_battle/siege_view.gd")
 const Map := preload("res://attempts/single_battle/siege_map.gd")
 const Assets := preload("res://attempts/single_battle/battle_assets.gd")
 const Sprites := preload("res://attempts/single_battle/battle_sprites.gd")
+const Scenario := preload("res://attempts/single_battle/tests/behavior_scenario.gd")
+const ELEVATION_FIXTURE := "res://attempts/single_battle/tests/fixtures/elevation_test.json"
 
 var failures := 0
 
@@ -35,25 +37,21 @@ func verify() -> void:
 	check_deployment(view, world)
 	check_unit_deployment(view, world)
 	var elevation: bool = world.terrain.level_height > 0
-	var has_terrain: bool = not elevation and not world.args.has("graybox") and FileAccess.file_exists(Assets.NAVIGATION)
-	check((view.field.imported != null) == has_terrain, "asset presence selects the matching terrain presentation")
-	if elevation:
+	var full_map: bool = not elevation and not world.args.has("graybox") and world.params.view.get("terrain_scene") == Assets.TERRAIN_SCENE
+	check((view.field.grey_tide != null) == full_map, "the navigation layout selects the matching map presentation")
+	if full_map:
+		check_flat_map(view, world)
+		var scenario := Scenario.new()
+		scenario.configure("E", "Elevation presentation", 0, {}, ELEVATION_FIXTURE)
+		scenario.make_world()
+		var elevated_view := View.new()
+		root.add_child(elevated_view)
+		elevated_view.setup(scenario.w)
+		check_elevation(elevated_view, scenario.w)
+		elevated_view.free()
+		scenario.dispose()
+	elif elevation:
 		check_elevation(view, world)
-	elif has_terrain:
-		var hill := Vector3(9.5, 0, 32.5)
-		hill.y = world.terrain.height_at(hill)
-		check(is_equal_approx(hill.y, view.field.imported.height_at(hill)) and hill.y > float(world.params.map.base_height),
-			"simulation and T85 use the same ramp height")
-		world.terrain.gate_open = true
-		world.terrain.change(world.params.map.gate_rect, true, world.time, "defender_opened_gate")
-		view.field.sync()
-		check(view.field.imported.get_node("gate/open").visible, "T85 gate follows navigation state")
-		var giant = world.spawn("giant", 0, Vector3(13.5, 0, 24.5), "highland")
-		giant.objective = "weak"
-		world.weak_hp = 0.01
-		world.attack_structures(float(world.params.simulation.step))
-		view.field.sync()
-		check(view.field.imported.get_node("weak_wall/breached").visible, "T85 weak wall follows the simulation breach")
 	for kind in Sprites.FOLDERS:
 		var id: String = Sprites.FOLDERS[kind]
 		var path := Sprites.UNITS.path_join(id).path_join(id)
@@ -69,9 +67,40 @@ func verify() -> void:
 	check(view.clock_label.text.ends_with("00:00") and view.end_panel.visible and world.outcome == world.Outcome.LOST,
 		"dawn stops deployment and displays the defeat result")
 	print("T90 PRESENTATION: %d failures, terrain=%s, atlases=%d/%d" % [failures,
-		"T97 graybox" if elevation else ("T85" if has_terrain else "graybox"), view.sprites.atlases.size(), Sprites.FOLDERS.size()])
+		"T100 Grey Tide" if full_map else ("T97 graybox" if elevation else "graybox"), view.sprites.atlases.size(), Sprites.FOLDERS.size()])
 	world.free()
 	quit(0 if failures == 0 else 1)
+
+func check_flat_map(view: View, world) -> void:
+	var field = view.field
+	var art = field.grey_tide
+	var terrain = world.terrain
+	var base: float = world.params.map.base_height
+	for point: Vector3 in [Vector3(29.5, 0, 40.5), Vector3(9.5, 0, 24.5),
+			Vector3(29.5, 0, 32.5), world.zone_point("keep")]:
+		check(is_equal_approx(terrain.height_at(point), base) and is_equal_approx(art.land.height_at(Vector2(point.x, point.z)), base),
+			"flat navigation and mesh share the same land height")
+	check(is_equal_approx(field.water_mesh.position.y, terrain.water_height), "the sea surface matches picking height")
+	check(terrain.capture_zone_at(world.zone_point("keep")) == "keep"
+		and terrain.zone_at(Vector3(26.5, 0, 12.5)) == "keep"
+		and terrain.capture_zone_at(Vector3(26.5, 0, 12.5)).is_empty(), "only the open courtyard contributes to keep capture")
+	for guard in world.sides[1].units:
+		check(terrain.is_walkable_at(guard.nav_pos), "a starting guard stands on walkable ground")
+		if guard.kind == "archer":
+			check(view.actors[guard.id].root.position.y > base + 0.5
+				and not terrain.can_deploy_at(guard.nav_pos, "assassin"), "the archer stands visibly on the deck inside its deployment buffer")
+	var gate := art.get_node("GateLeaves") as Node3D
+	var debris := art.get_node("GateDebris") as Node3D
+	check(gate.visible and not debris.visible, "the gate starts with leaves across the arch")
+	world.terrain.gate_open = true
+	world.terrain.change(world.params.map.gate_rect, true, world.time, "defender_opened_gate")
+	field.sync()
+	check(not gate.visible and not debris.visible, "gate leaves follow the open navigation state")
+	world.terrain.gate_broken = true
+	world.terrain.weak_broken = true
+	world.terrain.change(world.params.map.weak_rect, true, world.time, "weak_wall_breached")
+	field.sync()
+	check(debris.visible and not art.get_node("weak_wall").visible, "the broken gate and weak-wall breach follow simulation state")
 
 func check_elevation(view: View, world) -> void:
 	var terrain = world.terrain
@@ -211,11 +240,12 @@ func check_deployment(view: View, world) -> void:
 		and world.can_deploy(Vector3(46.8 + buffer + 0.01, 0, 37.5)), "the cave buffer uses the configured continuous width")
 	var coast_guard: Vector3 = world.terrain.vec(world.params.garrisons[0].anchor)
 	check(world.terrain.deployment_region_at(coast_guard) >= 0, "the coast garrison has a deployment buffer")
-	if world.terrain.level_height > 0 or view.field.imported != null:
+	if world.terrain.level_height > 0 or view.field.imported != null or view.field.grey_tide != null:
 		check(not world.can_deploy(Vector3(7.5, 0, 40.5)) and not world.can_deploy(Vector3(9.2, 0, 40.5)),
 			"the exterior house and its adjacent walkable band both reject deployment")
 		check(not world.can_deploy(Vector3(6.5, 0, 22.25)), "the highland tower has an exterior buffer")
-		check(not world.can_deploy(Vector3(24.5, 0, 45.5)), "the landing dock has a forbidden footprint")
+		if view.field.grey_tide != null:
+			check(world.can_deploy(Vector3(24.5, 0, 45.5)), "the landing beach has no dock footprint")
 	for hint in [land, approach, highland]:
 		check(world.terrain.nearest_deploy_point(hint) == hint, "the bot keeps a legal hint in each approach")
 	var fallback: Vector3 = world.terrain.nearest_deploy_point(cave)

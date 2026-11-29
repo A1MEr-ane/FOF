@@ -5,6 +5,8 @@ const Map = preload("res://attempts/single_battle/siege_map.gd")
 const INK_SHADER = preload("res://attempts/single_battle/style_frame/ink.gdshader")
 const SEA_SHADER = preload("res://attempts/single_battle/style_frame/sea.gdshader")
 const DEPLOYMENT_FLASH = preload("res://attempts/single_battle/camera/deployment_shade.gdshader")
+const GreyTideArt = preload("res://attempts/single_battle/map_style/full_map.tscn")
+const FullMap = preload("res://attempts/single_battle/map_style/full_map.gd")
 const DEPLOYMENT_FLASH_SECONDS := 0.4
 const SHORE_REACH := 3.0
 
@@ -12,6 +14,7 @@ var world
 var ink := ShaderMaterial.new()
 var sea := ShaderMaterial.new()
 var imported: Node3D
+var grey_tide: FullMap
 var structures := {}
 var banners := {}
 var ship: Node3D
@@ -30,14 +33,25 @@ func setup(main) -> void:
 	ink.shader = INK_SHADER
 	sea.shader = SEA_SHADER
 	var scene_path: String = world.params.view.get("terrain_scene", "")
-	if not scene_path.is_empty() and world.terrain.level_height <= 0 and not world.args.has("graybox"):
+	if world.terrain.level_height > 0 or world.args.has("graybox") or scene_path.is_empty():
+		build_fallback()
+	elif scene_path == GreyTideArt.resource_path:
+		grey_tide = GreyTideArt.instantiate()
+		add_child(grey_tide)
+		grey_tide.setup(world.params.map, world.params.phase_b.breakable_walls)
+		ground_mesh = grey_tide.land.ground_mesh
+		water_mesh = grey_tide.land.water_mesh
+	else:
 		imported = (load(scene_path) as PackedScene).instantiate() as Node3D
 		add_child(imported)
 		ground_mesh = imported.get_node("Coast, slopes and roads")
 		water_mesh = imported.get_node("Tide and surf")
-	else:
-		build_fallback()
 	build_banners()
+
+func display_position(point: Vector3) -> Vector3:
+	if grey_tide != null:
+		point.y += grey_tide.settlement.deck_lift(point)
+	return point
 
 func build_fallback() -> void:
 	var map = world.terrain
@@ -228,14 +242,18 @@ func build_water() -> void:
 func sync() -> void:
 	var hour := clampf(world.time / float(world.params.simulation.night_seconds), 0.0, 1.0)
 	var dawn := smoothstep(0.30, 1.0, hour)
+	for id in banners:
+		banners[id].material_override.albedo_color = Color("#65b6a0") if world.zones[id].owner == "ghost" else Color("#bd9974")
+	if grey_tide != null:
+		grey_tide.set_ripple_clock(world.time)
+		grey_tide.settlement.sync(world)
+		return
 	var midnight := smoothstep(0.0, 0.27, hour) * (1.0 - dawn)
 	sprite_light = Color("#c6ccdb").lerp(Color("#fff1d5"), dawn)
 	var exposure := Vector3(0.74, 0.84, 0.98).lerp(Vector3(0.61, 0.74, 0.90), midnight)
 	exposure = exposure.lerp(Vector3(1.17, 1.16, 1.11), dawn)
 	ink.set_shader_parameter("exposure", exposure)
 	ink.set_shader_parameter("air", Vector3(0.027, 0.046, 0.066).lerp(Vector3(0.071, 0.074, 0.076), dawn))
-	for id in banners:
-		banners[id].material_override.albedo_color = Color("#65b6a0") if world.zones[id].owner == "ghost" else Color("#bd9974")
 	var sail_seconds := float(world.params.retreat.boat_sail_seconds)
 	var sailing := clampf(world.time - world.boat_depart_at, 0.0, sail_seconds) if world.retreat_started else 0.0
 	if imported != null:
@@ -286,6 +304,8 @@ func deployment_flash(area: Map.DeploymentArea, region: int, pos: Vector3) -> vo
 	deployment_flash_material.set_shader_parameter("strength", 1.0)
 	if region != Map.DEPLOYMENT_WATER_REGION:
 		ground_mesh.material_overlay = deployment_flash_material
+		if grey_tide != null:
+			grey_tide.land.paving_mesh.material_overlay = deployment_flash_material
 	if not world.terrain.is_land_at(pos) or (area.allow_water and region >= 0):
 		water_mesh.material_overlay = deployment_flash_material
 
@@ -293,6 +313,8 @@ func clear_deployment_flash() -> void:
 	deployment_flash_left = 0.0
 	ground_mesh.material_overlay = null
 	water_mesh.material_overlay = null
+	if grey_tide != null:
+		grey_tide.land.paving_mesh.material_overlay = null
 
 func deployment_advance_flash(delta: float) -> void:
 	if deployment_flash_left <= 0.0:

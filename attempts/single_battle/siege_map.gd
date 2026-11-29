@@ -291,7 +291,7 @@ func setup_deployment(params: Dictionary, openings: Array) -> PackedByteArray:
 	var deployment: Dictionary = params.get("deployment", {})
 	deployment_buffer = float(deployment.get("building_buffer", 0.54))
 	var scene: String = params.get("view", {}).get("terrain_scene", "")
-	water_height = 0.0 if level_height <= 0 and not scene.is_empty() else -0.034
+	water_height = float(cfg.get("water_height", 0.0 if level_height <= 0 and not scene.is_empty() else -0.034))
 	for bounds: Array in buildings:
 		deployment_footprints.append(footprint_rect(bounds))
 	# 场景合批的栈桥和塔楼有独立占地，其他地图可提供自己的建筑占地。
@@ -547,6 +547,12 @@ func zone_at(p: Vector3) -> String:
 			if in_rect(p, r):
 				return z.id
 	return "coast"
+
+func capture_zone_at(p: Vector3) -> String:
+	var zone := zone_at(p)
+	if zone == "keep" and cfg.has("keep_courtyard") and not in_rect(p, cfg.keep_courtyard):
+		return ""
+	return zone
 
 func line_clear(a: Vector3, b: Vector3, mounted := false, ranged := false) -> bool:
 	var here := tile(a)

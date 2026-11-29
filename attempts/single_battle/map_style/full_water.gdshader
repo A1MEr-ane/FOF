@@ -8,8 +8,8 @@ uniform vec2 harbor;
 uniform float ripple_clock = 0.0;
 uniform vec3 deep : source_color = vec3(0.119, 0.149, 0.290);
 uniform vec3 blue : source_color = vec3(0.187, 0.304, 0.482);
-uniform vec3 shallows : source_color = vec3(0.262, 0.429, 0.544);
-uniform vec3 foam : source_color = vec3(0.678, 0.814, 0.908);
+uniform vec3 shallows : source_color = vec3(0.253, 0.383, 0.542);
+uniform vec3 foam : source_color = vec3(0.515, 0.642, 0.779);
 uniform vec3 silver : source_color = vec3(0.682, 0.754, 1.0);
 varying vec2 world_xz;
 
@@ -31,12 +31,12 @@ void fragment() {
 
 	float phase = p.y * 0.92 + sin(p.x * 0.46 + p.y * 0.19) * 0.72 - ripple_clock * 0.65;
 	float moon_x = 57.7 - (p.y - 21.0) * 0.26;
-	float reflection = (p.x - moon_x) / (4.9 + max(0.0, p.y) * 0.078);
+	float reflection = (p.x - moon_x) / (1.25 + max(0.0, p.y) * 0.018);
 	float ribbon = exp(-reflection * reflection * 1.75) * smoothstep(1.3, 4.0, distance);
 	ribbon *= smoothstep(-14.0, 3.0, p.y) * (1.0 - smoothstep(47.0, 71.0, p.y));
 	float ripple = pow(0.5 + 0.5 * cos(phase * 2.0), 6.0);
 	float broken = smoothstep(-0.18, 0.78, sin(p.x * 1.19 + p.y * 0.61 + 0.35 * sin(p.y)));
-	water = mix(water, silver, ribbon * (0.09 + 0.50 * ripple * (0.22 + 0.78 * broken)));
+	water = mix(water, silver, ribbon * (0.018 + 0.12 * ripple * broken));
 
 	vec2 grid = p / vec2(2.63, 1.81);
 	vec2 cell = floor(grid);
@@ -44,13 +44,13 @@ void fragment() {
 	vec2 spot = (fract(grid) - vec2(0.27 + seed * 0.46, 0.31 + hash(cell + 5.0) * 0.38)) * vec2(1.0, 3.3);
 	float twinkle = 0.54 + 0.46 * sin(ripple_clock * 1.65 + seed * 37.0);
 	float glint = (1.0 - smoothstep(0.08, 0.24, length(spot))) * step(0.86, seed);
-	water = mix(water, silver, glint * twinkle * ribbon * 0.78);
+	water = mix(water, silver, glint * twinkle * ribbon * 0.31);
 
 	float advance = 0.055 * sin(p.x * 0.54 + p.y * 0.37 - ripple_clock * 1.2);
 	float edge = abs(distance - 0.23 - advance);
 	float wash = 1.0 - smoothstep(0.047, 0.17 + fwidth(distance) * 0.6, edge);
 	float foam_break = 0.61 + 0.23 * sin(p.x * 0.70 - p.y * 0.65);
-	water = mix(water, foam, wash * foam_break * 0.72);
+	water = mix(water, foam, wash * foam_break * 0.57);
 	vec2 mooring = (p - harbor - vec2(2.6, 0.1)) / vec2(2.25, 3.35);
 	water *= 1.0 - (1.0 - smoothstep(0.10, 1.15, dot(mooring, mooring))) * 0.20;
 	ALBEDO = water;

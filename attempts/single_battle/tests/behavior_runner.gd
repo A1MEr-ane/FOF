@@ -28,6 +28,8 @@ const E04 = preload("res://attempts/single_battle/tests/scenarios/e04_cliff_swee
 const E05 = preload("res://attempts/single_battle/tests/scenarios/e05_uphill_melee.gd")
 const E06 = preload("res://attempts/single_battle/tests/scenarios/e06_cliff_charge.gd")
 const WATCH_DRIVER = preload("res://attempts/single_battle/tests/watch_driver.gd")
+const ELEVATION_FIXTURE := "res://attempts/single_battle/tests/fixtures/elevation_test.json"
+const ELEVATION_CASES := ["B05", "E01", "E02", "E03", "E04", "E05", "E06"]
 
 const TABLE := {
 	"B01": {"script": B01, "title": "1 亡魂 vs 1 盾兵：3 秒内接战，无站立超时", "seconds": 8.0},
@@ -112,7 +114,7 @@ func run_headless() -> void:
 	for id in selected:
 		var info: Dictionary = TABLE[id]
 		var scenario = info.script.new()
-		scenario.configure(id, info.title, float(info.seconds), args)
+		scenario.configure(id, info.title, float(info.seconds), args, fixture_for(id))
 		scenario.run_headless()
 		scenario.print_result()
 		if not scenario.failures.is_empty():
@@ -128,7 +130,7 @@ func run_headless() -> void:
 func start_watch(id: String) -> void:
 	var info: Dictionary = TABLE[id]
 	var scenario = info.script.new()
-	scenario.configure(id, info.title, float(info.seconds), args)
+	scenario.configure(id, info.title, float(info.seconds), args, fixture_for(id))
 	scenario.build()
 	if scenario.w == null:
 		printerr("场景未能建立模拟世界")
@@ -139,3 +141,7 @@ func start_watch(id: String) -> void:
 	driver.start(scenario, args)
 	print("T86 WATCH %s · %s" % [id, info.title])
 	print("窗口回放中；关闭窗口退出。可用 --speed=2 加速。")
+
+
+func fixture_for(id: String) -> String:
+	return ELEVATION_FIXTURE if id in ELEVATION_CASES else ""
