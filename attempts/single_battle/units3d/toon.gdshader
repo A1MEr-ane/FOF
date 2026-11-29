@@ -5,6 +5,9 @@ render_mode unshaded, cull_back, shadows_disabled, fog_disabled;
 
 uniform vec4 rim_color : source_color = vec4(0.30, 0.86, 0.75, 1.0);
 uniform float rim_strength : hint_range(0.0, 1.0) = 0.84;
+uniform vec3 moon_direction = vec3(-0.58, 0.80, 0.18);
+uniform vec3 moon_white = vec3(0.96, 1.05, 1.29);
+uniform vec3 sky_shade = vec3(0.36, 0.40, 0.72);
 varying vec3 facing_world;
 varying vec3 palette;
 
@@ -23,14 +26,13 @@ void vertex() {
 
 void fragment() {
 	vec3 n = normalize(facing_world);
-	float light = dot(n, normalize(vec3(0.44, 0.82, 0.37)));
-	vec3 band = vec3(0.43, 0.52, 0.69);
-	if (light > 0.02) {
-		band = vec3(0.73, 0.79, 0.89);
-	}
-	if (light > 0.56) {
-		band = vec3(1.09, 1.05, 1.01);
-	}
+	float light = dot(n, moon_direction);
+	float ray = smoothstep(-0.38, 0.90, light);
+	// Use the terrain's light colors with a stronger neutral fill on figures.
+	vec3 shade = mix(sky_shade, vec3(1.0), 0.42);
+	vec3 lit = mix(moon_white, vec3(1.0), 0.70);
+	vec3 band = mix(shade, lit, 0.52 * smoothstep(0.25, 0.41, ray)
+		+ 0.48 * smoothstep(0.72, 0.88, ray));
 	// glTF flips Blender's V axis, putting the painted glow mask above 0.5.
 	float emissive = step(0.5, UV.y);
 	vec3 base = palette * mix(band, vec3(1.12, 1.18, 1.16), emissive);
@@ -39,6 +41,6 @@ void fragment() {
 	}
 	float edge = smoothstep(0.43, 0.84, 1.0 - abs(normalize(NORMAL).z));
 	float backlight = smoothstep(-0.45, 0.32, -light);
-	float rim_mask = 1.0 - step(0.5, UV.x);
+	float rim_mask = (1.0 - step(0.5, UV.x)) * (1.0 - emissive);
 	ALBEDO = mix(base, rim_color.rgb, rim_mask * edge * backlight * rim_strength);
 }

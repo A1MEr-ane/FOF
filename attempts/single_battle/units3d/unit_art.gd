@@ -38,7 +38,7 @@ static func material(atlas: Texture2D = null, rim_color := Color("#55dac1"),
 	if with_outline:
 		var ink := ShaderMaterial.new()
 		ink.shader = OUTLINE
-		ink.set_shader_parameter("ink_color", Color("#2a1d23"))
+		ink.set_shader_parameter("ink_color", Color("#24191e"))
 		body.next_pass = ink
 		if atlas != null:
 			set_crowd_motion(ink)
@@ -52,7 +52,7 @@ static func shadow_mesh(giant: bool, crowd := false) -> QuadMesh:
 	mark.size = Vector2(2.10, 1.58) if giant else Vector2(1.26, 0.96)
 	var shader_material := ShaderMaterial.new()
 	shader_material.shader = GROUND_MARK
-	shader_material.set_shader_parameter("ink", Color("#0d0b10"))
+	shader_material.set_shader_parameter("ink", Color("#22243e"))
 	if crowd:
 		set_crowd_motion(shader_material)
 	mark.material = shader_material

@@ -107,7 +107,9 @@ func _update_ground_mark() -> void:
 	var feet := global_position
 	var clearance := maxf(0.0, feet.y - _ground_height)
 	feet.y = _ground_height + Art.SHADOW_LIFT
-	_shadow.global_transform = Transform3D(Basis(Vector3.UP, global_rotation.y), feet)
+	var world_size := global_transform.basis.get_scale().abs()
+	var ground_basis := Basis(Vector3.UP, global_rotation.y).scaled_local(world_size)
+	_shadow.global_transform = Transform3D(ground_basis, feet)
 	_shadow_material.set_shader_parameter("clearance", clearance)
 
 

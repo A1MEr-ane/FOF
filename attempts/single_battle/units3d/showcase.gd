@@ -12,6 +12,7 @@ const STAGES := [[&"idle", &"idle", 1.15], [&"walk", &"walk", 2.30],
 @onready var _camera: Camera3D = $Camera3D
 var _zombie := Actor.new()
 var _giant := Actor.new()
+var _material := Art.material()
 var _view := 1
 var _yaw := 27.0
 var _stage := 1
@@ -24,10 +25,9 @@ var _event_counts := {}
 func _ready() -> void:
 	var random := RandomNumberGenerator.new()
 	random.seed = 91
-	var material := Art.material()
-	_add_actor(_zombie, false, Vector3(26.60, 0.0, 39.55), -14, random, material)
-	_add_actor(_giant, true, Vector3(29.14, 0.0, 39.08), 10, random, material)
-	_terrain.set_time(0.28)
+	_add_actor(_zombie, false, Vector3(26.60, 0.0, 39.55), -14, random, _material)
+	_add_actor(_giant, true, Vector3(29.14, 0.0, 39.08), 10, random, _material)
+	_set_night(false)
 	_set_view(_view)
 	var args := OS.get_cmdline_user_args()
 	if args.has("--capture"):
@@ -93,10 +93,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_S: _manual(&"idle", &"wall_slam")
 		KEY_H: _manual(&"hit", &"hit")
 		KEY_X: _manual(&"death", &"death")
-		KEY_N:
-			_darkest = not _darkest
-			_terrain.set_time(NIGHT_TIME if _darkest else 0.28)
+		KEY_N: _set_night(not _darkest)
 		KEY_SPACE: _automatic = true
+
+
+func _set_night(darkest: bool) -> void:
+	_darkest = darkest
+	_terrain.set_time(NIGHT_TIME if darkest else 0.28)
+	_material.set_shader_parameter("sky_shade", null if darkest else Vector3(0.68, 0.70, 0.77))
+	_material.set_shader_parameter("moon_white", null if darkest else Vector3(1.10, 1.07, 1.01))
 
 
 func _manual(zombie_clip: StringName, giant_clip: StringName) -> void:
@@ -144,7 +149,7 @@ func _capture() -> void:
 	if not _save(sheet, directory.path_join("04-actions-60fps.png")):
 		return
 	_set_view(1)
-	_terrain.set_time(NIGHT_TIME)
+	_set_night(true)
 	_zombie.pose_at(Art.IDLE, 16)
 	_giant.pose_at(Art.IDLE, 33)
 	await get_tree().process_frame

@@ -24,6 +24,8 @@ ZOMBIE = dict(skin="#aebfc5", skin_dark="#879da8", skin_light="#ccd5d5",
               boot="#2b334c", rope="#b89a6e", metal="#bab7a9", edge="#ddd3bc",
               rust="#945f44", grip="#54433e", ink="#282126")
 GIANT = dict(skin="#b9a397", skin_dark="#998389", skin_light="#d3bbaa",
+             head_skin="#7d6c73", head_shadow="#63576c", scalp="#746470",
+             scalp_patch="#64586b", scalp_thread="#947e85",
              hollow="#372d40", fire="#8de3d3", cloth="#78617f", cloth_light="#a086a7",
              cloth_dark="#594862", patch="#93718e", patch_cold="#57606b",
              pants="#634f6a", boot="#3e354b", wrap="#382f44", wrap_edge="#63516b",
@@ -136,7 +138,7 @@ class Figure:
         self.add([(x, y, z) for x, z in points], [tuple(range(len(points)))],
                  color, "head", ink=False, glow=glow, smooth=False)
 
-    def socket(self, x, y, z, width, height):
+    def socket(self, x, y, z, width, height, brow="skin_dark"):
         # The socket slopes from a raised brow into a dark bed with a tiny pupil.
         profile = ((-.86, -.25), (-.56, -.88), (.53, -.83), (1, -.03), (.75, .78), (-.61, 1))
         vertices = [(x+u*width*s, y+depth, z+v*height*s)
@@ -145,7 +147,7 @@ class Figure:
         faces = [(r*n+i, r*n+(i+1)%n, (r+1)*n+(i+1)%n, (r+1)*n+i)
                  for r in range(2) for i in range(n)]
         faces.append(tuple(range(2*n, 3*n)))
-        self.add(vertices, faces, ["skin_dark"]*n + ["hollow"]*(n+1), "head", ink=False, smooth=False)
+        self.add(vertices, faces, [brow]*n + ["hollow"]*(n+1), "head", ink=False, smooth=False)
         self.face_patch(y-.007, [(x-width*.21, z-height*.24), (x+width*.26, z-height*.23),
                                  (x+width*.32, z+height*.25), (x-width*.18, z+height*.30)],
                         "fire", glow=True)
@@ -256,18 +258,27 @@ def giant(f):
              ["cloth_light", "cloth", "patch", "cloth_dark", "cloth", "cloth_dark", "patch_cold", "patch"],
              "cloth"], "spine")
     f.belt(0, .004, .299, .211, .154, .015, "cloth_dark", steps=10)
+    head_start = len(f.vertices)
     f.rings([(-.01, -.050, .566, .151, .129), (-.008, -.058, .585, .176, .133),
              (-.002, -.059, .628, .199, .145), (0, -.053, .740, .193, .153),
              (.012, -.047, .925, .182, .148),
-             (.022, -.038, .989, .151, .119), (.037, -.039, 1, .116, .094)],
-            ["ink", "skin_dark", "skin", ["skin", "skin_dark", "skin_dark", "skin_light",
-                                   "skin_light", "skin", "skin_dark", "skin"],
-             "skin_light", "skin_light"], "head")
-    f.socket(-.079, -.207, .766, .049, .037)
-    f.socket(.086, -.206, .751, .032, .022)
+             (.022, -.038, .989, .151, .119), (.037, -.039, .997, .116, .094)],
+            ["ink", "head_shadow", "head_skin", ["head_skin", "head_shadow", "head_shadow", "scalp",
+                                                "scalp", "head_skin", "head_shadow", "head_skin"],
+             "scalp", "scalp"], "head")
+    # Sew an inset patch onto the crown; painted faces stay out of the outline shell.
+    f.add([(.027, -.120, .9985), (.105, -.103, .9985), (.134, -.055, .9985),
+           (.089, .047, .9985), (.053, .047, .9985), (.041, -.014, .9985)],
+          [(0, 1, 2, 3, 4, 5)], "scalp_patch", "head", ink=False, smooth=False)
+    for x, y in ((.031, -.100), (.036, -.069), (.039, -.039), (.043, -.008), (.050, .023)):
+        f.add([(x-.012, y-.007, 1), (x+.013, y-.001, 1),
+               (x+.011, y+.006, 1), (x-.014, y, 1)],
+              [(0, 1, 2, 3)], "scalp_thread", "head", ink=False, smooth=False)
+    f.socket(-.079, -.207, .766, .049, .037, brow="head_shadow")
+    f.socket(.086, -.206, .751, .032, .022, brow="head_shadow")
     f.face_patch(-.209, [(-.083, .654), (.050, .635), (.085, .657), (.028, .663),
                         (-.048, .679)], "hollow")
-    f.bevel((.006, -.200, .711), (.030, .023, .025), "skin_dark", "head", ink=False, section=OCTAGON[::2])
+    f.bevel((.006, -.200, .711), (.030, .023, .025), "head_shadow", "head", ink=False, section=OCTAGON[::2])
     seam_vertices = [(-.145, -.181, .849), (-.093, -.209, .854), (.007, -.209, .879),
                      (.080, -.206, .873), (.137, -.202, .887), (.192, -.098, .878),
                      (.193, .035, .865), (.157, .086, .859)]
@@ -286,6 +297,8 @@ def giant(f):
         f.bar((x, -.192, z), (x+.008, -.218, z+.004), .011, "seam", "head", sides=4)
     f.bar((.110, -.209, .639), (.144, -.204, .732), .005, "seam", "head", sides=4)
     f.bar((-.171, -.193, .705), (-.153, -.208, .776), .005, "seam", "head", sides=4)
+    for vertex in f.vertices[head_start:]:
+        vertex.x *= .85
     for a, b in [((-.144, -.153, .487), (.136, -.184, .448)),
                  ((-.134, -.169, .375), (.118, -.157, .370)),
                  ((-.107, .152, .425), (.103, .158, .488))]:

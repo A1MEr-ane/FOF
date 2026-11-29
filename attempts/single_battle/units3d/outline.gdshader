@@ -3,8 +3,8 @@ render_mode unshaded, cull_front, shadows_disabled, fog_disabled;
 
 #include "bone_atlas.gdshaderinc"
 
-uniform vec4 ink_color : source_color = vec4(0.165, 0.114, 0.137, 1.0);
-uniform float width_px : hint_range(1.5, 2.0, 0.05) = 1.8;
+uniform vec4 ink_color : source_color = vec4(0.141, 0.098, 0.118, 1.0);
+uniform float width_px : hint_range(1.5, 2.0, 0.05) = 2.0;
 
 void vertex() {
 	// UV.x is constant per face. Collapse detail triangles before skinning and rasterization.
@@ -20,8 +20,8 @@ void vertex() {
 		vec2 direction_px = (tip.xy * clip.w - clip.xy * tip.w) * VIEWPORT_SIZE;
 		vec2 offset_px = width_px * direction_px / max(length(direction_px), 0.0001);
 		clip.xy += clip.w * 2.0 * offset_px / VIEWPORT_SIZE;
-		// Reverse Z. Recess the shell so offset back faces do not obscure the painted front faces.
-		clip.z -= clip.w * 0.0006;
+		// Reverse Z. Recess by a fixed view-space distance, independent of the ortho far plane.
+		clip.z -= abs(PROJECTION_MATRIX[2].z) * 0.035;
 		POSITION = clip;
 	}
 }
