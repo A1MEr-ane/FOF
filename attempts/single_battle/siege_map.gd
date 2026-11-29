@@ -12,7 +12,13 @@ var fields := {}
 var mounted_cells := PackedByteArray()
 var mounted_fields := {}
 var prebuilt := {}
-var adjacency: Array = []
+var adjacency: Array[PackedInt32Array] = []
+var climb_edges: Array[PackedInt32Array] = []
+var levels := PackedByteArray()
+var ramp_ids := PackedInt32Array()
+var ramps: Array = []
+var level_height := 0.0
+var climb_cost := 0.0
 var cave_a: int
 var cave_b: int
 var cave_cost: float
@@ -56,19 +62,30 @@ func setup(params: Dictionary) -> void:
 	for r in cfg.get("blocked_rects", []):
 		for t in rect_cells(r):
 			blocked[index(t)] = 1
-	refresh_mounted_cells()
+	setup_elevation(params)
 	cave_a = index(tile(vec(cfg.cave_a)))
 	cave_b = index(tile(vec(cfg.cave_b)))
 	cave_cost = float(cfg.cave_travel_seconds) * float(params.units.ghost.speed)
 	adjacency.resize(land.size())
+	climb_edges.resize(land.size())
 	for i in land.size():
+		if land[i] == 0:
+			continue
 		var edges := PackedInt32Array()
+		var cliffs := PackedInt32Array()
 		var t := Vector2i(i % width, i / width)
-		for delta in DIRS:
-			var q: Vector2i = t + delta
-			if q.x >= 0 and q.y >= 0 and q.x < width and q.y < depth and land[index(q)] != 0:
-				edges.append(index(q))
+		for delta: Vector2i in DIRS:
+			var q := t + delta
+			if not in_bounds(q) or land[index(q)] == 0:
+				continue
+			var j := index(q)
+			if joined(t, q):
+				edges.append(j)
+			elif ramp_ids[i] < 0 and ramp_ids[j] < 0 and absi(int(levels[i]) - int(levels[j])) == 1:
+				cliffs.append(j)
 		adjacency[i] = edges
+		climb_edges[i] = cliffs
+	refresh_mounted_cells()
 	var openings := rect_cells(cfg.gate_rect) + rect_cells(cfg.weak_rect)
 	for wall in params.phase_b.get("breakable_walls", []):
 		openings.append_array(rect_cells(wall.rect))
@@ -83,19 +100,58 @@ func setup(params: Dictionary) -> void:
 	while cursor < frontier.size():
 		var i: int = frontier[cursor]
 		cursor += 1
-		var t := Vector2i(i % width, i / width)
-		var adjacent: Array = []
-		for delta in DIRS:
-			adjacent.append(t + delta)
-		if cfg.cave_enabled and i in [cave_a, cave_b]:
-			adjacent.append(tile(point(cave_b if i == cave_a else cave_a)))
-		for q in adjacent:
-			if q.x < 0 or q.y < 0 or q.x >= width or q.y >= depth:
-				continue
-			var j := index(q)
-			if land[j] != 0 and (blocked[j] == 0 or openings.has(q)) and not battle_cells.has(j):
+		var adjacent := adjacency[i]
+		if cfg.cave_enabled and (i == cave_a or i == cave_b):
+			adjacent = adjacent.duplicate()
+			adjacent.append(cave_b if i == cave_a else cave_a)
+		for j in adjacent:
+			var q := Vector2i(j % width, j / width)
+			if (blocked[j] == 0 or openings.has(q)) and not battle_cells.has(j):
 				battle_cells[j] = true
 				frontier.append(j)
+
+func setup_elevation(params: Dictionary) -> void:
+	if not cfg.has("elevation") or not params.has("elevation"):
+		return
+	level_height = float(params.elevation.level_height)
+	climb_cost = float(params.elevation.climb_seconds_per_level) * float(params.units.assassin.speed)
+	top_height = float(cfg.base_height) + level_height * 2.0
+	for rect in cfg.elevation.get("land_rects", []):
+		for t in rect_cells(rect):
+			land[index(t)] = 1
+	levels.resize(land.size())
+	ramp_ids.resize(land.size())
+	ramp_ids.fill(-1)
+	for terrace: Dictionary in cfg.elevation.terraces:
+		for t in rect_cells(terrace.rect):
+			levels[index(t)] = int(terrace.level)
+	ramps = cfg.elevation.ramps
+	for id in ramps.size():
+		for t in rect_cells(ramps[id].rect):
+			ramp_ids[index(t)] = id
+
+func height_in_tile(t: Vector2i, p: Vector3) -> float:
+	var i := index(t)
+	var ramp_id := ramp_ids[i]
+	var level := float(levels[i])
+	if ramp_id >= 0:
+		var ramp: Dictionary = ramps[ramp_id]
+		var axis := 0 if ramp.axis == "x" else 1
+		var coordinate := p.x if axis == 0 else p.z
+		var progress := (coordinate - float(ramp.rect[axis])) / float(ramp.rect[axis + 2])
+		level = lerpf(float(ramp.levels[0]), float(ramp.levels[1]), progress)
+	return float(cfg.base_height) + level_height * level
+
+func on_ramp(p: Vector3) -> bool:
+	return level_height > 0 and in_bounds(tile(p)) and ramp_ids[index(tile(p))] >= 0
+
+func joined(a: Vector2i, b: Vector2i) -> bool:
+	if level_height <= 0:
+		return true
+	var mid := Vector3((a.x + b.x + 1) * 0.5, 0, (a.y + b.y + 1) * 0.5)
+	var half_edge := Vector3(b.y - a.y, 0, a.x - b.x) * 0.5
+	return (is_equal_approx(height_in_tile(a, mid - half_edge), height_in_tile(b, mid - half_edge))
+		and is_equal_approx(height_in_tile(a, mid + half_edge), height_in_tile(b, mid + half_edge)))
 
 func battle_reachable(p: Vector3) -> bool:
 	return is_walkable_at(p) and battle_cells.has(index(tile(p)))
@@ -160,10 +216,14 @@ func build_deployment(params: Dictionary, openings: Array) -> PackedByteArray:
 			frontier.append(index(start))
 	var cursor := 0
 	while cursor < frontier.size():
-		for next: int in adjacency[frontier[cursor]]:
-			if city[next] == 0:
-				city[next] = 1
-				frontier.append(next)
+		# 禁放区由墙和建筑占地决定，悬崖不改变城墙内外。
+		var i := frontier[cursor]
+		var t := Vector2i(i % width, i / width)
+		for delta: Vector2i in DIRS:
+			var q := t + delta
+			if in_bounds(q) and land[index(q)] != 0 and city[index(q)] == 0:
+				city[index(q)] = 1
+				frontier.append(index(q))
 		cursor += 1
 
 	var footprints: Array[Rect2] = []
@@ -330,7 +390,8 @@ func refresh_mounted_cells() -> void:
 		for x in range(width - 1):
 			var a := Vector2i(x, z)
 			var square := [a, a + Vector2i.RIGHT, a + Vector2i.DOWN, a + Vector2i.ONE]
-			if square.all(walkable):
+			if (square.all(walkable) and joined(square[0], square[1]) and joined(square[0], square[2])
+					and joined(square[1], square[3]) and joined(square[2], square[3])):
 				for cell in square:
 					mounted_cells[index(cell)] = 1
 	for r in cfg.get("cavalry_block_rects", []):
@@ -340,13 +401,30 @@ func refresh_mounted_cells() -> void:
 func mounted_line_clear(a: Vector3, b: Vector3) -> bool:
 	return line_clear(a, b, true)
 
-func is_fall_edge(a: Vector3, b: Vector3) -> bool:
-	var t := tile(b)
-	if t.x < 0 or t.y < 0 or t.x >= width or t.y >= depth or land[index(t)] == 0:
-		return true
-	return walkable(t) and height_at(a) - height_at(b) >= float(cfg.water_fall_depth)
+# 沿击退方向找第一个阻断点。墙和向上的崖壁会挡住推力。
+func knockback_edge(a: Vector3, b: Vector3) -> Vector3:
+	if tile(a) == tile(b) or line_clear(a, b):
+		return Vector3.INF
+	var steps := maxi(1, ceili(a.distance_to(b) / 0.08))
+	var from := a
+	for step in range(1, steps + 1):
+		var to := a.lerp(b, float(step) / steps)
+		if is_land_at(to):
+			if line_clear(from, to):
+				from = to
+				continue
+			if level_height > 0 and line_clear(from, to, false, true):
+				var drop := height_in_tile(tile(from), to) - height_at(to)
+				if drop > 0.01:
+					return to
+		else:
+			return to
+		return Vector3.INF
+	return Vector3.INF
 
 func height_at(p: Vector3) -> float:
+	if level_height > 0:
+		return height_in_tile(tile(p), p) if in_bounds(tile(p)) else float(cfg.base_height)
 	if not surfaces.is_empty():
 		for surface in surfaces:
 			if not Geometry2D.is_point_in_polygon(Vector2(p.x, p.z), surface.rim):
@@ -384,7 +462,10 @@ func pick_surface(origin: Vector3, direction: Vector3, include_blocked := false)
 					right = middle
 				else:
 					left = middle
-			right.y = height_at(right)
+			var y := height_at(right)
+			if level_height > 0 and y - right.y > 0.01:
+				return Vector3.INF
+			right.y = y
 			return right if include_blocked or is_walkable_at(right) else Vector3.INF
 		left = right
 	return Vector3.INF
@@ -396,7 +477,7 @@ func zone_at(p: Vector3) -> String:
 				return z.id
 	return "coast"
 
-func line_clear(a: Vector3, b: Vector3, mounted := false) -> bool:
+func line_clear(a: Vector3, b: Vector3, mounted := false, ranged := false) -> bool:
 	var here := tile(a)
 	var goal := tile(b)
 	if not walkable(here) or not walkable(goal):
@@ -416,24 +497,37 @@ func line_clear(a: Vector3, b: Vector3, mounted := false) -> bool:
 			tx = INF
 		if here.y == goal.y:
 			tz = INF
+		var next := here
 		if absf(tx - tz) < 0.000001:
-			if not can_cross(here + Vector2i(step.x, 0), mounted) or not can_cross(here + Vector2i(0, step.y), mounted):
+			var x := here + Vector2i(step.x, 0)
+			var z := here + Vector2i(0, step.y)
+			next += step
+			if not can_cross(here, x, mounted, ranged) or not can_cross(here, z, mounted, ranged):
 				return false
-			here += step
+			if not can_cross(x, next, mounted, ranged) or not can_cross(z, next, mounted, ranged):
+				return false
 			tx += dx
 			tz += dz
 		elif tx < tz:
-			here.x += step.x
+			next.x += step.x
 			tx += dx
+			if not can_cross(here, next, mounted, ranged):
+				return false
 		else:
-			here.y += step.y
+			next.y += step.y
 			tz += dz
-		if not can_cross(here, mounted):
-			return false
+			if not can_cross(here, next, mounted, ranged):
+				return false
+		here = next
 	return true
 
-func can_cross(t: Vector2i, mounted: bool) -> bool:
-	return walkable(t) and (not mounted or mounted_cells[index(t)] != 0)
+func can_cross(from: Vector2i, to: Vector2i, mounted: bool, ranged: bool) -> bool:
+	if ranged and level_height > 0:
+		return in_bounds(to) and blocked[index(to)] == 0
+	if not walkable(to):
+		return false
+	var i := index(to)
+	return (not mounted or mounted_cells[i] != 0) and adjacency[index(from)].has(i)
 
 func nearest(p: Vector3) -> Vector3:
 	if is_walkable_at(p):
@@ -450,11 +544,15 @@ func nearest(p: Vector3) -> Vector3:
 			best = q
 	return best
 
-func neighbors(i: int, cave: bool) -> Array:
+func neighbors(i: int, cave: bool, climb := false) -> Array:
 	var out: Array = []
 	for j in adjacency[i]:
 		if blocked[j] == 0:
 			out.append([j, 1.0])
+	if climb:
+		for j in climb_edges[i]:
+			if blocked[j] == 0:
+				out.append([j, climb_cost])
 	if cave and cfg.cave_enabled:
 		if i == cave_a:
 			out.append([cave_b, cave_cost])
@@ -491,7 +589,7 @@ func _pop(heap: Array) -> Array:
 	return first
 
 func _propagate(f: Dictionary, heap: Array) -> int:
-	if not (f.cave and cfg.cave_enabled):
+	if not f.climb and not (f.cave and cfg.cave_enabled):
 		var integer_seeds := true
 		for item in heap:
 			if item[0] < float(cfg.flow_infinity) and item[0] != floorf(item[0]):
@@ -565,6 +663,13 @@ func _propagate_heap(f: Dictionary, heap: Array) -> int:
 				dist[j] = d
 				next[j] = i
 				_push(heap, [d, j])
+		if f.climb:
+			var cost: float = item[0] + climb_cost
+			for j in climb_edges[i]:
+				if blocked[j] == 0 and cost < dist[j]:
+					dist[j] = cost
+					next[j] = i
+					_push(heap, [cost, j])
 		if cave and (i == cave_a or i == cave_b):
 			var j := cave_b if i == cave_a else cave_a
 			var cd: float = item[0] + cave_cost
@@ -576,14 +681,14 @@ func _propagate_heap(f: Dictionary, heap: Array) -> int:
 	f.next = next
 	return count
 
-func _build_field(g: int, cave: bool, mounted := false) -> Dictionary:
+func _build_field(g: int, cave: bool, mounted := false, climb := false) -> Dictionary:
 	var dist := PackedFloat64Array()
 	dist.resize(land.size())
 	dist.fill(float(cfg.flow_infinity))
 	var next := PackedInt32Array()
 	next.resize(land.size())
 	next.fill(-1)
-	var f := {"goal": g, "cave": cave, "mounted": mounted, "dist": dist, "next": next}
+	var f := {"goal": g, "cave": cave, "mounted": mounted, "climb": climb, "dist": dist, "next": next}
 	if not mounted or mounted_cells[g] != 0:
 		dist[g] = 0
 		f.dist = dist
@@ -592,12 +697,12 @@ func _build_field(g: int, cave: bool, mounted := false) -> Dictionary:
 
 func prewarm(goal: Vector3, cave: bool = false) -> void:
 	var g := index(tile(nearest(goal)))
-	var key := "%d:%s" % [g, cave]
+	var key := "%d:%s:%s" % [g, cave, false]
 	if fields.has(key) or prebuilt.has(key) or fields.size() + prebuilt.size() >= int(cfg.flow_cache_limit):
 		return
 	prebuilt[key] = _build_field(g, cave)
 
-func field(goal: Vector3, cave: bool, mounted := false) -> Dictionary:
+func field(goal: Vector3, cave: bool, mounted := false, climb := false) -> Dictionary:
 	var g := index(tile(nearest(goal)))
 	if mounted:
 		if not mounted_fields.has(g):
@@ -605,7 +710,7 @@ func field(goal: Vector3, cave: bool, mounted := false) -> Dictionary:
 				mounted_fields.erase(mounted_fields.keys()[0])
 			mounted_fields[g] = _build_field(g, false, true)
 		return mounted_fields[g]
-	var key := "%d:%s" % [g, cave]
+	var key := "%d:%s:%s" % [g, cave, climb]
 	if fields.has(key):
 		return fields[key]
 	if fields.size() >= int(cfg.flow_cache_limit):
@@ -618,28 +723,38 @@ func field(goal: Vector3, cave: bool, mounted := false) -> Dictionary:
 		# 预热项不占用正式 FIFO 插入位置，也不能挤掉已经使用的流场。
 		if fields.size() + prebuilt.size() >= int(cfg.flow_cache_limit):
 			prebuilt.erase(prebuilt.keys()[0])
-		f = _build_field(g, cave)
+		f = _build_field(g, cave, false, climb)
 	fields[key] = f
 	return f
 
-func distance(a: Vector3, b: Vector3, cave: bool = false, mounted := false) -> float:
+func distance(a: Vector3, b: Vector3, cave: bool = false, mounted := false, climb := false) -> float:
 	if not cave and line_clear(a, b, mounted):
 		return Vector2(b.x - a.x, b.z - a.z).length()
-	return field(b, cave, mounted).dist[index(tile(a))] if is_walkable_at(a) else float(cfg.flow_infinity)
+	return field(b, cave, mounted, climb).dist[index(tile(a))] if is_walkable_at(a) else float(cfg.flow_infinity)
 
-func direction(a: Vector3, b: Vector3, cave: bool = false, mounted := false) -> Vector3:
+func direction(a: Vector3, b: Vector3, cave: bool = false, mounted := false, climb := false) -> Vector3:
 	if not is_walkable_at(a) or not is_walkable_at(b):
 		return Vector3.ZERO
 	if Vector2(a.x - b.x, a.z - b.z).length_squared() <= float(cfg.direct_path_radius) ** 2 and line_clear(a, b, mounted):
 		return Vector3(b.x - a.x, 0, b.z - a.z).limit_length(1.0)
-	var f := field(b, cave, mounted)
+	var f := field(b, cave, mounted, climb)
 	var i := index(tile(a))
 	var j: int = f.next[i]
 	if j < 0:
 		return Vector3.ZERO
-	if cave and (i == cave_a and j == cave_b or i == cave_b and j == cave_a):
+	if (climb and climb_edges[i].has(j)) or (cave and (i == cave_a and j == cave_b or i == cave_b and j == cave_a)):
 		j = i
 	return (point(j) - Vector3(a.x, 0, a.z)).limit_length(1.0)
+
+func climb_destination(a: Vector3, goal: Vector3, cave: bool) -> Vector3:
+	if not is_walkable_at(a) or not is_walkable_at(goal):
+		return Vector3.INF
+	var i := index(tile(a))
+	var center := point(i)
+	if climb_edges[i].is_empty() or Vector2(a.x - center.x, a.z - center.z).length_squared() > float(cfg.path_arrival_radius) ** 2:
+		return Vector3.INF
+	var j: int = field(goal, cave, false, true).next[i]
+	return point(j) if climb_edges[i].has(j) else Vector3.INF
 
 func change(rect: Array, open: bool, at: float, reason: String) -> void:
 	var changed: Array = []
@@ -661,7 +776,7 @@ func change(rect: Array, open: bool, at: float, reason: String) -> void:
 			if f.dist[i] < float(cfg.flow_infinity):
 				affected = true
 			if open:
-				for edge in neighbors(i, f.cave):
+				for edge in neighbors(i, f.cave, f.climb):
 					if f.dist[edge[0]] < float(cfg.flow_infinity):
 						affected = true
 		if not affected:
@@ -677,7 +792,7 @@ func change(rect: Array, open: bool, at: float, reason: String) -> void:
 				if invalid.has(i):
 					continue
 				invalid[i] = true
-				for edge in neighbors(i, f.cave):
+				for edge in neighbors(i, f.cave, f.climb):
 					var j: int = edge[0]
 					if f.next[j] == i:
 						queue.append(j)
@@ -690,7 +805,7 @@ func change(rect: Array, open: bool, at: float, reason: String) -> void:
 				if i == f.goal:
 					f.dist[i] = 0.0
 					_push(heap, [0.0, i])
-				for edge in neighbors(i, f.cave):
+				for edge in neighbors(i, f.cave, f.climb):
 					if not invalid.has(edge[0]) and f.dist[edge[0]] < float(cfg.flow_infinity):
 						_push(heap, [f.dist[edge[0]], edge[0]])
 		else:
@@ -698,7 +813,7 @@ func change(rect: Array, open: bool, at: float, reason: String) -> void:
 				if i == f.goal:
 					f.dist[i] = 0.0
 					_push(heap, [0.0, i])
-				for edge in neighbors(i, f.cave):
+				for edge in neighbors(i, f.cave, f.climb):
 					_push(heap, [f.dist[edge[0]], edge[0]])
 		visits += _propagate(f, heap)
 	flow_repairs += 1

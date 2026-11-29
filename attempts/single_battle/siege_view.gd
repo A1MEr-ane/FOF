@@ -397,7 +397,7 @@ func update_deployment_drag(p: Vector3) -> void:
 func mouse_world(screen: Vector2, include_blocked := false) -> Vector3:
 	var origin := camera.project_ray_origin(screen)
 	var normal := camera.project_ray_normal(screen)
-	if not main.terrain.surfaces.is_empty():
+	if main.terrain.level_height > 0 or not main.terrain.surfaces.is_empty():
 		return main.terrain.pick_surface(origin, normal, include_blocked)
 	var map: Dictionary = main.params.map
 	var heights: Array = [map.base_height, map.highland_height, map.keep_height]
@@ -570,7 +570,7 @@ func refresh_units(alpha: float) -> void:
 		var death_length := float(sprites.clip_for(u.kind, "death").get("duration", 0.45))
 		var dead: bool = not u.alive and not u.escaped and u.anim_name == "death" and main.time < u.death_at + death_length
 		var bones: bool = not dead and not u.alive and u.bones_until > main.time
-		var visible_here: bool = (u.alive and u.cave_until < 0.0) or bones or dead
+		var visible_here: bool = (u.alive and (u.cave_until < 0.0 or u.transit_kind == "cliff")) or bones or dead
 		if not visible_here:
 			if actors.has(u.id):
 				actors[u.id].root.queue_free()
@@ -634,11 +634,13 @@ func refresh_units(alpha: float) -> void:
 			sprite.modulate = sprite.modulate.lerp(effect_color("weakness"), 0.35)
 		if dead and u.bones_until < 0.0:
 			sprite.modulate.a *= 1.0 - smoothstep(death_length * 0.72, death_length, clock)
-		actor.stun.visible = u.targetable() and u.faction == 1 and u.stun_until > main.time and u.spell_stun_until > main.time
+		actor.stun.visible = u.targetable() and (u.fall_stun_until > main.time
+			or (u.faction == 1 and u.stun_until > main.time and u.spell_stun_until > main.time))
 		actor.stun.position.y = float(main.params.view.sprite_heights[u.kind]) * 0.88
 
 func pose_for(u) -> String:
 	if u.falling_until >= 0: return "launch"
+	if u.cave_until >= 0 and u.transit_kind == "cliff": return "stealth"
 	if u.retreating: return "retreat"
 	if main.time < u.rise_until:
 		if main.time >= u.down_until: return u.anim_name if u.anim_name == "reassemble" else "rise"
