@@ -8,6 +8,11 @@ const AgentState = preload("res://scripts/agent_state.gd")
 var cfg: Dictionary
 var attack_hit_t: float
 var parry_window: Vector2
+var adjacent_count: int
+var adjacent_radius: float
+var adjacent_radius_sq: float
+var adjacent_period: float
+var stamina_share: float
 
 var u   # Unit
 var stamina := 1.0
@@ -38,6 +43,11 @@ func setup(unit, exclusives: AgentState, stats: Dictionary) -> void:
 	attack_cost = cfg.attack_cost
 	attack_hit_t = cfg.hit_time
 	parry_window = Vector2(cfg.parry_window[0], cfg.parry_window[1])
+	adjacent_count = maxi(0, int(cfg.adjacent_count))
+	adjacent_radius_sq = float(cfg.adjacent_radius_sq)
+	adjacent_radius = sqrt(adjacent_radius_sq)
+	adjacent_period = float(cfg.adjacent_period)
+	stamina_share = float(cfg.stamina_share)
 	damage = stats.get("damage", 1.0)
 	knockback = stats.get("knockback", 1.0)
 	stun = stats.get("stun", 1.0)
@@ -53,9 +63,6 @@ func setup(unit, exclusives: AgentState, stats: Dictionary) -> void:
 
 	brain.on_empty.append(idle.set_true)
 	brain.on_change.append(func(v: bool): u.dangerous = v)
-	brain.on_update.append(_update_stamina)
-	brain.on_update.append(_update_adjacent)
-	idle.on_update.append(_idle_update)
 	ready.on_activate.append(func(): target = null)
 	ready.on_update.append(_ready_update)
 	hunting.on_activate.append(_start_counting)
@@ -81,6 +88,21 @@ func setup(unit, exclusives: AgentState, stats: Dictionary) -> void:
 
 func range_() -> float:
 	return u.radius * cfg.reach_radius_scale
+
+func tick() -> void:
+	if not brain.active:
+		return
+	_update_stamina()
+	var adjacent_beat: bool = u.beats.hz(adjacent_period)
+	if adjacent_beat:
+		u.main.fine_spatial.fill_adjacent(u, adjacent_radius, adjacent_radius_sq, adjacent_count, adjacent)
+	if idle.active:
+		_idle_update(adjacent_beat)
+		if idle.active:
+			return
+	for state in brain.children:
+		if state.active:
+			state.update()
 
 
 ## 眩晕、爬起结束后重新选状态
@@ -118,62 +140,20 @@ func on_proximity(other) -> void:
 
 func _update_stamina() -> void:
 	for f in adjacent:
-		if not _valid(f):
+		var friend_brain = f.brain
+		var friend_stamina: float = friend_brain.stamina
+		if friend_stamina == stamina or not _valid(f):
 			continue
-		var k: float = (stamina - f.brain.stamina) * cfg.stamina_share
-		f.brain.stamina += k
+		var k := (stamina - friend_stamina) * stamina_share
+		friend_brain.stamina += k
 		stamina -= k
-
-
-## 8Hz：维护最近的 3 个队友（1 米内）
-func _update_adjacent() -> void:
-	if not u.beats.hz(cfg.adjacent_period):
-		return
-	var cands: Array = []
-	var closest: Array = []
-	var count := maxi(0, int(cfg.adjacent_count))
-	for f in u.main.adjacent_units(u, sqrt(float(cfg.adjacent_radius_sq))):
-		if f == u or not _valid(f):
-			continue
-		var d: float = (f.nav_pos - u.nav_pos).length_squared()
-		if d < cfg.adjacent_radius_sq:
-			var candidate := [d, f]
-			cands.append(candidate)
-			var slot := closest.size()
-			for i in closest.size():
-				if d < closest[i][0]:
-					slot = i
-					break
-			if slot < count:
-				closest.insert(slot, candidate)
-				if closest.size() > count:
-					closest.pop_back()
-	# 只有等距会依赖 Godot 非稳定排序的细节；这些情况沿用原完整排序。
-	var tied := false
-	for i in range(1, closest.size()):
-		if closest[i - 1][0] == closest[i][0]:
-			tied = true
-	if not closest.is_empty() and not tied:
-		var boundary_count := 0
-		for candidate in cands:
-			if candidate[0] == closest[-1][0]:
-				boundary_count += 1
-				if boundary_count > 1:
-					tied = true
-					break
-	if tied:
-		cands.sort_custom(func(a, b): return a[0] < b[0])
-		closest = cands.slice(0, count)
-	adjacent.clear()
-	for candidate in closest:
-		adjacent.append(candidate[1])
 
 
 # ---------- 各状态 ----------
 
-func _idle_update() -> void:
+func _idle_update(adjacent_beat: bool) -> void:
 	stamina = 1.0
-	if u.beats.hz(cfg.adjacent_period) and u.enemy_dist < cfg.idle_enemy_distance:
+	if adjacent_beat and u.enemy_dist < cfg.idle_enemy_distance:
 		ready.set_true()
 		return
 	u.apply_order()

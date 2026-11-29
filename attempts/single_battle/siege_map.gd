@@ -56,11 +56,20 @@ var water_height: float
 var surfaces: Array[Dictionary] = []
 var top_height := 0.0
 var flat_height := false
+var base_height := 0.0
+var direct_path_sq := 0.0
+var cell_zones := PackedStringArray()
+var cell_capture_zones := PackedStringArray()
+var walkable_cells := PackedByteArray()
+var blocked_prefix := PackedInt32Array()
 
 func setup(params: Dictionary) -> void:
 	cfg = params.map
 	width = int(cfg.width)
 	depth = int(cfg.depth)
+	base_height = float(cfg.base_height)
+	direct_path_sq = float(cfg.direct_path_radius) ** 2
+	cache_zones()
 	top_height = maxf(float(cfg.highland_height), maxf(float(cfg.keep_height), float(cfg.base_height)))
 	for region: Dictionary in cfg.get("surfaces", []):
 		var rim := PackedVector2Array()
@@ -85,6 +94,7 @@ func setup(params: Dictionary) -> void:
 		for t in rect_cells(r):
 			blocked[index(t)] = 1
 	setup_elevation(params)
+	refresh_walkability()
 	flat_height = level_height <= 0 and surfaces.is_empty() and cfg.get("height_rects", []).is_empty() and (
 		float(cfg.base_height) == float(cfg.highland_height) and float(cfg.base_height) == float(cfg.keep_height))
 	cave_a = index(tile(vec(cfg.cave_a)))
@@ -442,7 +452,7 @@ func point(i: int) -> Vector3:
 	return Vector3(i % width + 0.5, 0, i / width + 0.5)
 
 func walkable(t: Vector2i) -> bool:
-	return t.x >= 0 and t.y >= 0 and t.x < width and t.y < depth and land[index(t)] != 0 and blocked[index(t)] == 0
+	return t.x >= 0 and t.y >= 0 and t.x < width and t.y < depth and walkable_cells[t.y * width + t.x] != 0
 
 func is_land_at(p: Vector3) -> bool:
 	var t := tile(p)
@@ -494,7 +504,7 @@ func knockback_edge(a: Vector3, b: Vector3) -> Vector3:
 
 func height_at(p: Vector3) -> float:
 	if flat_height:
-		return float(cfg.base_height)
+		return base_height
 	if level_height > 0:
 		return height_in_tile(tile(p), p) if in_bounds(tile(p)) else float(cfg.base_height)
 	if not surfaces.is_empty():
@@ -546,7 +556,36 @@ func pick_water(origin: Vector3, direction: Vector3) -> Vector3:
 	var p = Plane(Vector3.UP, water_height).intersects_ray(origin, direction)
 	return p if p != null and not is_land_at(p) else Vector3.INF
 
+func cache_zones() -> void:
+	cell_zones.clear()
+	cell_capture_zones.clear()
+	var rects: Array = []
+	for z in cfg.zones:
+		rects.append_array(z.rects)
+	if cfg.has("keep_courtyard"):
+		rects.append(cfg.keep_courtyard)
+	for r in rects:
+		if (floorf(r[0]) != r[0] or floorf(r[1]) != r[1]
+				or floorf(r[0] + r[2]) != r[0] + r[2] or floorf(r[1] + r[3]) != r[1] + r[3]):
+			return # 分数格边界仍按实际坐标判断。
+	cell_zones.resize(width * depth)
+	cell_zones.fill("coast")
+	for zi in range(cfg.zones.size() - 1, -1, -1):
+		var zone: Dictionary = cfg.zones[zi]
+		for r in zone.rects:
+			for t in rect_cells(r):
+				cell_zones[index(t)] = zone.id
+	cell_capture_zones = cell_zones.duplicate()
+	if cfg.has("keep_courtyard"):
+		var courtyard: Array = cfg.keep_courtyard
+		for i in cell_zones.size():
+			if cell_zones[i] == "keep" and not in_rect(point(i), courtyard):
+				cell_capture_zones[i] = ""
+
 func zone_at(p: Vector3) -> String:
+	var t := tile(p)
+	if not cell_zones.is_empty() and in_bounds(t):
+		return cell_zones[t.y * width + t.x]
 	for z in cfg.zones:
 		for r in z.rects:
 			if in_rect(p, r):
@@ -554,10 +593,27 @@ func zone_at(p: Vector3) -> String:
 	return "coast"
 
 func capture_zone_at(p: Vector3) -> String:
+	var t := tile(p)
+	if not cell_capture_zones.is_empty() and in_bounds(t):
+		return cell_capture_zones[t.y * width + t.x]
 	var zone := zone_at(p)
 	if zone == "keep" and cfg.has("keep_courtyard") and not in_rect(p, cfg.keep_courtyard):
 		return ""
 	return zone
+
+func refresh_walkability() -> void:
+	walkable_cells.resize(land.size())
+	var stride := width + 1
+	blocked_prefix.resize(stride * (depth + 1))
+	for z in depth:
+		var row := z * stride
+		var blocked_in_row := 0
+		for x in width:
+			var i := z * width + x
+			var open := land[i] != 0 and blocked[i] == 0
+			walkable_cells[i] = int(open)
+			blocked_in_row += int(not open)
+			blocked_prefix[row + stride + x + 1] = blocked_prefix[row + x + 1] + blocked_in_row
 
 func line_clear(a: Vector3, b: Vector3, mounted := false, ranged := false) -> bool:
 	var here := tile(a)
@@ -566,9 +622,21 @@ func line_clear(a: Vector3, b: Vector3, mounted := false, ranged := false) -> bo
 		return false
 	if mounted and mounted_cells[index(goal)] == 0:
 		return false
+	var flat := level_height <= 0 and not mounted
 	# On flat terrain, two walkable orthogonal neighbors always share an edge.
 	if here == goal or (level_height <= 0 and absi(here.x - goal.x) + absi(here.y - goal.y) == 1):
 		return true
+	if flat:
+		# 边界矩形全可通行时，线段一定可通行。
+		var stride := width + 1
+		var upper := mini(here.y, goal.y) * stride
+		var lower := (maxi(here.y, goal.y) + 1) * stride
+		var left := mini(here.x, goal.x)
+		var right := maxi(here.x, goal.x) + 1
+		if blocked_prefix[lower + right] - blocked_prefix[lower + left] == blocked_prefix[upper + right] - blocked_prefix[upper + left]:
+			return true
+		if here.x == goal.x or here.y == goal.y:
+			return false
 	var delta := Vector2(b.x - a.x, b.z - a.z)
 	var step := Vector2i(signf(delta.x), signf(delta.y))
 	var tx := (here.x + (1 if step.x > 0 else 0) - a.x) / delta.x if step.x != 0 else INF
@@ -585,21 +653,25 @@ func line_clear(a: Vector3, b: Vector3, mounted := false, ranged := false) -> bo
 			var x := here + Vector2i(step.x, 0)
 			var z := here + Vector2i(0, step.y)
 			next += step
-			if not can_cross(here, x, mounted, ranged) or not can_cross(here, z, mounted, ranged):
-				return false
-			if not can_cross(x, next, mounted, ranged) or not can_cross(z, next, mounted, ranged):
-				return false
+			if flat:
+				if walkable_cells[x.y * width + x.x] == 0 or walkable_cells[z.y * width + z.x] == 0 or walkable_cells[next.y * width + next.x] == 0:
+					return false
+			else:
+				if not can_cross(here, x, mounted, ranged) or not can_cross(here, z, mounted, ranged):
+					return false
+				if not can_cross(x, next, mounted, ranged) or not can_cross(z, next, mounted, ranged):
+					return false
 			tx += dx
 			tz += dz
 		elif tx < tz:
 			next.x += step.x
 			tx += dx
-			if not can_cross(here, next, mounted, ranged):
+			if not (walkable_cells[next.y * width + next.x] != 0 if flat else can_cross(here, next, mounted, ranged)):
 				return false
 		else:
 			next.y += step.y
 			tz += dz
-			if not can_cross(here, next, mounted, ranged):
+			if not (walkable_cells[next.y * width + next.x] != 0 if flat else can_cross(here, next, mounted, ranged)):
 				return false
 		here = next
 	return true
@@ -822,7 +894,7 @@ func direction(a: Vector3, b: Vector3, cave: bool = false, mounted := false, cli
 	var to := tile(b)
 	if not walkable(from) or not walkable(to):
 		return Vector3.ZERO
-	if Vector2(a.x - b.x, a.z - b.z).length_squared() <= float(cfg.direct_path_radius) ** 2 and line_clear(a, b, mounted):
+	if Vector2(a.x - b.x, a.z - b.z).length_squared() <= direct_path_sq and line_clear(a, b, mounted):
 		return Vector3(b.x - a.x, 0, b.z - a.z).limit_length(1.0)
 	var f := field_at(index(to), cave, mounted, climb)
 	var i := index(from)
@@ -852,6 +924,7 @@ func change(rect: Array, open: bool, at: float, reason: String) -> void:
 			changed.append(i)
 	if changed.is_empty():
 		return
+	refresh_walkability()
 	refresh_mounted_cells()
 	# 拓扑改变后丢弃未使用的预热场，首次使用仍等价于当时完整构建。
 	prebuilt.clear()

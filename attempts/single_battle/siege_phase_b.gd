@@ -2,8 +2,11 @@ extends RefCounted
 ## 四种亡灵的专属行为、冥火弹和攻城。
 
 const Soldier := preload("siege_unit.gd")
+const Map := preload("siege_map.gd")
+const NO_RECT: Array = []
 
 var main
+var terrain: Map
 var cfg := {}
 var enabled := false
 var analysis := false
@@ -13,16 +16,24 @@ var assassinations: Array = []
 var detections: Array = []
 var route_choices := {}
 var phase_peaks := {}
+var peaks_dirty := true
+var sampled_phase := ""
+var structure_rects := {}
+var attack_range: float
 var climb_transits := 0
 
 func setup(world) -> void:
 	main = world
+	terrain = world.terrain
+	attack_range = float(world.params.structures.attack_range)
+	structure_rects = {"gate": world.params.map.gate_rect, "weak": world.params.map.weak_rect}
 	cfg = main.params.get("phase_b", {})
 	enabled = cfg.get("enabled", false)
 	analysis = enabled or main.params.get("analysis", {}).get("enabled", false)
 	if enabled and cfg.get("walls", true):
 		for wall in cfg.breakable_walls:
 			walls[wall.id] = {"rect": wall.rect, "hp": float(wall.hp), "max_hp": float(wall.hp), "broken": false}
+			structure_rects[wall.id] = wall.rect
 			main.structure_work[wall.id] = {"started_at": -1.0, "breached_at": -1.0, "active_seconds": 0.0, "attacker_seconds": 0.0}
 	if analysis:
 		for kind in ["ghost", "assassin", "giant", "lich"]:
@@ -359,28 +370,38 @@ func killed(victim, source) -> void:
 		if source.kind == "assassin" and victim.kind in ["archer", "priest"]:
 			assassinations.append({"time": snappedf(main.time, 0.001), "unit": source.id, "victim": victim.id, "kind": victim.kind})
 
-func at_structure(u) -> bool:
-	var world = u.main
-	var rect: Array = []
-	if u.objective == "gate" and not world.terrain.gate_open: rect = world.params.map.gate_rect
-	elif u.objective == "weak" and not world.terrain.weak_broken: rect = world.params.map.weak_rect
-	elif walls.has(u.objective) and not walls[u.objective].broken: rect = walls[u.objective].rect
-	if rect.is_empty(): return false
-	var p := Vector2(clampf(u.nav_pos.x, rect[0], rect[0] + rect[2]), clampf(u.nav_pos.z, rect[1], rect[1] + rect[3]))
-	return Vector2(u.nav_pos.x, u.nav_pos.z).distance_to(p) <= float(world.params.structures.attack_range) and world.terrain.line_clear(u.nav_pos, Vector3(p.x, 0, p.y).move_toward(u.nav_pos, 0.001))
+func at_structure(u: Soldier) -> bool:
+	var objective := u.objective
+	var rect: Array = structure_rects.get(objective, NO_RECT)
+	if rect.is_empty():
+		return false
+	if objective == "gate":
+		if terrain.gate_open:
+			return false
+	elif objective == "weak":
+		if terrain.weak_broken:
+			return false
+	elif walls[objective].broken:
+		return false
+	var pos := u.nav_pos
+	var p := Vector2(clampf(pos.x, rect[0], rect[0] + rect[2]), clampf(pos.z, rect[1], rect[1] + rect[3]))
+	return Vector2(pos.x, pos.z).distance_to(p) <= attack_range and terrain.line_clear(pos, Vector3(p.x, 0, p.y).move_toward(pos, 0.001))
 
 func attack_structures(dt: float) -> void:
 	var targets := {"gate": {"rect": main.params.map.gate_rect, "hp": main.gate_hp, "broken": main.terrain.gate_open}, "weak": {"rect": main.params.map.weak_rect, "hp": main.weak_hp, "broken": main.terrain.weak_broken}}
 	targets.merge(walls)
+	var units: Array = main.sides[0].units
+	var now: float = main.time
+	var chase := float(main.params.combat.chase_radius)
 	for id in targets:
 		var wall: Dictionary = targets[id]
 		if wall.broken:
 			continue
 		var attackers: Array = []
-		for u: Soldier in main.sides[0].units:
-			if not u.targetable() or u.kind == "lich" or u.objective != id or main.time < maxf(u.stun_until, u.rise_until):
+		for u: Soldier in units:
+			if u.objective != id or not u.targetable() or u.kind == "lich" or now < maxf(u.stun_until, u.rise_until):
 				continue
-			if u.kind != "giant" and u.enemy_dist < float(main.params.combat.chase_radius):
+			if u.kind != "giant" and u.enemy_dist < chase:
 				continue
 			if at_structure(u):
 				attackers.append(u)
@@ -423,6 +444,10 @@ func sample_peaks() -> void:
 		return
 	var progress: float = main.time / float(main.params.simulation.night_seconds)
 	var phase := "retreat" if main.retreat_started else "early" if progress < 0.4 else "middle" if progress < 0.8 else "late"
+	if not peaks_dirty and phase == sampled_phase:
+		return
+	peaks_dirty = false
+	sampled_phase = phase
 	var record: Dictionary = phase_peaks[phase]
 	var attackers := 0
 	var defenders := 0

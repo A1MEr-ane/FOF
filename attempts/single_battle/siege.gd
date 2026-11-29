@@ -39,7 +39,11 @@ var recovery_events: Array = []
 var retreat_skipped := false
 var rally_serial := 0
 var rally_members: Array = []
-var params: Dictionary
+var params: Dictionary:
+	set(value):
+		params = value
+		combat = value.combat
+		sense_steps = int(combat.get("sense_steps", ceili(float(combat.sense_seconds) / float(value.simulation.step))))
 var args := {}
 var terrain := Map.new()
 var director := Director.new()
@@ -49,10 +53,11 @@ var sim_rng := RandomNumberGenerator.new()
 var art_rng := RandomNumberGenerator.new()
 var units: Array = []
 var sides: Array = [{"units": []}, {"units": []}]
-var spatial := {}
 var fine_spatial := Spatial.new()
-var spatial_counts := [0, 0]
-var spatial_max_radius := [0.0, 0.0]
+var spatial_stale := true
+var combat: Dictionary
+var sense_steps: int
+var sense_phase := 0
 var zones := {}
 var seed_value := 7
 var strategy := "manual"
@@ -111,11 +116,10 @@ func _ready() -> void:
 	if not loaded is Dictionary:
 		fail("默认参数无法读取")
 		return
-	params = loaded
 	var terrain_args := args
 	if args.has("graybox") and not args.has("terrain"):
 		terrain_args = {}
-	var terrain_error := BattleAssets.apply_terrain(params, terrain_args)
+	var terrain_error := BattleAssets.apply_terrain(loaded, terrain_args)
 	if not terrain_error.is_empty():
 		fail(terrain_error)
 		return
@@ -124,7 +128,8 @@ func _ready() -> void:
 		if not override is Dictionary:
 			fail("--params 必须指向有效 JSON 对象")
 			return
-		merge_params(params, override)
+		merge_params(loaded, override)
+	params = loaded
 	if not validate_params():
 		return
 	seed_value = int(args.get("seed", "7"))
@@ -285,12 +290,13 @@ func _process(delta: float) -> void:
 
 func simulate() -> void:
 	step_number += 1
-	time = step_number * float(params.simulation.step)
+	var dt := float(params.simulation.step)
+	time = step_number * dt
 	State.now = time
-	State.dt = float(params.simulation.step)
+	State.dt = dt
 	if finished:
 		return
-	var dt := float(params.simulation.step)
+	sense_phase = step_number % sense_steps
 	if outcome == Outcome.ACTIVE:
 		regenerate(dt)
 		if manual_deploy_held and time >= next_manual_deploy:
@@ -326,8 +332,9 @@ func simulate() -> void:
 		u.previous_pos = u.nav_pos
 		u.tick(dt)
 		fine_spatial.moved(u)
-		observe_route(u)
-	rebuild_spatial()
+		if u.faction == 0 and u.alive:
+			observe_route(u)
+	spatial_stale = true
 	phase_b.sample_peaks()
 	if outcome == Outcome.ACTIVE:
 		attack_structures(dt)
@@ -353,6 +360,8 @@ func queue_input(command: String, pos := Vector3.ZERO) -> void:
 	pending_inputs.append({"command": command, "pos": pos, "kind": selected_kind})
 
 func apply_inputs() -> void:
+	if pending_inputs.is_empty():
+		return
 	var commands := pending_inputs.duplicate()
 	pending_inputs.clear()
 	for input in commands:
@@ -383,15 +392,15 @@ func record_contact(ghost, defender) -> void:
 	if record.first_contact == null:
 		record.first_contact = {"at": snappedf(time, 0.001), "travel_seconds": snappedf(time - ghost.spawn_time, 0.001), "unit": ghost.id}
 
-func observe_route(u) -> void:
-	if u.faction != 0 or not u.alive:
-		return
-	if not route_observations.has(u.initial_route):
-		route_observations[u.initial_route] = {"first_contact": null, "first_keep_arrival": null}
-	var record: Dictionary = route_observations[u.initial_route]
-	if u.enemy != null:
-		var reach: float = u.enemy.ranged_reach(u) if u.enemy.kind == "archer" else float(params.combat.chase_radius)
-		if u.enemy_dist <= reach and (u.enemy.kind == "archer" or terrain.line_clear(u.nav_pos, u.enemy.nav_pos)):
+func observe_route(u: Soldier) -> void:
+	var record = route_observations.get(u.initial_route)
+	if record == null:
+		record = {"first_contact": null, "first_keep_arrival": null}
+		route_observations[u.initial_route] = record
+	if record.first_contact == null and u.enemy != null:
+		var archer: bool = u.enemy.kind == "archer"
+		var reach: float = u.enemy.ranged_reach(u) if archer else float(combat.chase_radius)
+		if u.enemy_dist <= reach and (archer or terrain.line_clear(u.nav_pos, u.enemy.nav_pos)):
 			record_contact(u, u.enemy)
 	if record.first_keep_arrival == null and terrain.zone_at(u.nav_pos) == "keep":
 		record.first_keep_arrival = {"at": snappedf(time, 0.001), "travel_seconds": snappedf(time - u.spawn_time, 0.001), "unit": u.id}
@@ -418,6 +427,8 @@ func spawn(kind: String, faction: int, pos: Vector3, zone: String, victory_eligi
 	units.append(u)
 	sides[faction].units.append(u)
 	spawned[faction] += 1
+	phase_b.peaks_dirty = true
+	spatial_stale = true
 	hooks.publish("spawn", {"unit": u, "step": step_number})
 	return u
 
@@ -697,32 +708,7 @@ func approach_structure(u, rect: Array) -> Dictionary:
 	return approach
 
 func should_queue(u: Soldier) -> bool:
-	var ahead := u.walk_dir.normalized()
-	if ahead == Vector3.ZERO or spatial_counts[u.faction] == 0:
-		return false
-	var slack := float(params.combat.contact_slack)
-	# A blocker fits inside this forward rectangle. Its diagonal bounds the fine grid search.
-	var widest := absf(u.radius) + float(spatial_max_radius[u.faction])
-	var search := minf(1.0, Vector2(widest + maxf(0.0, slack), widest).length() + 0.00001)
-	var friends := fine_spatial.query(u.nav_pos, search, u.faction, true, false, 1.0) if fine_spatial.coarse_size > 1.0 else nearby(u.nav_pos, 1.0, u.faction)
-	for friend: Soldier in friends:
-		if friend == u:
-			continue
-		var offset: Vector3 = friend.nav_pos - u.nav_pos
-		offset.y = 0
-		var along := offset.dot(ahead)
-		var reach := u.radius + friend.radius
-		if along <= 0 or along > reach + slack:
-			continue
-		if (offset - ahead * along).length_squared() >= reach ** 2 or not terrain.line_clear(u.nav_pos, friend.nav_pos):
-			continue
-		if terrain.tile(u.slot) == terrain.tile(friend.slot):
-			var remaining: float = u.distance_to(u.slot)
-			var friend_remaining: float = friend.distance_to(u.slot)
-			if friend_remaining > remaining or (is_equal_approx(friend_remaining, remaining) and friend.id > u.id):
-				continue
-		return true
-	return false
+	return fine_spatial.blocks_movement(u, terrain, float(combat.contact_slack))
 
 func retreat_direction(u, shortest: Vector3) -> Vector3:
 	var attackers: Array = nearby(u.nav_pos, float(params.combat.chase_radius), 0)
@@ -751,46 +737,36 @@ func retreat_direction(u, shortest: Vector3) -> Vector3:
 	return direction.limit_length(1.0) if best != next else shortest
 
 func rebuild_spatial() -> void:
-	spatial.clear()
-	spatial_counts = [0, 0]
-	spatial_max_radius = [0.0, 0.0]
-	var size := float(params.combat.spatial_cell_size)
-	for u: Soldier in units:
-		if not u.targetable():
-			continue
-		var key := Vector3i(floori(u.nav_pos.x / size), u.faction, floori(u.nav_pos.z / size))
-		if not spatial.has(key):
-			spatial[key] = []
-		spatial[key].append(u)
-		spatial_counts[u.faction] += 1
-		spatial_max_radius[u.faction] = maxf(spatial_max_radius[u.faction], absf(u.radius))
-	fine_spatial.rebuild(units, float(params.combat.get("near_cell_size", 1.0)), size)
+	fine_spatial.rebuild(units, float(combat.get("near_cell_size", 1.0)), float(combat.spatial_cell_size))
+	spatial_stale = false
 
 func nearby(p: Vector3, radius: float, faction: int) -> Array:
-	if spatial_counts[faction] == 0:
+	if spatial_stale:
+		rebuild_spatial()
+	if fine_spatial.counts[faction] == 0:
 		return []
-	if radius < float(params.combat.spatial_cell_size):
+	var size := fine_spatial.coarse_size
+	if radius < size:
 		return fine_spatial.query(p, radius, faction)
 	var out: Array = []
-	var size := float(params.combat.spatial_cell_size)
+	var bins := fine_spatial.coarse_bins
+	var radius_sq := radius * radius
 	for z in range(floori((p.z - radius) / size), floori((p.z + radius) / size) + 1):
 		for x in range(floori((p.x - radius) / size), floori((p.x + radius) / size) + 1):
-			for u: Soldier in spatial.get(Vector3i(x, faction, z), NO_UNITS):
-				if u.targetable() and Vector2(u.nav_pos.x - p.x, u.nav_pos.z - p.z).length_squared() <= radius * radius:
+			for u: Soldier in bins.get(Vector3i(x, faction, z), NO_UNITS):
+				var q := u.nav_pos
+				if u.targetable() and Vector2(q.x - p.x, q.z - p.z).length_squared() <= radius_sq:
 					out.append(u)
 	return out
 
 func nearby_count(p: Vector3, radius: float, faction: int) -> int:
-	if spatial_counts[faction] == 0:
+	if spatial_stale:
+		rebuild_spatial()
+	if fine_spatial.counts[faction] == 0:
 		return 0
-	if radius < float(params.combat.spatial_cell_size):
+	if radius < fine_spatial.coarse_size:
 		return fine_spatial.count(p, radius, faction)
 	return nearby(p, radius, faction).size()
-
-func adjacent_units(u, radius: float) -> Array:
-	if fine_spatial.keys.size() != units.size():
-		return u.squad.units
-	return fine_spatial.candidates(u.nav_pos, radius, u.faction, u.squad.units)
 
 func enemy_score(u: Soldier, enemy: Soldier) -> float:
 	var score := phase_b.enemy_score(u, enemy)
@@ -798,37 +774,60 @@ func enemy_score(u: Soldier, enemy: Soldier) -> float:
 		score -= float(params.combat.chase_radius)
 	return score
 
-func nearest_enemy(u: Soldier, radius: float = -1) -> Soldier:
-	var best: Soldier
-	var distance: float = u.sense_range() if radius < 0 else radius
+func nearest_enemy(u: Soldier, radius: float = -1, visible_target: Soldier = null) -> Soldier:
+	if spatial_stale:
+		rebuild_spatial()
+	var best := visible_target
+	var distance := u.sight_range if radius < 0 else radius
 	var faction: int = 1 - u.faction
-	if spatial_counts[faction] == 0:
+	if fine_spatial.counts[faction] == 0:
 		return best
-	var p: Vector3 = u.nav_pos
-	var size := float(params.combat.spatial_cell_size)
-	var best_score := INF
-	var radius_sq := distance * distance
-	for z in range(floori((p.z - distance) / size), floori((p.z + distance) / size) + 1):
-		for x in range(floori((p.x - distance) / size), floori((p.x + distance) / size) + 1):
-			for e: Soldier in spatial.get(Vector3i(x, faction, z), NO_UNITS):
-				if not e.targetable():
-					continue
-				var delta := Vector2(e.nav_pos.x - p.x, e.nav_pos.z - p.z)
+	var p := u.nav_pos
+	var size := fine_spatial.coarse_size
+	var bins := fine_spatial.coarse_bins
+	var focus_archers := u.faction == 0 and phase_b.analysis and u.focus_archers
+	var focus_range := float(params.brain.idle_enemy_distance) if focus_archers else 0.0
+	var value_bonus := float(params.targeting.values.archer) * float(params.targeting.value_weight) if focus_archers else 0.0
+	var cavalry := u.kind == "cavalry"
+	var cavalry_bonus := float(combat.chase_radius) if cavalry else 0.0
+	var best_score := enemy_score(u, best) if best != null else INF
+	var best_id := best.id if best != null else units.size()
+	# 距离下界仍允许所有加权分数和等分 ID 决胜。
+	var max_bonus := maxf(0.0, value_bonus) + maxf(0.0, cavalry_bonus) + 0.00001
+	var search := minf(distance, best_score + max_bonus)
+	var radius_sq := search * search
+	var low := Vector2i(floori((p.x - search) / size), floori((p.z - search) / size)).max(fine_spatial.coarse_min[faction])
+	var high := Vector2i(floori((p.x + search) / size), floori((p.z + search) / size)).min(fine_spatial.coarse_max[faction])
+	for z in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			for e: Soldier in bins.get(Vector3i(x, faction, z), NO_UNITS):
+				var q := e.nav_pos
+				var delta := Vector2(q.x - p.x, q.z - p.z)
 				if delta.length_squared() > radius_sq:
 					continue
-				var score := enemy_score(u, e)
-				if (score < best_score or (score == best_score and e.id < best.id)) and u.can_see_enemy(e):
+				var raw_distance := delta.length()
+				var score := raw_distance
+				if focus_archers and score <= focus_range and (e.kind == "archer" or e.kind == "priest"):
+					score -= value_bonus
+				if cavalry and e.wants_to_move and not e.in_combat():
+					score -= cavalry_bonus
+				if (score < best_score or (score == best_score and e.id < best_id)) and u.can_see_enemy(e, raw_distance):
 					best_score = score
+					best_id = e.id
 					best = e
+					var bound := minf(distance, score + max_bonus)
+					radius_sq = bound * bound
 	return best
 
 func separation(u: Soldier) -> Vector3:
+	var radius := float(combat.separation_radius)
+	var slack := float(combat.contact_slack)
+	var strength := float(combat.separation_strength)
+	var max_speed := float(combat.max_separation_speed)
+	if radius < fine_spatial.coarse_size:
+		return fine_spatial.separate(u, terrain, radius, slack, strength).limit_length(max_speed)
 	var v := Vector3.ZERO
-	var p: Vector3 = u.nav_pos
-	var radius := float(params.combat.separation_radius)
-	var slack := float(params.combat.contact_slack)
-	var strength := float(params.combat.separation_strength)
-	# 细网格缩小候选，按原粗格快照顺序累计，保留浮点加法顺序。
+	var p := u.nav_pos
 	for faction in 2:
 		for other: Soldier in nearby(p, radius, faction):
 			if other == u:
@@ -840,7 +839,7 @@ func separation(u: Soldier) -> Vector3:
 			var desired := u.radius + other.radius + slack
 			if d < desired and (terrain.level_height <= 0 or terrain.line_clear(p, q)):
 				v += (delta.normalized() if d > 0.000001 else Vector3.RIGHT * (1 if u.id > other.id else -1)) * (desired - d) * strength
-	return v.limit_length(float(params.combat.max_separation_speed))
+	return v.limit_length(max_speed)
 
 func attack_structures(dt: float) -> void:
 	if phase_b.enabled:
@@ -1071,7 +1070,6 @@ func _exit_tree() -> void:
 		u.dispose()
 	for side in sides:
 		side.units.clear()
-	spatial.clear()
 	fine_spatial.clear()
 	units.clear()
 	director.main = null
