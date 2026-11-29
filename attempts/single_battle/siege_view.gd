@@ -9,6 +9,8 @@ const INK := Color("#131c2a")
 const GOLD := Color("#c6aa74")
 const TEXT := Color("#ece5d5")
 const FIRE := Color("#67dbb8")
+const EDGE := Color("#8bb8a8")
+const OVERVIEW_ZONES := ["keep", "plaza", "coast"]
 const CARDS := [
 	["ghost", "普通丧尸", "残躯再起"],
 	["assassin", "暗影刺客", "潜行背刺"],
@@ -33,7 +35,10 @@ var hint: Label
 var unit_cards := {}
 var zone_markers := {}
 var reinforcement_markers := {}
+var gate_marker: Label
+var map_label_exclusions: Array[Control] = []
 var deployment_line: MeshInstance3D
+var card_selected := false
 var rejected_cursor: Label
 var pan_button := MOUSE_BUTTON_NONE
 var pan_start := Vector2.ZERO
@@ -52,7 +57,7 @@ var shot_times: Array = []
 var shot_index := 0
 var shot_pending := false
 var screenshot_dir := ""
-var zoom_capture := false
+var capture_preset := ""
 
 func setup(world) -> void:
 	main = world
@@ -69,10 +74,6 @@ func setup(world) -> void:
 	field = PaintedField.new()
 	add_child(field)
 	field.setup(main)
-	for id in observer.ids:
-		var marker := world_label(40)
-		marker.position = ground(main.zone_point(id)) + Vector3.UP * 2.7
-		zone_markers[id] = marker
 	deployment_line = build_deployment_line()
 	sprites.setup()
 	preview = ring(FIRE, 1.0)
@@ -80,11 +81,21 @@ func setup(world) -> void:
 	for name in ["frenzy", "weakness"]:
 		markers[name] = ring(effect_color(name), float(main.params.spell[name].radius))
 	build_ui()
+	gate_marker = map_label(17)
+	gate_marker.text = "城门"
+	for id in observer.ids:
+		zone_markers[id] = map_label(17)
 	get_window().focus_exited.connect(cancel_pointer_actions)
 	if main.capture_mode:
-		zoom_capture = str(main.args.capture) == "t90"
-		shot_times = [10, 10, 10] if zoom_capture else main.params.view.shot_times
-		var default_dir := "res://shots/t90" if zoom_capture else "res://shots/t86"
+		capture_preset = str(main.args.capture)
+		var default_dir := "res://shots/t86"
+		shot_times = main.params.view.shot_times
+		if capture_preset == "t90":
+			shot_times = [10, 10, 10]
+			default_dir = "res://shots/t90"
+		elif capture_preset == "t93":
+			shot_times = [0, 0, 0]
+			default_dir = "res://shots/t93"
 		screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path(default_dir)))
 		var error := DirAccess.make_dir_recursive_absolute(screenshot_dir)
 		if error != OK:
@@ -170,6 +181,7 @@ func build_ui() -> void:
 	end_panel.hide()
 	if watch:
 		footer.hide()
+	map_label_exclusions.assign([header, footer, end_panel])
 
 func make_theme() -> Theme:
 	var theme := Theme.new()
@@ -241,12 +253,14 @@ func select_kind(kind: String) -> void:
 	if main.phase_b.available(kind):
 		main.selected_kind = kind
 		command = Command.DEPLOY
+		card_selected = true
 
 func select_command(value: Command) -> void:
 	cancel_deploy()
 	var button := rally_button if value == Command.RALLY else spell_button
 	if not button.disabled:
 		command = Command.DEPLOY if command == value else value
+		card_selected = false
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and not event.pressed:
@@ -255,6 +269,7 @@ func _input(event: InputEvent) -> void:
 		elif pan_button != MOUSE_BUTTON_NONE and event.button_index == pan_button:
 			if pan_button == MOUSE_BUTTON_RIGHT and not panning:
 				command = Command.DEPLOY
+				card_selected = false
 				cancel_deploy()
 			pan_button = MOUSE_BUTTON_NONE
 			panning = false
@@ -273,6 +288,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.physical_keycode:
 			KEY_ESCAPE:
 				command = Command.DEPLOY
+				card_selected = false
 				cancel_deploy()
 			KEY_R: restart()
 			KEY_F: select_command(Command.RALLY)
@@ -382,9 +398,13 @@ func refresh(alpha := 1.0) -> void:
 	field.sync()
 	refresh_units(alpha)
 	refresh_effects()
-	refresh_world_markers()
 	refresh_hud()
-	deployment_line.visible = (can_play() and command == Command.DEPLOY) or zoom_capture
+	refresh_world_markers()
+	var deploying: bool = (can_play() and command == Command.DEPLOY and (card_selected or main.manual_deploy_held))
+	deploying = deploying or capture_preset == "t90"
+	deployment_line.visible = can_play() or deploying
+	deployment_line.material_override.albedo_color = Color(EDGE, 0.76 if deploying else 0.045)
+	field.show_deployment_shade(deploying)
 	rally_ring.visible = main.rally_until > main.time and main.outcome == main.Outcome.ACTIVE
 	rally_ring.position = ground(main.rally_pos) + Vector3.UP * 0.07
 	for name in markers:
@@ -405,7 +425,7 @@ func refresh_hud() -> void:
 	for kind in unit_cards:
 		var button: Button = unit_cards[kind]
 		button.disabled = not interactive or not main.phase_b.available(kind) or main.fire < main.phase_b.cost(kind)
-		button.set_pressed_no_signal(command == Command.DEPLOY and kind == main.selected_kind)
+		button.set_pressed_no_signal(command == Command.DEPLOY and card_selected and kind == main.selected_kind)
 	rally_button.set_pressed_no_signal(command == Command.RALLY)
 	rally_button.disabled = not interactive or main.fire < float(main.params.economy.rally_cost)
 	var name: String = main.params.spell.active
@@ -429,78 +449,109 @@ func refresh_hud() -> void:
 func build_deployment_line() -> MeshInstance3D:
 	var mesh := InkMesh.new()
 	var line: PackedVector2Array = main.terrain.deployment_line
-	var drew_segment := false
+	var inner := InkMesh.inset(line, 0.12)
+	var outer := InkMesh.inset(line, -0.12)
 	for i in line.size():
-		var start := line[i]
-		var end := line[(i + 1) % line.size()]
-		var length := start.distance_to(end)
-		var direction := (end - start) / length
-		var side := Vector3(-direction.y, 0, direction.x) * 0.10
-		for dash in ceili(length / 1.1):
-			for part in 3:
-				var from := float(dash) * 1.1 + float(part) * 0.22
-				if from >= length:
-					break
-				var a := start + direction * from
-				var b := start + direction * minf(from + 0.22, length)
-				var p := Vector3(a.x, 0, a.y)
-				var q := Vector3(b.x, 0, b.y)
-				if not main.terrain.is_land_at((p + q) * 0.5):
-					continue
-				p = ground(p) + Vector3.UP * 0.08
-				q = ground(q) + Vector3.UP * 0.08
-				mesh.quad(p - side, p + side, q + side, q - side, Color.WHITE)
-				drew_segment = true
-	if drew_segment:
-		return mesh.instance(self, "Deployment line", PaintedField.solid(FIRE))
-	var empty := MeshInstance3D.new()
-	add_child(empty)
-	return empty
+		var j := (i + 1) % line.size()
+		var steps := maxi(1, ceili(line[i].distance_to(line[j]) * 4.0))
+		var a := edge_point(inner[i])
+		var b := edge_point(outer[i])
+		for step in range(1, steps + 1):
+			var t := float(step) / steps
+			var c := edge_point(outer[i].lerp(outer[j], t))
+			var d := edge_point(inner[i].lerp(inner[j], t))
+			mesh.quad(a, b, c, d, Color.WHITE)
+			a = d
+			b = c
+	var material := PaintedField.solid(EDGE)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.render_priority = 1
+	var instance := mesh.instance(self, "Deployment line", material)
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return instance
 
-func world_label(font_size: int) -> Label3D:
-	var marker := Label3D.new()
-	marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	marker.no_depth_test = true
-	marker.pixel_size = 0.018
-	marker.font_size = font_size
-	marker.outline_size = 10
-	marker.outline_modulate = INK
-	add_child(marker)
+func edge_point(point: Vector2) -> Vector3:
+	return ground(Vector3(point.x, 0, point.y)) + Vector3.UP * 0.08
+
+func map_label(font_size: int) -> Label:
+	var marker := label_to(interface, "", font_size)
+	marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	marker.add_theme_color_override("font_outline_color", INK)
+	marker.add_theme_constant_override("outline_size", 5)
 	return marker
 
-func refresh_world_markers() -> void:
-	for id in observer.ids:
-		var marker: Label3D = zone_markers[id]
-		var count: Array = observer.counts[id]
-		var alert: Dictionary = observer.latest.get(id, {})
-		var status := "%s · 亡%d / 守%d" % [observer.zone_status(id), count[0], count[1]]
-		var caption := "%s\n%s" % [observer.labels[id], status]
-		if not alert.is_empty():
-			caption += "\n" + str(alert.message)
-		marker.text = caption
-		marker.modulate = GOLD if not alert.is_empty() else (FIRE if main.zones[id].owner == "ghost" else TEXT)
+func place_map_label(marker: Label, anchor: Vector3, opacity: float, occupied: Array[Rect2]) -> void:
+	marker.hide()
+	if opacity <= 0.0:
+		return
+	var extent := marker.get_minimum_size()
+	var bounds := Rect2((camera.unproject_position(anchor) - extent * 0.5).round(), extent)
+	var padded := bounds.grow(4.0)
+	if not get_viewport().get_visible_rect().encloses(padded):
+		return
+	for higher_priority in occupied:
+		if higher_priority.intersects(padded):
+			return
+	occupied.append(padded)
+	marker.position = bounds.position
+	marker.size = extent
+	marker.modulate.a = opacity
+	marker.show()
 
+func refresh_world_markers() -> void:
+	var zoom := 1.0 - (camera.size - camera.closest_size) / maxf(camera.full_size - camera.closest_size, 0.001)
+	var secondary_opacity := smoothstep(0.20, 0.45, zoom)
+	var occupied: Array[Rect2] = []
+	for control in map_label_exclusions:
+		if control.visible:
+			occupied.append(control.get_global_rect())
+	var gate: Array = main.params.map.gate_rect
+	var gate_center := Vector3(gate[0] + gate[2] * 0.5, 0, gate[1] + gate[3] * 0.5)
+	place_map_label(gate_marker, ground(gate_center) + Vector3.UP * 2.5, 1.0, occupied)
+	for id in OVERVIEW_ZONES:
+		if zone_markers.has(id):
+			place_zone_label(id, zoom, 1.0, occupied)
+	for id in observer.ids:
+		if id not in OVERVIEW_ZONES:
+			place_zone_label(id, zoom, secondary_opacity, occupied)
 	for marker in reinforcement_markers.values():
 		marker.hide()
+	if secondary_opacity <= 0.0:
+		return
+	var seen := {}
 	for u in main.sides[1].units:
 		if not u.targetable() or not u.marching or u.retreating:
 			continue
 		var route: String = u.mission_from + ":" + u.assigned
-		if not reinforcement_markers.has(route):
-			var label := world_label(39)
-			label.modulate = Color("#ffcf75")
-			reinforcement_markers[route] = label
-		var marker: Label3D = reinforcement_markers[route]
-		if marker.visible and not marker.text.is_empty():
+		if seen.has(route):
 			continue
+		seen[route] = true
+		if not reinforcement_markers.has(route):
+			var label := map_label(15)
+			label.add_theme_color_override("font_color", Color("#ffcf75"))
+			reinforcement_markers[route] = label
+		var marker: Label = reinforcement_markers[route]
 		var p: Vector3 = u.nav_pos if u.cave_until < 0.0 else u.cave_exit
 		var goal: Vector3 = main.zone_point(u.assigned)
 		var direction := Vector3(goal.x - p.x, 0, goal.z - p.z)
 		var aim := Vector2(direction.dot(camera.basis.x), -direction.dot(camera.basis.y)).angle()
 		var arrow: String = ["→", "↘", "↓", "↙", "←", "↖", "↑", "↗"][posmod(roundi(aim / (PI * 0.25)), 8)]
 		marker.text = "%s 增援赴%s" % [arrow, observer.labels[u.assigned]]
-		marker.position = ground(p) + Vector3.UP * 2.1
-		marker.show()
+		place_map_label(marker, ground(p) + Vector3.UP * 2.1, secondary_opacity, occupied)
+
+func place_zone_label(id: String, zoom: float, opacity: float, occupied: Array[Rect2]) -> void:
+	var marker: Label = zone_markers[id]
+	var alert: Dictionary = observer.latest.get(id, {})
+	var caption: String = observer.labels[id]
+	if zoom >= 0.42:
+		var count: Array = observer.counts[id]
+		caption += "\n%s · 亡%d / 守%d" % [observer.zone_status(id), count[0], count[1]]
+		if zoom >= 0.65 and not alert.is_empty():
+			caption += "\n" + str(alert.message)
+	marker.text = caption
+	marker.add_theme_color_override("font_color", GOLD if not alert.is_empty() else (FIRE if main.zones[id].owner == "ghost" else TEXT))
+	place_map_label(marker, ground(main.zone_point(id)) + Vector3.UP * 2.7, opacity, occupied)
 
 func refresh_units(alpha: float) -> void:
 	for u in main.units:
@@ -666,7 +717,13 @@ func capture_if_due() -> void:
 	if not next_shot_due():
 		return
 	shot_pending = true
-	if zoom_capture and shot_index > 0:
+	if capture_preset == "t93":
+		if shot_index == 1:
+			select_kind("ghost")
+		elif shot_index == 2:
+			camera.set_pose(camera.focus, lerpf(camera.full_size, camera.closest_size, 0.48))
+		refresh()
+	elif capture_preset == "t90" and shot_index > 0:
 		var point := camera.focus
 		for u in main.sides[0].units:
 			if u.kind == "ghost" and u.targetable():
@@ -674,10 +731,13 @@ func capture_if_due() -> void:
 				break
 		var zoom := lerpf(camera.closest_size, camera.full_size, 0.40) if shot_index == 1 else camera.closest_size
 		camera.set_pose(point, zoom)
+		refresh_world_markers()
 	await RenderingServer.frame_post_draw
 	var name := "battle_seed%d_%03d.png" % [main.seed_value, int(shot_times[shot_index])]
-	if zoom_capture:
+	if capture_preset == "t90":
 		name = ["01-full-map.png", "02-mid-zoom.png", "03-close-zoom.png"][shot_index]
+	elif capture_preset == "t93":
+		name = ["01-full-map.png", "02-full-map-deploying.png", "03-mid-zoom.png"][shot_index]
 	var path := screenshot_dir.path_join(name)
 	var image := get_viewport().get_texture().get_image()
 	if image == null or image.is_empty() or image.save_png(path) != OK:
@@ -687,5 +747,5 @@ func capture_if_due() -> void:
 	print("SHOT " + path)
 	shot_index += 1
 	shot_pending = false
-	if zoom_capture and shot_index == shot_times.size():
+	if capture_preset in ["t90", "t93"] and shot_index == shot_times.size():
 		get_tree().quit()
