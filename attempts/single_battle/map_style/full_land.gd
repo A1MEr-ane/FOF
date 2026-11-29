@@ -7,17 +7,19 @@ const Palette := preload("mesh_palette.gd")
 const GroundShader := preload("full_ground.gdshader")
 const WaterShader := preload("full_water.gdshader")
 
-const WATER_Y := 0.10
 const FIELD_ORIGIN := Vector2(-4, -4)
 const FIELD_SIZE := Vector2(64, 56)
 const FIELD_PIXELS := Vector2i(384, 336)
 const SHORE_REACH := 4.0
-const SHADE := Color(0.35, 0.34, 0.82)
-const MOON := Color(1.02, 1.06, 1.38)
-const GRASS := Color("#568b79")
-const DIRT := Color("#a38273")
-const PAVERS := Color("#8c8ba4")
+const SHADE := Color(0.49, 0.47, 0.83)
+const MOON := Color(1.08, 1.06, 1.13)
+const GRASS := Color("#526f91")
+const PAVERS := Color("#9495a9")
 
+var water_y: float
+var ground_mesh: MeshInstance3D
+var paving_mesh: MeshInstance3D
+var water_mesh: MeshInstance3D
 var water_material := ShaderMaterial.new()
 var ground_material := ShaderMaterial.new()
 var _ground := Palette.new()
@@ -31,13 +33,13 @@ var _pixels := PackedByteArray()
 
 func _init(map: Dictionary) -> void:
 	_base = float(map.base_height)
+	water_y = float(map.water_height)
 	_outer = Ground.ring(Ground.COAST)
 	_lagoon = Ground.ring(Ground.LAGOON)
-	for strip: Array in map.get("elevation", {}).get("land_rects", []):
-		for i in _lagoon.size():
-			var p := _lagoon[i]
-			if p.x < float(strip[0]) + float(strip[2]) and p.y >= float(strip[1]) - 0.2:
-				_lagoon[i].x = float(strip[0]) + float(strip[2]) + 0.18
+	# The west bank follows the flat land strip on the navigation map.
+	for i in _lagoon.size():
+		if _lagoon[i].x < 14.0 and _lagoon[i].y >= 29.0:
+			_lagoon[i].x = 14.18
 	_pixels.resize(FIELD_PIXELS.x * FIELD_PIXELS.y * 3)
 	for palette in [_ground, _paving]:
 		palette.cool_shade = SHADE
@@ -91,13 +93,13 @@ func install(parent: Node3D, map: Dictionary) -> void:
 		material.set_shader_parameter("field", field)
 		material.set_shader_parameter("field_origin", FIELD_ORIGIN)
 		material.set_shader_parameter("field_size", FIELD_SIZE)
-	Land.add_mesh(parent, "FlatIsland", _ground.surface(ground_material))
-	Land.add_mesh(parent, "RoadsAndPlazas", _paving.surface(paving_material))
+	ground_mesh = Land.add_mesh(parent, "FlatIsland", _ground.surface(ground_material))
+	paving_mesh = Land.add_mesh(parent, "CourtyardPaving", _paving.surface(paving_material))
 	var sea := PlaneMesh.new()
 	sea.size = Vector2(260, 260)
 	sea.material = water_material
-	var water := Land.add_mesh(parent, "MoonlitSea", sea)
-	water.position = Vector3(float(map.width) * 0.5, WATER_Y, float(map.depth) * 0.5)
+	water_mesh = Land.add_mesh(parent, "MoonlitSea", sea)
+	water_mesh.position = Vector3(float(map.width) * 0.5, water_y, float(map.depth) * 0.5)
 
 
 func _shore_band(edge: PackedVector2Array, direction: float) -> void:
@@ -106,8 +108,8 @@ func _shore_band(edge: PackedVector2Array, direction: float) -> void:
 	for i in edge.size():
 		waterline.append(edge[i].lerp(toe[i], 0.93))
 		var j := (i + 1) % edge.size()
-		_ground.face([_at(edge[i]), _at(edge[j]), _at(toe[j], WATER_Y - _base - 0.016),
-			_at(toe[i], WATER_Y - _base - 0.016)], Vector3.UP, GRASS, true)
+		_ground.face([_at(edge[i]), _at(edge[j]), _at(toe[j], water_y - _base - 0.016),
+			_at(toe[i], water_y - _base - 0.016)], Vector3.UP, GRASS, true)
 	_waterlines.append(waterline)
 
 
@@ -142,23 +144,29 @@ func _light_field() -> ImageTexture:
 
 
 func _pave(map: Dictionary) -> void:
-	var plaza := Ground.ring([[25.8,18.08],[29.4,17.4],[34.94,17.6],[36.4,19.0],[36.18,21.54],
-		[35.1,23.7],[31.2,24.25],[27.5,23.74],[25.1,22.19],[24.9,19.6]])
-	_paving.top(plaza, _base + 0.03, Color("#777a98"))
-	_slabs(plaza, Vector2(1.06, 0.72), 0.05, PAVERS)
-	var keep := Ground.ring([[26.00,5.1],[38.95,5.1],[38.95,10.9],[37.0,11.72],
-		[28.0,11.72],[26.0,10.9]])
-	_paving.top(keep, _base + 0.03, Color("#6b7491"))
-	_slabs(keep, Vector2(1.04, 0.76), 0.05, Color("#949ab3"))
-	for i in Ground.ROADS.size():
-		var road: Dictionary = Ground.ROADS[i]
-		var path := Ground.ring(road.path)
-		if i == 2:
-			path[-1] = Vector2(float(map.port[0]) + 3.4, float(map.port[1]) + 0.5)
-		if i in [0, 1]:
-			path[0] = path[0].lerp(path[1], 0.38)
-		_road(path, road.width, i)
-	_plaza_inlay(plaza)
+	var parade := Ground.ring([[26.2,18.6],[29.4,18.0],[34.0,18.3],[35.2,19.8],
+		[34.7,22.5],[31.9,23.1],[27.4,22.8],[25.9,21.3]])
+	_paving.top(parade, _base + 0.027, Color("#777f99"))
+	_slabs(parade, Vector2(1.06, 0.72), 0.045, PAVERS)
+	_plaza_inlay(parade)
+
+	var court := Rect2(map.keep_courtyard[0], map.keep_courtyard[1],
+		map.keep_courtyard[2], map.keep_courtyard[3]).grow(-0.32)
+	var keep := PackedVector2Array([court.position + Vector2(0.44, 0), Vector2(court.end.x - 0.48, court.position.y),
+		Vector2(court.end.x, court.position.y + 0.74), court.end - Vector2(0, 0.88),
+		court.end - Vector2(0.62, 0), Vector2(court.position.x + 0.63, court.end.y),
+		Vector2(court.position.x, court.end.y - 0.75), court.position + Vector2(0, 0.61)])
+	_paving.top(keep, _base + 0.031, Color("#7683a4"))
+	_slabs(keep, Vector2(0.94, 0.75), 0.051, Color("#9ba0b8"))
+
+	var center := Vector2(map.gate_rect[0] + map.gate_rect[2] * 0.5, map.gate_rect[1] + 0.5)
+	for side: float in [-1.0, 1.0]:
+		var apron := PackedVector2Array([Vector2(-1.91, 0.24), Vector2(2.04, 0.24), Vector2(2.17, 1.05),
+			Vector2(1.38, 1.56), Vector2(-1.47, 1.50), Vector2(-2.09, 1.07)])
+		for i in apron.size():
+			apron[i] = center + apron[i] * Vector2(1, side)
+		_paving.top(apron, _base + 0.022, Color("#788198"))
+		_slabs(apron, Vector2(0.58, 0.53), 0.038, PAVERS)
 
 
 func _plaza_inlay(plaza: PackedVector2Array) -> void:
@@ -195,25 +203,6 @@ func _slabs(rim: PackedVector2Array, stride: Vector2, height: float, base_color:
 			if inside:
 				var color := base_color.lerp(base_color.lightened(0.15), 0.5 + 0.5 * sin(row * 78.3 + column * 36.7))
 				_paving.bevel(_at(center, height - 0.015), Vector3(half.x * 2, 0.036, half.y * 2), color, 0.012)
-
-
-func _road(path: PackedVector2Array, width: float, road_id: int) -> void:
-	var edges := PackedVector2Array()
-	const LANES := [-0.5, -0.39, 0.37, 0.5]
-	for i in path.size():
-		var neighbor := path[mini(i + 1, path.size() - 1)] - path[maxi(i - 1, 0)]
-		edges.append(neighbor.normalized().orthogonal() * width * (1.0 + 0.065 * sin(i * 3.5)))
-	if road_id in [0, 1, 3]:
-		edges[0] *= 0.24
-	var y := 0.009 + road_id * 0.003
-	for i in range(1, path.size()):
-		var pigment := PAVERS if road_id in [2, 4] or (road_id == 0 and i >= 7) else DIRT
-		for lane in 3:
-			var color := pigment.darkened(0.16) if lane != 1 else pigment.lightened(0.035 * sin(i * 2.3))
-			_paving.face([_at(path[i - 1] + edges[i - 1] * LANES[lane], y),
-				_at(path[i - 1] + edges[i - 1] * LANES[lane + 1], y),
-				_at(path[i] + edges[i] * LANES[lane + 1], y), _at(path[i] + edges[i] * LANES[lane], y)],
-				Vector3.UP, color, true)
 
 
 func _at(p: Vector2, lift := 0.0) -> Vector3:

@@ -262,7 +262,7 @@ func _process(delta: float) -> void:
 		count = mini(int(params.simulation.max_frame_steps), floori(accumulator / float(params.simulation.step)))
 		accumulator -= count * float(params.simulation.step)
 	for n in count:
-		if capture_mode and view != null and (view.shot_pending or (view.capture_preset == "t98" and view.next_shot_due())):
+		if capture_mode and view != null and (view.shot_pending or (view.capture_preset in ["t98", "t100"] and view.next_shot_due())):
 			break
 		if finished and not capture_mode:
 			break
@@ -910,7 +910,7 @@ func update_captures(dt: float) -> void:
 	for u in units:
 		if not u.alive or u.cave_until >= 0:
 			continue
-		var zone: String = terrain.zone_at(u.nav_pos)
+		var zone: String = terrain.capture_zone_at(u.nav_pos)
 		if counts.has(zone) and u.falling_until < 0.0:
 			if u.faction == 0:
 				counts[zone][0] += 1

@@ -1,8 +1,7 @@
 extends RefCounted
-## T85/T82 的磁盘入口。缺少正式资产时可以完整跑灰盒。
-const TERRAIN_ROOT := "res://attempts/single_battle/terrain/"
-const NAVIGATION := TERRAIN_ROOT + "grey_tide.json"
-const TERRAIN_SCENE := TERRAIN_ROOT + "grey_tide.tscn"
+## 通行布局的磁盘入口。独立地图和正式单局读取同一份数据。
+const NAVIGATION := "res://attempts/single_battle/map_style/grey_tide.json"
+const TERRAIN_SCENE := "res://attempts/single_battle/map_style/full_map.tscn"
 
 static func apply_terrain(params: Dictionary, args: Dictionary) -> String:
 	if args.has("graybox"):

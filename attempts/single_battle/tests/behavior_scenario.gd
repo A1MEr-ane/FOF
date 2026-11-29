@@ -18,14 +18,16 @@ var checked := 0
 var evaluated := false
 var done := false
 var watch := false
+var fixture := ""
 
 
-func configure(id: String, name: String, seconds: float, argv: Dictionary) -> void:
+func configure(id: String, name: String, seconds: float, argv: Dictionary, terrain_fixture := "") -> void:
 	label = id
 	title = name
 	max_time = seconds
 	args = argv
 	watch = args.has("watch")
+	fixture = terrain_fixture
 
 
 func check(condition: bool, message: String) -> void:
@@ -49,7 +51,7 @@ func merge_dict(base: Dictionary, override: Dictionary) -> void:
 ## 建立独立模拟世界。默认清空正式驻军，避免场景之间互相干扰。
 func make_world(overrides: Dictionary = {}, _use_phase_b: bool = false, keep_garrisons: bool = false) -> void:
 	var params = JSON.parse_string(FileAccess.get_file_as_string(BASE_PARAMS))
-	var load_error := Assets.apply_terrain(params, {})
+	var load_error := Assets.apply_terrain(params, {"terrain": fixture} if not fixture.is_empty() else {})
 	assert(load_error.is_empty(), load_error)
 	merge_dict(params, overrides)
 	if not keep_garrisons:

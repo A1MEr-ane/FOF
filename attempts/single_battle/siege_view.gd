@@ -14,6 +14,7 @@ const DEPLOYMENT_EDGE := Color(1.0, 1.0, 1.0, 0.73)
 const DEPLOYMENT_LINE_PIXELS := 1.5
 const DEPLOYMENT_SWITCH_SECONDS := 0.15
 const T98_SHOTS := ["01-zombie-selected.png", "02-giant-selected.png", "03-assassin-selected.png", "04-forbidden-flash.png"]
+const T100_SHOTS := ["01-full-map.png", "02-deploying-zombie.png", "03-gate.png", "04-keep.png"]
 const OVERVIEW_ZONES := ["keep", "plaza", "coast"]
 const CARDS := [
 	["ghost", "普通丧尸", "残躯再起"],
@@ -117,6 +118,9 @@ func setup(world) -> void:
 		elif capture_preset == "t98":
 			shot_times = [0, 0, 0, 0]
 			default_dir = "res://shots/t98"
+		elif capture_preset == "t100":
+			shot_times = [0, 0, 0, 0]
+			default_dir = "res://shots/t100"
 		screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path(default_dir)))
 		var error := DirAccess.make_dir_recursive_absolute(screenshot_dir)
 		if error != OK:
@@ -690,7 +694,7 @@ func refresh_units(alpha: float) -> void:
 				tilt = -1.05 * smoothstep(0.01, 0.24, clock)
 		var root: Node3D = actor.root
 		root.basis = camera.basis
-		root.position = u.previous_pos.lerp(u.nav_pos, alpha) + Vector3.UP * hop
+		root.position = field.display_position(u.previous_pos.lerp(u.nav_pos, alpha)) + Vector3.UP * hop
 		sprite.rotation.z = tilt
 		sprite.modulate = field.sprite_light
 		if bones:
@@ -748,7 +752,7 @@ func refresh_effects() -> void:
 			effect_nodes[key] = sprite
 		var sprite: Sprite3D = effect_nodes[key]
 		sprite.basis = camera.basis
-		sprite.position = ground(a).lerp(ground(b), age) + Vector3.UP * (0.65 + sin(age * PI) * 0.32)
+		sprite.position = field.display_position(ground(a)).lerp(field.display_position(ground(b)), age) + Vector3.UP * (0.65 + sin(age * PI) * 0.32)
 		if kind == "clash":
 			sprite.position = a
 		sprite.modulate = effect_color(kind)
@@ -802,7 +806,20 @@ func capture_if_due() -> void:
 	if not next_shot_due():
 		return
 	shot_pending = true
-	if capture_preset == "t93":
+	if capture_preset == "t100":
+		match shot_index:
+			1:
+				select_kind("ghost")
+			2:
+				card_selected = false
+				var gate: Array = main.params.map.gate_rect
+				var point := Vector3(float(gate[0]) + float(gate[2]) * 0.5, 0, float(gate[1]))
+				camera.set_pose(ground(point), lerpf(camera.closest_size, camera.full_size, 0.19))
+			3:
+				camera.set_pose(ground(main.zone_point("keep") + Vector3.FORWARD * 0.45), camera.closest_size)
+		refresh()
+		advance_deployment_outline(DEPLOYMENT_SWITCH_SECONDS)
+	elif capture_preset == "t93":
 		if shot_index == 1:
 			select_kind("ghost")
 		elif shot_index == 2:
@@ -850,6 +867,8 @@ func capture_if_due() -> void:
 		name = ["01-full-map-deploying.png", "02-forbidden-flash.png", "03-mid-zoom-deploying.png"][shot_index]
 	elif capture_preset == "t98":
 		name = T98_SHOTS[shot_index]
+	elif capture_preset == "t100":
+		name = T100_SHOTS[shot_index]
 	var path := screenshot_dir.path_join(name)
 	var image := get_viewport().get_texture().get_image()
 	if image == null or image.is_empty() or image.save_png(path) != OK:
@@ -859,5 +878,5 @@ func capture_if_due() -> void:
 	print("SHOT " + path)
 	shot_index += 1
 	shot_pending = false
-	if capture_preset in ["t90", "t93", "t94", "t98"] and shot_index == shot_times.size():
+	if capture_preset in ["t90", "t93", "t94", "t98", "t100"] and shot_index == shot_times.size():
 		get_tree().quit()
