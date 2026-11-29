@@ -4,13 +4,15 @@ extends Node3D
 signal clip_event(clip: StringName, event: StringName)
 
 const Art := preload("unit_art.gd")
-const GROUND_MARK := preload("ground_mark.gdshader")
 
 var speed: float
 var _rig: Skeleton3D
 var _player: AnimationPlayer
 var _spec: Dictionary
 var _dust: GPUParticles3D
+var _shadow: MeshInstance3D
+var _shadow_material: ShaderMaterial
+var _ground_height: float
 var _last_position := 0.0
 
 
@@ -26,7 +28,7 @@ func setup(giant: bool, random: RandomNumberGenerator, material: ShaderMaterial)
 	figure.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	speed = random.randf_range(0.92, 1.08)
 	_player.speed_scale = speed
-	_add_ground_mark(float(_spec.height) * 0.53)
+	_add_ground_mark(giant)
 	if giant:
 		_add_dust()
 	play(Art.WALK, random.randf(), 0.0)
@@ -47,9 +49,18 @@ func pose_at(clip: StringName, frame: int) -> void:
 	_player.play(clip, 0.0)
 	_player.seek(frame / float(_spec.fps), true)
 	_player.pause()
+	_update_ground_mark()
+
+
+# Call with the terrain height at the current X/Z whenever the unit moves.
+func set_ground_height(height: float) -> void:
+	_ground_height = height
+	if _shadow != null:
+		_update_ground_mark()
 
 
 func _process(_delta: float) -> void:
+	_update_ground_mark()
 	var clip := _player.assigned_animation
 	var time := _player.current_animation_position
 	var events: Dictionary = _spec.clips[clip].events
@@ -81,18 +92,23 @@ func _emit(clip: StringName, event: StringName) -> void:
 	clip_event.emit(clip, event)
 
 
-func _add_ground_mark(diameter: float) -> void:
-	var mark := MeshInstance3D.new()
-	var quad := QuadMesh.new()
-	quad.orientation = PlaneMesh.FACE_Y
-	quad.size = Vector2(diameter * 1.35, diameter)
-	var material := ShaderMaterial.new()
-	material.shader = GROUND_MARK
-	mark.mesh = quad
-	mark.material_override = material
-	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mark.position.y = 0.018
-	add_child(mark)
+func _add_ground_mark(giant: bool) -> void:
+	_shadow = MeshInstance3D.new()
+	_shadow.name = "ContactShadow"
+	_shadow.mesh = Art.shadow_mesh(giant)
+	_shadow_material = _shadow.mesh.material as ShaderMaterial
+	_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_shadow.top_level = true
+	add_child(_shadow)
+	_update_ground_mark()
+
+
+func _update_ground_mark() -> void:
+	var feet := global_position
+	var clearance := maxf(0.0, feet.y - _ground_height)
+	feet.y = _ground_height + Art.SHADOW_LIFT
+	_shadow.global_transform = Transform3D(Basis(Vector3.UP, global_rotation.y), feet)
+	_shadow_material.set_shader_parameter("clearance", clearance)
 
 
 func _add_dust() -> void:

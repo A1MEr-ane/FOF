@@ -1,13 +1,11 @@
 extends RefCounted
-## Bake Godot's imported skin poses once, then reuse them for the entire crowd.
+## Bake the demonstration crowd's complete blended cycle once per species.
 
 const Art := preload("unit_art.gd")
 const CLIPS := [Art.IDLE, Art.WALK, Art.ATTACK]
 
 var mesh: ArrayMesh
 var texture: ImageTexture
-var frames: Dictionary = {}
-var image: Image
 
 
 func bake(giant: bool, parent: Node) -> void:
@@ -20,39 +18,87 @@ func bake(giant: bool, parent: Node) -> void:
 	var figure := Art.figure(source)
 	var skin := figure.skin
 	var bind_bones := PackedInt32Array()
-	for index in range(skin.get_bind_count()):
-		var name := skin.get_bind_name(index)
-		bind_bones.append(rig.find_bone(name) if not name.is_empty() else skin.get_bind_bone(index))
+	for bind in range(skin.get_bind_count()):
+		var name := skin.get_bind_name(bind)
+		bind_bones.append(rig.find_bone(name) if not name.is_empty() else skin.get_bind_bone(bind))
 	assert(not bind_bones.has(-1))
 
-	var spec := Art.spec(giant)
-	var fps: int = spec.fps
-	var row_count := 0
+	var fps: int = Art.spec(giant).fps
+	var clips := {}
 	for clip: StringName in CLIPS:
-		var count: int = spec.clips[clip].frames
-		frames[clip] = Vector2i(row_count, count)
-		row_count += count + 1
-	image = Image.create_empty(bind_bones.size() * 3, row_count, false, Image.FORMAT_RGBAH)
-	for clip: StringName in CLIPS:
-		var range_in_atlas: Vector2i = frames[clip]
+		var count: int = Art.spec(giant).clips[clip].frames
+		var frames: Array[Array] = []
 		player.play(clip)
-		for frame in range(range_in_atlas.y + 1):
+		for frame in range(count + 1):
 			player.seek(frame / float(fps), true)
 			rig.force_update_all_bone_transforms()
+			var bones: Array[Transform3D] = []
 			for bind in range(bind_bones.size()):
-				var pose := rig.get_bone_global_pose(bind_bones[bind]) * skin.get_bind_pose(bind)
-				for row in range(3):
-					image.set_pixel(bind * 3 + row, range_in_atlas.x + frame, Color(
-						pose.basis.x[row], pose.basis.y[row], pose.basis.z[row], pose.origin[row]))
+				bones.append(rig.get_bone_global_pose(bind_bones[bind]) * skin.get_bind_pose(bind))
+			frames.append(bones)
+		clips[clip] = frames
+
+	var duration := 2.0 * Art.LEG_TIME
+	var intervals := ceili(duration * fps)
+	var image := Image.create_empty(bind_bones.size() * 3, intervals + 1, false, Image.FORMAT_RGBAH)
+	for frame in range(intervals + 1):
+		var time := frame * duration / intervals
+		_write_pose(image, frame, fposmod(time, duration), clips, fps, bind_bones.size())
 	texture = ImageTexture.create_from_image(image)
 	mesh = _instanced_mesh(figure.mesh as ArrayMesh)
-	mesh.surface_set_material(0, Art.material(texture))
 	source.free()
 
 
-func coordinate(clip: StringName, seconds: float) -> float:
-	var row: Vector2i = frames[clip]
-	return (row.x + clampf(seconds, 0.0, 1.0) * row.y + 0.5) / image.get_height()
+func _write_pose(image: Image, row: int, time: float, clips: Dictionary, fps: int, bone_count: int) -> void:
+	var phase := fmod(time, Art.LEG_TIME)
+	var yaw := PI if time >= Art.LEG_TIME else 0.0
+	var current: Array
+	var previous: Array
+	var at: float
+	var from: float
+	var walking := phase < Art.WALK_TIME
+	if walking:
+		current = clips[Art.WALK]
+		previous = clips[Art.IDLE]
+		at = fmod(phase, 1.0)
+		from = Art.TURN_TIME + phase
+	elif phase < Art.WALK_TIME + Art.ATTACK_TIME:
+		current = clips[Art.ATTACK]
+		previous = clips[Art.WALK]
+		at = phase - Art.WALK_TIME
+		from = fmod(phase, 1.0)
+	else:
+		current = clips[Art.IDLE]
+		previous = clips[Art.ATTACK]
+		at = phase - Art.WALK_TIME - Art.ATTACK_TIME
+		from = 1.0
+		yaw += PI * smoothstep(0.0, Art.TURN_TIME, at)
+	var blend_time := phase if walking else at
+	var blend := smoothstep(0.0, Art.BLEND, blend_time)
+	var rotation := Transform3D(Basis(Vector3.UP, yaw), Vector3.ZERO)
+	for bone in range(bone_count):
+		var pose := _sample(current, at, fps, bone)
+		if blend < 1.0:
+			pose = _lerp_pose(_sample(previous, from, fps, bone), pose, blend)
+		pose = rotation * pose
+		for axis in range(3):
+			image.set_pixel(bone * 3 + axis, row, Color(
+				pose.basis.x[axis], pose.basis.y[axis], pose.basis.z[axis], pose.origin[axis]))
+
+
+func _sample(frames: Array, seconds: float, fps: int, bone: int) -> Transform3D:
+	var frame := clampf(seconds * fps, 0.0, frames.size() - 1)
+	var low := floori(frame)
+	var high := mini(low + 1, frames.size() - 1)
+	return _lerp_pose(frames[low][bone], frames[high][bone], frame - low)
+
+
+func _lerp_pose(a: Transform3D, b: Transform3D, weight: float) -> Transform3D:
+	return Transform3D(
+		a.basis.x.lerp(b.basis.x, weight),
+		a.basis.y.lerp(b.basis.y, weight),
+		a.basis.z.lerp(b.basis.z, weight),
+		a.origin.lerp(b.origin, weight))
 
 
 func _instanced_mesh(source: ArrayMesh) -> ArrayMesh:

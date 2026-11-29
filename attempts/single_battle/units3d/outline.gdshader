@@ -3,25 +3,29 @@ render_mode unshaded, cull_front, shadows_disabled, fog_disabled;
 
 #include "bone_atlas.gdshaderinc"
 
-uniform vec4 ink_color : source_color = vec4(0.071, 0.087, 0.131, 1.0);
-uniform float width_px : hint_range(1.5, 2.0, 0.05) = 1.65;
+uniform vec4 ink_color : source_color = vec4(0.165, 0.114, 0.137, 1.0);
+uniform float width_px : hint_range(1.5, 2.0, 0.05) = 1.8;
 
 void vertex() {
-	if (crowd) {
-		deform(VERTEX, NORMAL, CUSTOM0, CUSTOM1.x, INSTANCE_CUSTOM.xyz);
+	// UV.x is constant per face. Collapse detail triangles before skinning and rasterization.
+	if (UV.x > 0.5) {
+		POSITION = vec4(0.0, 0.0, 0.0, 1.0);
+	} else {
+		if (crowd) {
+			deform(VERTEX, NORMAL, CUSTOM0, CUSTOM1.x, INSTANCE_CUSTOM.xy);
+		}
+		vec4 clip = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+		vec3 view_normal = MODELVIEW_NORMAL_MATRIX * NORMAL;
+		vec4 tip = PROJECTION_MATRIX * vec4(view_normal, 0.0);
+		vec2 direction_px = (tip.xy * clip.w - clip.xy * tip.w) * VIEWPORT_SIZE;
+		vec2 offset_px = width_px * direction_px / max(length(direction_px), 0.0001);
+		clip.xy += clip.w * 2.0 * offset_px / VIEWPORT_SIZE;
+		// Reverse Z. Recess the shell so offset back faces do not obscure the painted front faces.
+		clip.z -= clip.w * 0.0006;
+		POSITION = clip;
 	}
-	vec4 clip = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
-	vec3 view_normal = MODELVIEW_NORMAL_MATRIX * NORMAL;
-	vec4 tip = PROJECTION_MATRIX * vec4(view_normal, 0.0);
-	vec2 direction_px = (tip.xy * clip.w - clip.xy * tip.w) * VIEWPORT_SIZE;
-	vec2 offset_px = width_px * direction_px / max(length(direction_px), 0.0001);
-	clip.xy += clip.w * 2.0 * offset_px / VIEWPORT_SIZE;
-	POSITION = clip;
 }
 
 void fragment() {
-	if (UV.x > 0.5) {
-		discard;
-	}
 	ALBEDO = ink_color.rgb;
 }

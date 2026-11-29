@@ -1,4 +1,4 @@
-"""Build the editable T91 rigs and export one skinned, vertex-coloured GLB per unit."""
+"""Build the editable rigs and export one skinned, vertex-coloured GLB per unit."""
 import argparse
 import json
 import math
@@ -16,16 +16,18 @@ from motion import animate
 OCTAGON = ((-.68, -1), (.68, -1), (1, -.60), (1, .57),
            (.67, 1), (-.67, 1), (-1, .57), (-1, -.60))
 HEXAGON = ((-.70, -1), (.70, -1), (1, 0), (.70, 1), (-.70, 1), (-1, 0))
+BRIM = ((-.67, -1), (.57, -1), (.94, -.65), (1, .24),
+        (.68, .81), (-.65, .98), (-1, .49), (-.98, -.52))
 ZOMBIE = dict(skin="#aebfc5", skin_dark="#879da8", skin_light="#ccd5d5",
               hollow="#243442", fire="#80e4da", hair="#344659", fringe="#4d6371",
               coat="#53677d", lapel="#758696", lining="#404f66", pants="#414b64",
               boot="#2b334c", rope="#b89a6e", metal="#bab7a9", edge="#ddd3bc",
-              rust="#945f44", grip="#54433e")
+              rust="#945f44", grip="#54433e", ink="#282126")
 GIANT = dict(skin="#b9a397", skin_dark="#998389", skin_light="#d3bbaa",
              hollow="#372d40", fire="#8de3d3", cloth="#78617f", cloth_light="#a086a7",
              cloth_dark="#594862", patch="#93718e", patch_cold="#57606b",
              pants="#634f6a", boot="#3e354b", wrap="#382f44", wrap_edge="#63516b",
-             seam="#513f52", stitch="#766177", glow="#66bcb1")
+             seam="#513f52", stitch="#766177", glow="#66bcb1", ink="#282126")
 
 
 def srgb(value):
@@ -130,16 +132,23 @@ class Figure:
                  for i in range(steps) for j in range(4)]
         self.add(vertices, faces, color, "spine", ink=False)
 
-    def face(self, eye_spacing, eye_y, eye_z, size, mouth):
-        for side in (-1, 1):
-            x = side*eye_spacing
-            self.bevel((x, eye_y, eye_z+side*.006), (size*1.4, .014, size*1.05),
-                       "hollow", "head", ink=False, section=HEXAGON)
-            self.bevel((x+side*.003, eye_y-.012, eye_z+side*.006),
-                       (size*.69, .008, size*.57), "fire", "head", ink=False, glow=True,
-                       section=OCTAGON[::2])
-        if mouth:
-            self.bar((-.023, eye_y+.012, eye_z-.092), (.050, eye_y+.008, eye_z-.086), .010, "hollow", "head")
+    def face_patch(self, y, points, color, glow=False):
+        self.add([(x, y, z) for x, z in points], [tuple(range(len(points)))],
+                 color, "head", ink=False, glow=glow, smooth=False)
+
+    def socket(self, x, y, z, width, height):
+        # The socket slopes from a raised brow into a dark bed with a tiny pupil.
+        profile = ((-.86, -.25), (-.56, -.88), (.53, -.83), (1, -.03), (.75, .78), (-.61, 1))
+        vertices = [(x+u*width*s, y+depth, z+v*height*s)
+                    for s, depth in ((1, .007), (.83, -.015), (.61, -.006)) for u, v in profile]
+        n = len(profile)
+        faces = [(r*n+i, r*n+(i+1)%n, (r+1)*n+(i+1)%n, (r+1)*n+i)
+                 for r in range(2) for i in range(n)]
+        faces.append(tuple(range(2*n, 3*n)))
+        self.add(vertices, faces, ["skin_dark"]*n + ["hollow"]*(n+1), "head", ink=False, smooth=False)
+        self.face_patch(y-.007, [(x-width*.21, z-height*.24), (x+width*.26, z-height*.23),
+                                 (x+width*.32, z+height*.25), (x-width*.18, z+height*.30)],
+                        "fire", glow=True)
 
     def finish(self, joints):
         mesh = bpy.data.meshes.new(self.name)
@@ -200,20 +209,27 @@ def zombie(f):
              (.024, -.055, .565, .122, .108)],
             ["lining", "coat", ["lapel", "coat", "coat", "coat", "lining", "lining", "coat", "coat"],
              "coat"], "spine")
-    f.belt(0, -.007, .299, .171, .131, .012, "rope")
+    f.belt(0, -.007, .299, .171, .131, .012, "rope", steps=10)
     f.bar((-.097, -.122, .306), (-.12, -.143, .246), .009, "rope", "spine", sides=5)
     f.bar((-.097, -.124, .302), (-.079, -.144, .263), .008, "rope", "spine", sides=5)
-    f.rings([(-.006, -.067, .57, .109, .115), (-.002, -.08, .615, .155, .147),
-             (.0, -.068, .734, .197, .167), (.003, -.062, .864, .196, .159),
-             (.016, -.052, .95, .151, .125), (.012, -.046, .997, .10, .086)],
-            ["skin_dark", "skin", "skin", "hair", "hair"], "head")
-    f.rings([(.009, -.060, .857, .198, .160), (.011, -.051, .924, .171, .145),
-             (.016, -.045, .975, .139, .110), (.008, -.045, 1, .078, .070)],
-            ["hair", "fringe", "hair"], "head")
-    f.bevel((-.154, -.178, .826), (.031, .050, .047), "hair", "head", ink=False, section=OCTAGON[::2])
-    f.bevel((.172, -.058, .711), (.032, .041, .041), "skin_dark", "head", ink=False, section=OCTAGON[::2])
-    f.face(.074, -.233, .752, .024, True)
-    f.bevel((.007, -.227, .706), (.032, .021, .033), "skin_light", "head", ink=False, section=OCTAGON[::2])
+    f.rings([(-.006, -.067, .57, .109, .115), (-.006, -.079, .589, .131, .130),
+             (-.002, -.08, .615, .155, .147), (0, -.068, .734, .197, .167),
+             (.003, -.062, .864, .196, .159), (.016, -.052, .93, .151, .125)],
+            ["ink", "skin_dark", "skin", "skin", "hair"], "head")
+    f.rings([(.009, -.054, .846, .201, .161), (-.004, -.044, .897, .206, .158),
+             (-.023, -.036, .954, .175, .137), (-.047, -.028, .989, .117, .097),
+             (-.059, -.035, 1, .071, .064)],
+            ["hair", "fringe", "hair", "hair"], "head")
+    f.rings([(.024, -.189, .820, .144, .143), (.027, -.188, .833, .150, .151),
+             (-.001, -.130, .868, .160, .107)],
+            ["ink", "fringe"], "head", section=BRIM)
+    f.bevel((.173, -.058, .711), (.032, .041, .041), "skin_dark", "head", ink=False, section=OCTAGON[::2])
+    f.socket(-.080, -.232, .758, .047, .042)
+    f.socket(.078, -.232, .746, .038, .033)
+    f.bevel((.005, -.233, .701), (.023, .023, .029), "skin_light", "head", ink=False, section=OCTAGON[::2])
+    f.face_patch(-.239, [(-.067, .661), (.031, .628), (.082, .622), (.067, .648),
+                        (.026, .657), (-.039, .674)], "hollow")
+    f.face_patch(-.240, [(-.029, .651), (-.003, .646), (.003, .657), (-.026, .666)], "edge")
     joints = dict(root=(0, 0, 0), hips=(0, 0, .235), spine=(0, -.005, .315),
                   head=(0, -.053, .582), foot_l=(-.095, 0, .081), foot_r=(.095, 0, .081),
                   arm_l=(-.144, -.045, .465), fore_l=(-.203, -.152, .398), hand_l=(-.211, -.268, .436),
@@ -239,29 +255,37 @@ def giant(f):
              ["patch", "cloth_dark", "patch_cold", "cloth", "cloth_dark", "patch", "cloth", "cloth"],
              ["cloth_light", "cloth", "patch", "cloth_dark", "cloth", "cloth_dark", "patch_cold", "patch"],
              "cloth"], "spine")
-    f.belt(0, .004, .299, .211, .154, .015, "cloth_dark", steps=12)
-    f.rings([(-.01, -.047, .566, .134, .114), (-.002, -.053, .618, .178, .141),
-             (.0, -.053, .740, .190, .153), (.012, -.047, .925, .182, .148),
+    f.belt(0, .004, .299, .211, .154, .015, "cloth_dark", steps=10)
+    f.rings([(-.01, -.050, .566, .151, .129), (-.008, -.058, .585, .176, .133),
+             (-.002, -.059, .628, .199, .145), (0, -.053, .740, .193, .153),
+             (.012, -.047, .925, .182, .148),
              (.022, -.038, .989, .151, .119), (.037, -.039, 1, .116, .094)],
-            ["skin_dark", "skin", ["skin", "skin_dark", "skin_dark", "skin_light",
+            ["ink", "skin_dark", "skin", ["skin", "skin_dark", "skin_dark", "skin_light",
                                    "skin_light", "skin", "skin_dark", "skin"],
              "skin_light", "skin_light"], "head")
-    f.face(.071, -.208, .763, .025, True)
+    f.socket(-.079, -.207, .766, .049, .037)
+    f.socket(.086, -.206, .751, .032, .022)
+    f.face_patch(-.209, [(-.083, .654), (.050, .635), (.085, .657), (.028, .663),
+                        (-.048, .679)], "hollow")
     f.bevel((.006, -.200, .711), (.030, .023, .025), "skin_dark", "head", ink=False, section=OCTAGON[::2])
     seam_vertices = [(-.145, -.181, .849), (-.093, -.209, .854), (.007, -.209, .879),
                      (.080, -.206, .873), (.137, -.202, .887), (.192, -.098, .878),
                      (.193, .035, .865), (.157, .086, .859)]
     for i, (a, b) in enumerate(zip(seam_vertices, seam_vertices[1:])):
-        f.bar(a, b, .006, "seam", "head", sides=4)
+        f.bar(a, b, .009, "seam", "head", sides=4)
         if i in (1, 3, 6):
             point = Vector(a).lerp(Vector(b), .65)
             f.bar(point + Vector((0, -.005, 0)), Vector(b) + Vector((0, -.005, 0)),
-                  .0033, "glow", "head", sides=4, glow=True)
-        for t in (.33, .75):
+                  .005, "glow", "head", sides=4, glow=True)
+        for t in ((.33, .75) if i in (1, 3) else (.55,)):
             x, y, z = Vector(a).lerp(Vector(b), t)
             outside = Vector((.004 if i >= 4 else 0, -.004 if i < 5 else 0, 0))
             f.bar(Vector((x-.005, y, z-.014))+outside, Vector((x+.006, y, z+.012))+outside,
-                  .0045, "stitch", "head", sides=4)
+                  .007, "stitch", "head", sides=4)
+    for z, x in ((.671, .126), (.706, .142), (.790, .157)):
+        f.bar((x, -.192, z), (x+.008, -.218, z+.004), .011, "seam", "head", sides=4)
+    f.bar((.110, -.209, .639), (.144, -.204, .732), .005, "seam", "head", sides=4)
+    f.bar((-.171, -.193, .705), (-.153, -.208, .776), .005, "seam", "head", sides=4)
     for a, b in [((-.144, -.153, .487), (.136, -.184, .448)),
                  ((-.134, -.169, .375), (.118, -.157, .370)),
                  ((-.107, .152, .425), (.103, .158, .488))]:
@@ -278,9 +302,11 @@ def giant(f):
         f.bevel((sign*.208, -.030, .489), (.104, .118, .100), "cloth", "arm_"+side, section=HEXAGON)
         f.bevel((sign*.252, -.111, .416), (.085, .124, .083), "patch", "arm_"+side, section=HEXAGON)
         f.bevel((sign*.274, -.164, dz+.019), (.099, .103, .092), "skin_dark", "fore_"+side, section=HEXAGON)
-        f.bevel((dx, dy+.016, dz), (.110, .127, .112), "wrap", "hand_"+side)
-        f.bevel((dx, dy+.077, dz), (.111, .033, .108), "wrap_edge", "hand_"+side, ink=False)
-        f.bevel((dx, dy-.043, dz+.002), (.106, .021, .108), "wrap_edge", "hand_"+side, ink=False)
+        wrap_profile = ((-.112, .68), (-.069, 1), (-.060, 1), (-.042, 1),
+                        (.041, 1), (.050, 1), (.069, 1), (.112, .68))
+        f.rings([(dx, dy+.016, dz+z, .110*radius, .127*radius) for z, radius in wrap_profile],
+                ["wrap", "ink", "wrap_edge", "wrap", "ink", "wrap_edge", "wrap"],
+                "hand_"+side)
         for i in range(3):
             f.bevel((dx+(i-1)*.060, dy-.097, dz+.042+abs(i-1)*-.016),
                     (.034, .038, .048), "skin_light", "hand_"+side, section=OCTAGON[::2])
@@ -334,7 +360,7 @@ def build(name, output, sources):
                               export_vertex_color='ACTIVE', export_force_sampling=True,
                               export_optimize_animation_size=False, export_animation_mode='NLA_TRACKS',
                               export_skins=True, export_bake_animation=False)
-    print(f"T91 ASSET {name} triangles={count} height={figure.height} clips={','.join(clips)}")
+    print(f"UNIT3D ASSET {name} triangles={count} height={figure.height} clips={','.join(clips)}")
 
 
 def main():

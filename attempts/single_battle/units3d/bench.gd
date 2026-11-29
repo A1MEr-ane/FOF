@@ -4,26 +4,12 @@ const Atlas := preload("bone_atlas.gd")
 const Art := preload("unit_art.gd")
 const ZOMBIES := 280
 const GIANTS := 20
-const WALK_TIME := 1.40
-const ATTACK_TIME := 1.00
-const TURN_TIME := 0.62
-const LEG_TIME := WALK_TIME + ATTACK_TIME + TURN_TIME
 const WARMUP_US := 2_000_000
-const STRIDE := 16
-const WALK_DISTANCE := 0.64
-
-class Crowd:
-	var atlas: Atlas
-	var multimesh: MultiMesh
-	var buffer: PackedFloat32Array
-	var homes := PackedVector3Array()
-	var angles := PackedFloat32Array()
-	var speeds := PackedFloat32Array()
-	var phases := PackedFloat32Array()
 
 @onready var _terrain: Node3D = $GreyTide
 @onready var _camera: Camera3D = $Camera3D
-var _crowds: Array[Crowd] = []
+var _materials: Array[ShaderMaterial] = []
+var _playback := PackedVector2Array()
 var _last_tick := 0
 var _start := 0
 var _elapsed := 0.0
@@ -34,8 +20,9 @@ var _draw_cpu := PackedFloat64Array()
 var _draw_gpu := PackedFloat64Array()
 var _empty := false
 var _graphical := false
-var _visible_walk := 0
-var _visible_attack := 0
+var _outline := true
+var _shadows := true
+var _pipeline_start: Dictionary
 
 
 func _ready() -> void:
@@ -47,6 +34,10 @@ func _ready() -> void:
 		_fail("--benchmark requires GPU rendering. Use --cpu-only for a headless check.")
 		return
 	_empty = args.has("--terrain-only")
+	_outline = not args.has("--no-outline")
+	_shadows = not args.has("--no-shadows")
+	if args.has("--msaa-2x"):
+		get_viewport().msaa_3d = Viewport.MSAA_2X
 	_sample_us = 10_000_000 if timed else 0
 	for arg in args:
 		if arg.begins_with("--seconds="):
@@ -60,19 +51,30 @@ func _ready() -> void:
 	if not _empty:
 		var random := RandomNumberGenerator.new()
 		random.seed = 91
-		_crowds.append(_make_crowd(false, random))
-		_crowds.append(_make_crowd(true, random))
+		_make_crowd(false, random)
+		_make_crowd(true, random)
 	if timed and _graphical:
 		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	_start = Time.get_ticks_usec()
 	_last_tick = _start
 
 
-func _make_crowd(giant: bool, random: RandomNumberGenerator) -> Crowd:
-	var group := Crowd.new()
-	group.atlas = Atlas.new()
-	group.atlas.bake(giant, self)
+func _make_crowd(giant: bool, random: RandomNumberGenerator) -> void:
+	var atlas := Atlas.new()
+	atlas.bake(giant, self)
+	var toon := Art.material(atlas.texture, Color("#55dac1"), _outline)
+	atlas.mesh.surface_set_material(0, toon)
+	_materials.append(toon)
+	if _outline:
+		_materials.append(toon.next_pass as ShaderMaterial)
+	var mark := Art.shadow_mesh(giant, true)
+	if _shadows:
+		_materials.append(mark.material as ShaderMaterial)
 	var count := GIANTS if giant else ZOMBIES
+	var kind := "Giants" if giant else "Zombies"
+	var figures := _make_batch(atlas.mesh, count, kind)
+	var marks := _make_batch(mark, count, kind + "Shadows") if _shadows else null
+	var slot := 0
 	for index in range(ZOMBIES + GIANTS):
 		if (index % 15 == 7) != giant:
 			continue
@@ -80,37 +82,48 @@ func _make_crowd(giant: bool, random: RandomNumberGenerator) -> Crowd:
 		var z := 36.8 + float(index / 30) * 0.84
 		var home := Vector3(x + random.randf_range(-0.14, 0.14), 0, z + random.randf_range(-0.11, 0.11))
 		home.y = _terrain.height_at(home) + 0.005
-		group.homes.append(home)
-		group.angles.append(random.randf_range(0.63, 1.32))
-		group.speeds.append(random.randf_range(0.92, 1.08))
-		group.phases.append(random.randf_range(0.0, LEG_TIME * 2.0))
-	assert(group.homes.size() == count)
-	group.multimesh = MultiMesh.new()
-	group.multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	group.multimesh.use_custom_data = true
-	group.multimesh.mesh = group.atlas.mesh
-	group.multimesh.instance_count = count
-	group.multimesh.custom_aabb = AABB(Vector3(7, -0.3, 33.5), Vector3(43, 4.3, 13.5))
-	group.buffer.resize(count * STRIDE)
+		var yaw := random.randf_range(0.63, 1.32)
+		var speed := random.randf_range(0.92, 1.08)
+		var phase := random.randf_range(0.0, Art.LEG_TIME * 2.0)
+		_playback.append(Vector2(speed, phase))
+		var custom := Color(speed, phase, 0.0, 0.0)
+		var basis := Basis(Vector3.UP, yaw)
+		figures.set_instance_transform(slot, Transform3D(basis, home))
+		figures.set_instance_custom_data(slot, custom)
+		if marks != null:
+			home.y += Art.SHADOW_LIFT
+			marks.set_instance_transform(slot, Transform3D(basis, home))
+			marks.set_instance_custom_data(slot, custom)
+		slot += 1
+	assert(slot == count)
+
+
+func _make_batch(mesh: Mesh, count: int, batch_name: String) -> MultiMesh:
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_custom_data = true
+	batch.mesh = mesh
+	batch.instance_count = count
+	batch.custom_aabb = AABB(Vector3(7, -0.3, 33.5), Vector3(43, 4.3, 13.5))
 	var instances := MultiMeshInstance3D.new()
-	instances.name = "Giants" if giant else "Zombies"
-	instances.multimesh = group.multimesh
+	instances.name = batch_name
+	instances.multimesh = batch
 	instances.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(instances)
-	return group
+	return batch
 
 
 func _process(delta: float) -> void:
 	var tick := Time.get_ticks_usec()
 	_elapsed += delta
-	_visible_walk = 0
-	_visible_attack = 0
-	for group in _crowds:
-		_update_group(group)
+	for material in _materials:
+		material.set_shader_parameter("crowd_time", _elapsed)
 	if _sample_us > 0 and tick - _start >= WARMUP_US:
 		_samples.append(float(tick - _last_tick) / 1000.0)
 		_updates.append(float(Time.get_ticks_usec() - tick) / 1000.0)
 		if _graphical:
+			if _pipeline_start.is_empty():
+				_pipeline_start = _pipeline_counts()
 			var viewport := get_viewport().get_viewport_rid()
 			var cpu := RenderingServer.viewport_get_measured_render_time_cpu(viewport)
 			var gpu := RenderingServer.viewport_get_measured_render_time_gpu(viewport)
@@ -123,63 +136,26 @@ func _process(delta: float) -> void:
 	_last_tick = tick
 
 
-func _update_group(group: Crowd) -> void:
-	for index in range(group.homes.size()):
-		var time := fposmod(_elapsed * group.speeds[index] + group.phases[index], 2.0 * LEG_TIME)
-		var reversed := time >= LEG_TIME
-		var stage_time := fmod(time, LEG_TIME)
-		var direction := -1.0 if reversed else 1.0
-		var yaw := group.angles[index] + (PI if reversed else 0.0)
-		var home := group.homes[index]
-		var progress := clampf(stage_time / WALK_TIME, 0.0, 1.0)
-		var position_offset := direction * WALK_DISTANCE * (progress - 0.5)
-		var position_x := home.x + sin(group.angles[index]) * position_offset
-		var position_z := home.z + cos(group.angles[index]) * position_offset
-		var phase: float
-		var prior: float
-		var blend: float
-		if stage_time < WALK_TIME:
-			_visible_walk += 1
-			phase = group.atlas.coordinate(Art.WALK, fmod(stage_time, 1.0))
-			prior = group.atlas.coordinate(Art.IDLE, TURN_TIME + stage_time)
-			blend = smoothstep(0.0, Art.BLEND, stage_time)
-		elif stage_time < WALK_TIME + ATTACK_TIME:
-			_visible_attack += 1
-			var attack := stage_time - WALK_TIME
-			phase = group.atlas.coordinate(Art.ATTACK, attack)
-			prior = group.atlas.coordinate(Art.WALK, fmod(stage_time, 1.0))
-			blend = smoothstep(0.0, Art.BLEND, attack)
-		else:
-			var turn := stage_time - WALK_TIME - ATTACK_TIME
-			yaw += PI * smoothstep(0.0, TURN_TIME, turn)
-			phase = group.atlas.coordinate(Art.IDLE, turn)
-			prior = group.atlas.coordinate(Art.ATTACK, 1.0)
-			blend = smoothstep(0.0, Art.BLEND, turn)
-		var start := index * STRIDE
-		var sine := sin(yaw)
-		var cosine := cos(yaw)
-		# MultiMesh stores affine rows, followed by the instance custom data.
-		group.buffer[start] = cosine
-		group.buffer[start + 1] = 0.0
-		group.buffer[start + 2] = sine
-		group.buffer[start + 3] = position_x
-		group.buffer[start + 4] = 0.0
-		group.buffer[start + 5] = 1.0
-		group.buffer[start + 6] = 0.0
-		group.buffer[start + 7] = home.y
-		group.buffer[start + 8] = -sine
-		group.buffer[start + 9] = 0.0
-		group.buffer[start + 10] = cosine
-		group.buffer[start + 11] = position_z
-		group.buffer[start + 12] = phase
-		group.buffer[start + 13] = prior
-		group.buffer[start + 14] = blend
-		group.buffer[start + 15] = 0.0
-	group.multimesh.buffer = group.buffer
+func _pipeline_counts() -> Dictionary:
+	return {
+		"canvas": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS),
+		"mesh": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH),
+		"surface": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE),
+		"draw": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW),
+		"specialization": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION),
+	}
 
 
 func _finish() -> void:
-	if not _empty and (_visible_walk == 0 or _visible_attack == 0):
+	var visible_walk := 0
+	var visible_attack := 0
+	for playback in _playback:
+		var phase := fposmod(_elapsed * playback.x + playback.y, Art.LEG_TIME)
+		if phase < Art.WALK_TIME:
+			visible_walk += 1
+		elif phase < Art.WALK_TIME + Art.ATTACK_TIME:
+			visible_attack += 1
+	if not _empty and (visible_walk == 0 or visible_attack == 0):
 		_fail("Expected simultaneous locomotion and attacks.")
 		return
 	var result := {
@@ -188,9 +164,12 @@ func _finish() -> void:
 		"size": str(get_viewport().get_visible_rect().size),
 		"zombies": 0 if _empty else ZOMBIES,
 		"giants": 0 if _empty else GIANTS,
-		"walk_at_end": _visible_walk,
-		"attack_at_end": _visible_attack,
+		"walk_at_end": visible_walk,
+		"attack_at_end": visible_attack,
 		"camera_size": _camera.size,
+		"msaa": int(get_viewport().msaa_3d),
+		"outline": not _empty and _outline,
+		"shadows": not _empty and _shadows,
 		"sample_frames": _samples.size(),
 		"sample_seconds": _sample_us / 1_000_000.0,
 		"frame_ms": _stats(_samples),
@@ -202,7 +181,11 @@ func _finish() -> void:
 	}
 	if _graphical:
 		result["fps"] = 1000.0 / result.frame_ms.mean
-	print("T91 BENCH " + JSON.stringify(result))
+		var pipelines := _pipeline_counts()
+		for key in pipelines:
+			pipelines[key] -= _pipeline_start[key]
+		result["pipeline_compilations"] = pipelines
+	print("T92 BENCH " + JSON.stringify(result))
 	get_tree().quit()
 
 
@@ -219,5 +202,5 @@ func _stats(values: PackedFloat64Array) -> Variant:
 
 
 func _fail(message: String) -> void:
-	push_error("T91 bench: " + message)
+	push_error("T92 bench: " + message)
 	get_tree().quit(2)

@@ -2,7 +2,8 @@ extends Node3D
 
 const Art := preload("unit_art.gd")
 const Actor := preload("unit_actor.gd")
-const CAPTURE_DIR := "res://shots/t91"
+const CAPTURE_DIR := "res://shots/t92"
+const NIGHT_TIME := 0.38
 const FOCUS := Vector3(28.0, 1.28, 39.25)
 const STAGES := [[&"idle", &"idle", 1.15], [&"walk", &"walk", 2.30],
 	[&"attack", &"wall_slam", 1.14], [&"hit", &"hit", 1.12]]
@@ -16,6 +17,7 @@ var _yaw := 27.0
 var _stage := 1
 var _remaining := 2.3
 var _automatic := true
+var _darkest := false
 var _event_counts := {}
 
 
@@ -44,6 +46,7 @@ func _add_actor(actor: Actor, giant: bool, at: Vector3, yaw: float,
 	actor.position = at
 	actor.rotation_degrees.y = yaw
 	add_child(actor)
+	actor.set_ground_height(at.y - 0.005)
 	actor.setup(giant, random, material)
 	actor.clip_event.connect(_on_event.bind(giant))
 
@@ -90,6 +93,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_S: _manual(&"idle", &"wall_slam")
 		KEY_H: _manual(&"hit", &"hit")
 		KEY_X: _manual(&"death", &"death")
+		KEY_N:
+			_darkest = not _darkest
+			_terrain.set_time(NIGHT_TIME if _darkest else 0.28)
 		KEY_SPACE: _automatic = true
 
 
@@ -135,7 +141,16 @@ func _capture() -> void:
 		crop.convert(Image.FORMAT_RGB8)
 		crop.resize(tile.x, tile.y, Image.INTERPOLATE_LANCZOS)
 		sheet.blit_rect(crop, Rect2i(Vector2i.ZERO, tile), Vector2i(frame % 10, frame / 10) * tile)
-	if _save(sheet, directory.path_join("04-actions-60fps.png")):
+	if not _save(sheet, directory.path_join("04-actions-60fps.png")):
+		return
+	_set_view(1)
+	_terrain.set_time(NIGHT_TIME)
+	_zombie.pose_at(Art.IDLE, 16)
+	_giant.pose_at(Art.IDLE, 33)
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var night := get_viewport().get_texture().get_image()
+	if _save(night, directory.path_join("05-night.png")):
 		get_tree().quit()
 
 
@@ -143,7 +158,7 @@ func _save(image: Image, path: String) -> bool:
 	if image == null or image.is_empty() or image.save_png(path) != OK:
 		_fail("Cannot save " + path)
 		return false
-	print("T91 CAPTURE %s %s" % [path, image.get_size()])
+	print("T92 CAPTURE %s %s" % [path, image.get_size()])
 	return true
 
 
@@ -162,10 +177,10 @@ func _smoke() -> void:
 		if int(_event_counts.get(key, 0)) < 1:
 			_fail("Missing event " + key)
 			return
-	print("T91 SHOWCASE " + JSON.stringify(_event_counts))
+	print("T92 SHOWCASE " + JSON.stringify(_event_counts))
 	get_tree().quit()
 
 
 func _fail(message: String) -> void:
-	push_error("T91 showcase: " + message)
+	push_error("T92 showcase: " + message)
 	get_tree().quit(2)
