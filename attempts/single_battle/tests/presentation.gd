@@ -26,9 +26,12 @@ func verify() -> void:
 	check_camera(view, world)
 	check_map_labels(view, world)
 	check_deployment(view, world)
-	var has_terrain: bool = not world.args.has("graybox") and FileAccess.file_exists(Assets.NAVIGATION)
+	var elevation: bool = world.terrain.level_height > 0
+	var has_terrain: bool = not elevation and not world.args.has("graybox") and FileAccess.file_exists(Assets.NAVIGATION)
 	check((view.field.imported != null) == has_terrain, "asset presence selects the matching terrain presentation")
-	if has_terrain:
+	if elevation:
+		check_elevation(view, world)
+	elif has_terrain:
 		var hill := Vector3(9.5, 0, 32.5)
 		hill.y = world.terrain.height_at(hill)
 		check(is_equal_approx(hill.y, view.field.imported.height_at(hill)) and hill.y > float(world.params.map.base_height),
@@ -58,9 +61,36 @@ func verify() -> void:
 	check(view.clock_label.text.ends_with("00:00") and view.end_panel.visible and world.outcome == world.Outcome.LOST,
 		"dawn stops deployment and displays the defeat result")
 	print("T90 PRESENTATION: %d failures, terrain=%s, atlases=%d/%d" % [failures,
-		"T85" if has_terrain else "graybox", view.sprites.atlases.size(), Sprites.FOLDERS.size()])
+		"T97 graybox" if elevation else ("T85" if has_terrain else "graybox"), view.sprites.atlases.size(), Sprites.FOLDERS.size()])
 	world.free()
 	quit(0 if failures == 0 else 1)
+
+func check_elevation(view: View, world) -> void:
+	var terrain = world.terrain
+	var base := Vector3(29.5, 0, 40.5)
+	var terrace := Vector3(12.5, 0, 31.5)
+	var highland := Vector3(12.5, 0, 24.5)
+	var ramp := Vector3(29.5, 0, 32.5)
+	var height: float = terrain.level_height
+	check(is_equal_approx(terrain.height_at(terrace) - terrain.height_at(base), height)
+		and is_equal_approx(terrain.height_at(highland) - terrain.height_at(terrace), height), "three terraces use an even step")
+	check(terrain.on_ramp(ramp) and terrain.height_at(ramp) > terrain.height_at(base)
+		and terrain.height_at(ramp) < terrain.height_at(terrace), "the gate approach has a continuous slope")
+	for pos in [base, terrace, highland, ramp]:
+		var ground_pos := view.ground(pos)
+		check(view.mouse_world(view.camera.unproject_position(ground_pos)).distance_to(ground_pos) < 0.02,
+			"all three levels and the gate ramp are pickable")
+	check(world.can_deploy(base) and world.can_deploy(terrace) and world.can_deploy(highland),
+		"each elevation offers legal deployment")
+	check(not world.can_deploy(world.zone_point("keep")), "elevation leaves the keep inside the forbidden zone")
+	world.terrain.gate_open = true
+	world.terrain.change(world.params.map.gate_rect, true, world.time, "defender_opened_gate")
+	view.field.sync()
+	check(not view.field.structures.gate.visible, "the graybox gate follows navigation state")
+	world.terrain.weak_broken = true
+	world.terrain.change(world.params.map.weak_rect, true, world.time, "weak_wall_breached")
+	view.field.sync()
+	check(not view.field.structures.weak.visible, "the graybox weak wall follows the simulation breach")
 
 func check_camera(view: View, world) -> void:
 	var camera = view.camera
@@ -171,8 +201,9 @@ func check_deployment(view: View, world) -> void:
 		"the exterior cave has its own forbidden region")
 	check(not world.can_deploy(Vector3(46.8 + buffer - 0.01, 0, 37.5))
 		and world.can_deploy(Vector3(46.8 + buffer + 0.01, 0, 37.5)), "the cave buffer uses the configured continuous width")
-	check(world.terrain.deployment_region_at(Vector3(29.5, 0, 34.5)) >= 0, "the coast garrison has a deployment buffer")
-	if view.field.imported != null:
+	var coast_guard: Vector3 = world.terrain.vec(world.params.garrisons[0].anchor)
+	check(world.terrain.deployment_region_at(coast_guard) >= 0, "the coast garrison has a deployment buffer")
+	if world.terrain.level_height > 0 or view.field.imported != null:
 		check(not world.can_deploy(Vector3(7.5, 0, 40.5)) and not world.can_deploy(Vector3(9.2, 0, 40.5)),
 			"the exterior house and its adjacent walkable band both reject deployment")
 		check(not world.can_deploy(Vector3(6.5, 0, 22.25)), "the highland tower has an exterior buffer")
