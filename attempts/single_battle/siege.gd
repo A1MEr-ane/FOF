@@ -178,6 +178,16 @@ func validate_params() -> bool:
 	if not (buffer is float or buffer is int) or not is_finite(float(buffer)) or float(buffer) < 0.0:
 		fail("deployment.building_buffer 必须为有限的非负数")
 		return false
+	for kind in params.units:
+		var profile = params.units[kind].get("deploy_profile", {})
+		if not profile is Dictionary:
+			fail("units.%s.deploy_profile 必须为对象" % kind)
+			return false
+		var scale = profile.get("buffer_scale", 1.0)
+		if (not profile.get("allow_city", false) is bool or not profile.get("allow_water", false) is bool
+				or not (scale is float or scale is int) or not is_finite(float(scale) * float(buffer)) or float(scale) < 0.0):
+			fail("units.%s.deploy_profile 的开关必须为布尔值，禁放带倍率必须为有限的非负数" % kind)
+			return false
 	if float(params.simulation.step) <= 0 or float(params.simulation.night_seconds) <= 0 or float(params.economy.unit_cost) <= 0 or float(params.economy.capacity) < float(params.economy.unit_cost):
 		fail("时间、费用必须为正，冥火上限必须足够部署一个单位")
 		return false
@@ -252,7 +262,7 @@ func _process(delta: float) -> void:
 		count = mini(int(params.simulation.max_frame_steps), floori(accumulator / float(params.simulation.step)))
 		accumulator -= count * float(params.simulation.step)
 	for n in count:
-		if capture_mode and view != null and view.shot_pending:
+		if capture_mode and view != null and (view.shot_pending or (view.capture_preset == "t98" and view.next_shot_due())):
 			break
 		if finished and not capture_mode:
 			break
@@ -282,7 +292,7 @@ func simulate() -> void:
 	if outcome == Outcome.ACTIVE:
 		regenerate(dt)
 		if manual_deploy_held and time >= next_manual_deploy:
-			if can_deploy(manual_deploy_pos):
+			if can_deploy(manual_deploy_pos, selected_kind):
 				queue_input("deploy", manual_deploy_pos)
 				next_manual_deploy = time + float(params.economy.deploy_interval)
 		apply_inputs()
@@ -425,14 +435,14 @@ func zone_point(id: String) -> Vector3:
 			return terrain.vec(z.center)
 	return Vector3.ZERO
 
-func can_deploy(pos: Vector3) -> bool:
-	return outcome == Outcome.ACTIVE and not finished and terrain.can_deploy_at(pos)
+func can_deploy(pos: Vector3, kind: String = "ghost") -> bool:
+	return outcome == Outcome.ACTIVE and not finished and terrain.can_deploy_at(pos, kind)
 
 func deploy(pos: Vector3, kind: String = "ghost", route_hint: String = "", focus: bool = true) -> bool:
 	if not phase_b.available(kind):
 		return false
 	var cost := phase_b.cost(kind)
-	if not can_deploy(pos) or fire < cost:
+	if not can_deploy(pos, kind) or fire < cost:
 		return false
 	var before := fire
 	fire -= cost
@@ -514,7 +524,7 @@ func valid_route(u, route: String) -> bool:
 	return params.map.routes.has(route) and (route != "cave" or phase_b.can_cave(u))
 
 func try_cave(u) -> bool:
-	if not phase_b.can_cave(u) or not u.alive or u.cave_until >= 0:
+	if not phase_b.can_cave(u) or not u.alive or u.cave_until >= 0 or not terrain.is_walkable_at(u.nav_pos):
 		return false
 	var here: int = terrain.index(terrain.tile(u.nav_pos))
 	if here not in [terrain.cave_a, terrain.cave_b]:

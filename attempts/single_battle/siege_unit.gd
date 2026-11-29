@@ -144,8 +144,11 @@ func setup(world, unit_id: int, type: String, side: int, pos: Vector3, zone: Str
 	hp = float(stats.hp)
 	radius = float(stats.radius)
 	speed = float(stats.speed)
-	nav_pos = terrain.nearest(pos)
-	nav_pos.y = terrain.height_at(nav_pos)
+	if faction == 0 and not terrain.is_land_at(pos) and terrain.can_deploy_at(pos, kind):
+		nav_pos = Vector3(pos.x, terrain.water_height, pos.z)
+	else:
+		nav_pos = terrain.nearest(pos)
+		nav_pos.y = terrain.height_at(nav_pos)
 	cell = terrain.tile(nav_pos)
 	previous_pos = nav_pos
 	progress_pos = nav_pos
@@ -332,7 +335,8 @@ func tick(dt: float) -> void:
 				begin_fall(edge)
 				return
 	nav_pos = move_safe(nav_pos, delta + separation * dt + velocity * dt)
-	nav_pos.y = terrain.height_at(nav_pos)
+	if terrain.is_land_at(nav_pos):
+		nav_pos.y = terrain.height_at(nav_pos)
 	cell = terrain.tile(nav_pos)
 	walked += Vector2(nav_pos.x - before.x, nav_pos.z - before.z).length()
 	velocity = velocity.move_toward(Vector3.ZERO, dt * float(main.params.combat.velocity_decay))
