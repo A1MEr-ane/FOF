@@ -1,0 +1,11 @@
+{
+ "ok": true,
+ "commit": "d39935f",
+ "log": "/Users/cyy/Projects/亡魂王子-t88/reports/verify/20261129-120121.log",
+ "checks": [
+  {
+   "check": "sprites",
+   "ok": true
+  }
+ ]
+}
