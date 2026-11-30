@@ -35,7 +35,7 @@
     "barracks_rect": [53, 41, 5, 3],
     "barracks_anchor": [53, 39],
     "warehouse_rects": [[54, 32, 3, 3], [55, 37, 2, 3]],
-    "fishing_huts": [[31, 63, 3, 2], [67, 65, 3, 2]],
+    "fishing_huts": [[38, 59, 3, 2], [51, 60, 3, 2]],
     "outer_wall_rects": [[29, 16, 1, 29], [29, 45, 34, 2], [70, 16, 1, 9]],
     "wall_rects": [
       [29, 16, 1, 29], [29, 45, 34, 2], [70, 16, 1, 9],
@@ -46,7 +46,7 @@
       [31, 35, 3, 3], [36, 35, 3, 3],
       [31, 40, 3, 4], [36, 40, 3, 3],
       [53, 41, 5, 3], [54, 32, 3, 3], [55, 37, 2, 3],
-      [31, 63, 3, 2], [67, 65, 3, 2]
+      [38, 59, 3, 2], [51, 60, 3, 2]
     ],
     "scenery_rects": [
       [24, 54, 1, 1], [30, 50, 1, 1], [33, 57, 1, 1], [58, 54, 1, 1],
@@ -57,11 +57,10 @@
     "gate_towers": [[42, 45, 2, 2], [48, 45, 2, 2]],
     "gate_rect": [44, 45, 4, 2],
     "weak_rect": [29, 32, 1, 3],
-    "archer_platform": [20, 32, 3, 3],
+    "archer_platform": [19, 32, 3, 3],
     "harbor_tower": [68, 22, 2, 3],
     "wall_archer_platforms": [[37, 43, 3, 2], [52, 43, 1, 2]],
-    "building_rects": [[20, 32, 3, 3], [68, 22, 2, 3], [37, 43, 3, 2], [52, 43, 1, 2]],
-    "city_deployment": false,
+    "building_rects": [[19, 32, 3, 3], [68, 22, 2, 3], [37, 43, 3, 2], [52, 43, 1, 2]],
     "deployment_line": [[29, 16], [71, 16], [71, 25], [68, 25], [68, 28], [63, 28], [63, 47], [29, 47], [29, 16]],
     "cave_enabled": true,
     "cave_a": [78, 64],
@@ -71,7 +70,7 @@
     "port": [62, 33],
     "boat": [65, 33],
     "zones": [
-      {"id": "coast", "label": "登陆海滩", "center": [45, 63], "rects": [[0, 60, 88, 10]], "min_garrison": 2},
+      {"id": "coast", "label": "登陆海滩", "center": [45, 63], "rects": [[0, 60, 88, 10]], "min_garrison": 0},
       {"id": "approach", "label": "门前开阔地", "center": [45, 51], "rects": [[29, 47, 59, 13]], "min_garrison": 0},
       {"id": "highland", "label": "西河岸带", "center": [25, 33], "rects": [[19, 16, 10, 44]], "min_garrison": 3},
       {"id": "yard", "label": "门内校场", "center": [45, 42], "rects": [[40, 37, 12, 8]], "min_garrison": 4},
@@ -92,10 +91,10 @@
   },
   "deploy_points": {"main": [45, 63], "side": [23, 61], "cave": [76, 65]},
   "garrisons": [
-    {"zone": "coast", "kind": "shield", "count": 2, "anchor": [32, 65]},
-    {"zone": "coast", "kind": "shield", "count": 2, "anchor": [68, 67]},
-    {"zone": "highland", "kind": "shield", "count": 2, "anchor": [24, 33]},
-    {"zone": "highland", "kind": "archer", "count": 2, "anchor": [21, 33]},
+    {"zone": "approach", "kind": "shield", "count": 2, "anchor": [40, 57], "outpost": "west_hut"},
+    {"zone": "approach", "kind": "shield", "count": 2, "anchor": [51, 59], "outpost": "east_hut"},
+    {"zone": "highland", "kind": "shield", "count": 2, "anchor": [22, 33], "outpost": "bridge"},
+    {"zone": "highland", "kind": "archer", "count": 2, "anchor": [20, 33], "outpost": "bridge"},
     {"zone": "yard", "kind": "shield", "count": 6, "anchor": [45, 42]},
     {"zone": "west", "kind": "archer", "count": 2, "anchor": [38, 43]},
     {"zone": "barracks", "kind": "archer", "count": 1, "anchor": [52, 43]},

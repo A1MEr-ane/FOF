@@ -34,6 +34,8 @@ var hurt_until := -1.0
 var death_at := -1.0
 var spell_stun_until := -1.0
 var focus_archers := true
+var structure_attack := false
+var next_breach_search := 0.0
 var next_melee := 0.0
 var next_special := 0.0
 var transit_kind := "cave"
@@ -45,9 +47,11 @@ var terrain: Map
 var combat: Dictionary
 var targeting: Dictionary
 var now := 0.0
-var engage_distance: float
 var proximity_radius: float
 var sight_range: float
+var sense_range: float
+var preference_range: float
+var preferences: Array
 var arrival_radius: float
 var chase_radius: float
 var velocity_decay: float
@@ -72,12 +76,12 @@ var enemy_lock_until := 0.0
 var rally_received := -1
 var rally_order := -1
 var rallying := false
-var rear_target := -1
 var breach_passage := false
 var breach_target := ""
 var breach_approach := Vector3.ZERO
 var breach_crossing := Vector3.ZERO
 var breach_heading := Vector3.ZERO
+var crossing_passage := false
 var lateral_offset: float
 var route_front := false
 var planned_route := ""
@@ -120,6 +124,8 @@ var escaped := false
 var reserve := false
 var retreating := false
 var home: String
+var outpost := ""
+var relief_point := Vector3.INF
 var assigned: String
 var dispatch_to := ""
 var dispatch_at := -1.0
@@ -192,17 +198,20 @@ func setup(world, unit_id: int, type: String, side: int, pos: Vector3, zone: Str
 	can_climb = world.phase_b.can_climb(self)
 	special_unit = world.phase_b.enabled and (kind == "assassin" or kind == "giant" or kind == "lich")
 	chase_radius = float(combat.chase_radius)
-	engage_distance = float(world.params.brain.idle_enemy_distance) if faction == 0 else chase_radius
 	proximity_radius = float(world.params.brain.proximity_radius)
 	arrival_radius = float(world.params.map.path_arrival_radius)
 	velocity_decay = float(combat.velocity_decay)
 	threat_decay = float(combat.threat_decay)
-	sight_range = float(combat.sense_radius)
-	if terrain.level_height > 0 and ranged:
-		sight_range = maxf(sight_range, float(world.params.units[kind].range) * (1.0 + 2.0 * float(world.params.elevation.range_bonus_per_level)))
 	home = zone
 	assigned = zone
 	var stats: Dictionary = main.params.units[kind]
+	var rules: Dictionary = stats.get("targeting", {})
+	sight_range = float(rules.get("vision", combat.sense_radius))
+	preference_range = float(rules.get("preference_range", 0.0))
+	preferences = rules.get("preferences", [])
+	sense_range = maxf(sight_range, preference_range)
+	if terrain.level_height > 0 and ranged:
+		sense_range = maxf(sense_range, ranged_reach_at_height(terrain.top_height, terrain.base_height))
 	hp = float(stats.hp)
 	radius = float(stats.radius)
 	mass = maxf(0.001, float(stats.get("mass", 1.0)))
@@ -241,13 +250,15 @@ func setup(world, unit_id: int, type: String, side: int, pos: Vector3, zone: Str
 	brain.idle.set_true()
 
 func can_engage(victim) -> bool:
-	if faction == 0:
-		return main.retreat_started or kind != "assassin" or rear_target < 0 or rear_target == victim.id
-	if retreating:
+	if victim == null or retreating:
 		return false
-	var leash := float(main.params.combat.defender_leash)
-	if marching:
-		return kind != "archer"
+	if faction == 0:
+		return true
+	if not main.phase_b.visible(victim):
+		return false
+	if main.director.city_response or marching:
+		return true
+	var leash := float(combat.defender_leash)
 	return order_dist_to_anchor(victim.nav_pos) <= leash or (kind == "archer" and order_dist_to(victim.nav_pos) <= ranged_reach(victim))
 
 func order_dist_to_anchor(p: Vector3) -> float:
@@ -262,16 +273,24 @@ func change_behavior() -> bool:
 	return true
 
 func sense() -> void:
+	sense_enemy()
+	sense_order()
+
+func sense_enemy() -> void:
 	if not targetable():
 		return
 	now = State.now
-	if not retreating and (sense_phase == main.sense_phase or sense_dirty or (enemy != null and not enemy.alive)):
+	if not retreating and (sense_phase == main.sense_phase or sense_dirty or (enemy != null and not enemy.targetable())):
 		refresh_target()
 	if enemy != null or enemy_dist < 1.0e6:
 		update_enemy_geometry()
+
+func sense_order() -> void:
+	if not targetable():
+		return
 	var cave := uses_cave()
 	var mounted := kind == "cavalry" and not retreating
-	var structure_goal: bool = main.phase_b.structure_rects.has(objective)
+	var structure_goal: bool = crossing_passage or main.phase_b.structure_rects.has(objective)
 	var mode := int(cave) | (int(mounted) << 1) | (int(route_front) << 2) | (int(structure_goal) << 3)
 	var revision := terrain.topology_events.size()
 	if nav_pos != order_position or slot != order_slot or revision != order_revision or mode != order_mode:
@@ -280,7 +299,10 @@ func sense() -> void:
 		order_revision = revision
 		order_mode = mode
 		order_dist = distance_to(slot)
-		order_way = terrain.direction(nav_pos, slot, cave, mounted, can_climb, structure_goal)
+		if crossing_passage:
+			order_way = Vector3(slot.x - nav_pos.x, 0.0, slot.z - nav_pos.z).normalized()
+		else:
+			order_way = terrain.direction(nav_pos, slot, cave, mounted, can_climb, structure_goal)
 		if route_front:
 			var pathing: Dictionary = main.params.pathing
 			var spread := smoothstep(float(pathing.spread_taper_near), float(pathing.spread_taper_far), order_dist)
@@ -293,23 +315,24 @@ func sense() -> void:
 
 func refresh_target() -> void:
 	sense_dirty = false
-	enemy_visible = can_see_enemy(enemy)
 	sight_revision = terrain.topology_events.size()
-	if enemy != null and not enemy.alive:
-		enemy = null
-		target_key = ""
-	if enemy != null and (now < enemy_lock_until or (behavior_changes.size() == 2 and now - behavior_changes[0] <= 10.0)):
+	var retained := can_track_enemy(enemy)
+	if retained and now < enemy_lock_until:
 		return
-	var candidate = main.nearest_enemy(self, -1.0, enemy if enemy_visible else null)
-	if candidate == null or candidate == enemy:
-		return
-	if enemy == null or (now >= enemy_lock_until and (not enemy_visible
-			or main.enemy_score(self, candidate) + float(targeting.enemy_switch_margin) < main.enemy_score(self, enemy)) and change_behavior()):
+	var candidate = main.nearest_enemy(self, -1.0, enemy if retained else null)
+	if candidate != enemy and retained and candidate != null:
+		var current_distance := distance_to(enemy.nav_pos)
+		var new_distance := distance_to(candidate.nav_pos)
+		if (target_rank(candidate, new_distance) == target_rank(enemy, current_distance)
+				and new_distance + float(targeting.enemy_switch_margin) >= current_distance):
+			candidate = enemy
+	if candidate != enemy:
 		enemy = candidate
-		enemy_visible = true
-		target_key = str(enemy.id)
+		target_key = str(enemy.id) if enemy != null else ""
 		enemy_lock_until = now + float(targeting.enemy_lock_seconds)
-		main.note("enemy_switch")
+		if enemy != null:
+			main.note("enemy_switch")
+	enemy_visible = enemy != null
 
 func update_enemy_geometry() -> void:
 	if retreating or enemy == null:
@@ -320,12 +343,12 @@ func update_enemy_geometry() -> void:
 	var q: Vector3 = enemy.nav_pos
 	var delta := Vector3(q.x - nav_pos.x, 0, q.z - nav_pos.z)
 	var distance := delta.length()
-	var close := distance <= maxf(engage_distance, proximity_radius)
+	var close := distance <= maxf(chase_radius, proximity_radius)
 	# 近身交互保留逐步判定；远距离视线沿用本组最近一次感知。
 	if close or sight_revision != terrain.topology_events.size() or (faction == 1 and enemy_visible and not main.phase_b.visible(enemy)):
-		enemy_visible = can_see_enemy(enemy)
+		enemy_visible = can_track_enemy(enemy, distance)
 		sight_revision = terrain.topology_events.size()
-	if not enemy_visible or distance > sight_range:
+	if not enemy_visible or not target_in_range(enemy, distance):
 		enemy_dist = 1.0e6
 		enemy_dir = Vector3.ZERO
 		enemy_dangerous = false
@@ -341,16 +364,39 @@ func uses_cave() -> bool:
 	return (rallying or (faction == 1 and main.phase_b.enabled and not retreating)) and main.phase_b.can_cave(self)
 
 func ranged_reach(victim) -> float:
+	return ranged_reach_at_height(nav_pos.y, victim.nav_pos.y)
+
+func ranged_reach_at_height(from: float, to: float) -> float:
 	var reach := float(main.params.units[kind].range)
 	if terrain.level_height > 0:
-		var advantage := floori((nav_pos.y - victim.nav_pos.y) / terrain.level_height + 0.00001)
+		var advantage := floori((from - to) / terrain.level_height + 0.00001)
 		reach *= 1.0 + maxi(0, advantage) * float(main.params.elevation.range_bonus_per_level)
 	return reach
 
+func target_rank(victim, distance: float) -> int:
+	if distance <= preference_range:
+		for rank in preferences.size():
+			var preference: String = preferences[rank]
+			if preference == victim.kind or (preference == "structure_attacker" and victim.structure_attack):
+				return rank
+	return preferences.size()
+
+func target_in_range(victim, distance: float) -> bool:
+	return (distance <= sight_range or (ranged and distance <= ranged_reach(victim))
+		or target_rank(victim, distance) < preferences.size())
+
 func can_see_enemy(victim, distance := -1.0) -> bool:
-	return (victim != null and victim.targetable() and not retreating and can_engage(victim)
-		and (faction == 0 or main.phase_b.visible(victim)) and (distance_to(victim.nav_pos) if distance < 0.0 else distance) <= sight_range
+	return (victim != null and victim.targetable() and can_engage(victim)
+		and target_in_range(victim, distance_to(victim.nav_pos) if distance < 0.0 else distance)
 		and terrain.line_clear(nav_pos, victim.nav_pos, false, ranged))
+
+func can_track_enemy(victim, distance := -1.0) -> bool:
+	if can_see_enemy(victim, distance):
+		return true
+	# 刺客可以沿可通行的崖道接近偏好目标，命中仍需近战视线。
+	return (can_climb and victim != null and victim.targetable() and can_engage(victim)
+		and target_rank(victim, distance_to(victim.nav_pos) if distance < 0.0 else distance) < preferences.size()
+		and terrain.distance(nav_pos, victim.nav_pos, false, false, true) < float(main.params.map.flow_infinity))
 
 func tick(dt: float) -> void:
 	if not alive or entrance_until >= 0.0:
@@ -410,6 +456,8 @@ func tick(dt: float) -> void:
 			if now >= next_arrow and can_see_enemy(enemy):
 				next_arrow = now + float(main.params.units.archer.cooldown)
 				main.fire_arrow(self, enemy)
+		elif enemy_dist < 1.0e6:
+			walk_dir = terrain.direction(nav_pos, enemy.nav_pos)
 		else:
 			apply_order()
 	elif kind != "cavalry" or not tick_cavalry():
@@ -583,7 +631,7 @@ func tick_cavalry() -> bool:
 func archer_uses_bow() -> bool:
 	if brain.attack.active:
 		return false
-	if enemy_dist > chase_radius:
+	if enemy_dist > chase_radius or enemy == null:
 		return true
 	var q: Vector3 = enemy.nav_pos
 	return not terrain.line_clear(nav_pos, q) or (q.y < nav_pos.y and enemy_dist > radius + enemy.radius + brain.range_())
@@ -592,7 +640,10 @@ func tick_melee() -> void:
 	brain.tick()
 	if brain.attack.active or brain.parry.active or brain.clash.active:
 		return
-	if enemy_dist <= engage_distance and can_see_enemy(enemy):
+	var engage := enemy_dist < 1.0e6
+	if faction == 1 and not marching and not main.director.city_response:
+		engage = engage and enemy_dist <= chase_radius
+	if engage and can_see_enemy(enemy):
 		look(enemy_dir)
 		var reach: float = radius + enemy.radius + brain.range_()
 		if brain.stamina >= 0.0 and not brain.try_attack(enemy):
@@ -601,7 +652,7 @@ func tick_melee() -> void:
 			walk_dir = Vector3.ZERO
 	elif order_dist > arrival_radius and walk_dir.dot(order_dir) <= 0.01:
 		apply_order()
-	if faction == 1 and not marching and walk_dir.length_squared() > 0.0:
+	if faction == 1 and not marching and not main.director.city_response and walk_dir.length_squared() > 0.0:
 		var leash := float(main.params.combat.defender_leash)
 		if order_dist_to_anchor(nav_pos + walk_dir * speed * State.dt) > leash:
 			apply_order()
@@ -763,6 +814,7 @@ func reassemble() -> void:
 	velocity = Vector3.ZERO
 	walk_dir = Vector3.ZERO
 	enemy = null
+	structure_attack = false
 	brain.stamina = 1.0
 	soft_int = 0.0
 	hard_int = 0.0
@@ -796,7 +848,12 @@ func anim_norm() -> float:
 	return anim_t / float(main.params.combat.animation_lengths.get(anim_name, main.params.combat.animation_lengths.idle))
 
 func apply_order() -> void:
-	walk_dir = order_dir if order_dist > arrival_radius else Vector3.ZERO
+	walk_dir = order_dir if crossing_passage or order_dist > arrival_radius else Vector3.ZERO
+	if main.director.city_response and order_dist <= arrival_radius and main.phase_b.structure_rects.has(objective):
+		# Reach the attack position at the face so the wall's full depth can
+		# be crossed promptly at the unit's base speed after the breach.
+		var stride := maxf(0.001, speed * move_scale() * State.dt)
+		walk_dir = order_dir.normalized() * minf(1.0, order_dist / stride)
 	look(order_dir if walk_dir != Vector3.ZERO else slot_look)
 
 func distance_to(p: Vector3) -> float:

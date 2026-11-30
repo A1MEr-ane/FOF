@@ -65,6 +65,7 @@ var strategy := "manual"
 var time := 0.0
 var step_number := 0
 var accumulator := 0.0
+var simulation_speed := 1.0
 var fire := 0.0
 var fire_wasted := 0.0
 var fire_generated := 0.0
@@ -113,10 +114,10 @@ func _ready() -> void:
 	if headless and capture_mode:
 		fail("--capture 需要窗口渲染，headless 没有可截图视口")
 		return
-	if args.get("capture") in ["t106", "t112"]:
+	if args.get("capture") in ["t106", "t112", "t114"]:
 		set_process(false)
 		# 复用行为夹具回放，通用展示层无需认识这个截图预设。
-		var script := "pathing_capture" if args.capture == "t112" else "crowd_capture"
+		var script: String = {"t106": "crowd_capture", "t112": "pathing_capture", "t114": "siege_fixes_capture"}[args.capture]
 		var capture = load("res://attempts/single_battle/tests/" + script + ".gd").new()
 		add_child(capture)
 		capture.call_deferred("start", args)
@@ -142,6 +143,7 @@ func _ready() -> void:
 	params = loaded
 	if not validate_params():
 		return
+	set_simulation_speed(float(args.get("speed", params.view.capture_speed if capture_mode else params.simulation.simulation_speed)))
 	seed_value = int(args.get("seed", "7"))
 	var default_strategy := "mixed" if headless or args.get("capture") == "t113" else "main_gate" if args.get("capture") == "t105" else "manual"
 	strategy = args.get("strategy", default_strategy)
@@ -173,6 +175,7 @@ func _ready() -> void:
 		for n in int(group.count):
 			var u = spawn(group.kind, 1, terrain.vec(group.anchor) + formation_offset(n, int(group.count)), group.zone, group.get("victory_eligible", true))
 			u.reserve = group.get("reserve", false)
+			u.outpost = group.get("outpost", "")
 	phase_b.sample_peaks()
 	map_metrics = describe_map()
 	director.setup(self)
@@ -288,30 +291,35 @@ func fail(message: String) -> void:
 	push_error("SIEGE CONFIG: " + message)
 	get_tree().quit(2)
 
+func set_simulation_speed(multiplier: float) -> void:
+	if is_finite(multiplier) and multiplier > 0.0:
+		simulation_speed = multiplier
+
+func advance_simulation(delta: float, unpaced := false) -> void:
+	var step := float(params.simulation.step)
+	accumulator += (delta if unpaced else minf(delta, float(params.simulation.max_frame_delta))) * simulation_speed
+	var count := mini(int(params.simulation.max_frame_steps), floori((accumulator + 0.000000001) / step))
+	for n in count:
+		if finished and not capture_mode:
+			break
+		if capture_mode and view != null and (view.shot_pending or (view.capture_preset in ["t98", "t100", "t102", "t105"] and view.next_shot_due())):
+			if view.capture_preset == "t105":
+				accumulator = 0.0
+			break
+		accumulator = maxf(0.0, accumulator - step)
+		simulate()
+		if capture_mode and view != null and view.next_shot_due():
+			break
+
 func _process(delta: float) -> void:
 	if params.is_empty() or result_printed and headless:
 		return
 	if view != null:
 		view.update_camera_and_pointer(delta)
-	var count := 0
 	if headless:
-		count = int(params.simulation.headless_steps_per_frame)
+		advance_simulation(float(params.simulation.step) * int(params.simulation.headless_steps_per_frame), true)
 	else:
-		var speed := float(args.get("speed", params.view.capture_speed if capture_mode else params.view.simulation_speed))
-		accumulator += minf(delta, float(params.simulation.max_frame_delta)) * speed
-		count = mini(int(params.simulation.max_frame_steps), floori(accumulator / float(params.simulation.step)))
-		accumulator -= count * float(params.simulation.step)
-	for n in count:
-		if capture_mode and view != null and (view.shot_pending or (view.capture_preset in ["t98", "t100", "t102", "t105"] and view.next_shot_due())):
-			if view.capture_preset == "t105":
-				accumulator = 0.0
-			break
-		if finished and not capture_mode:
-			break
-		simulate()
-		if capture_mode and view != null and view.next_shot_due():
-			accumulator += (count - n - 1) * float(params.simulation.step)
-			break
+		advance_simulation(delta)
 	if view != null:
 		view.refresh(clampf(accumulator / float(params.simulation.step), 0, 1))
 	if finished and not result_printed:
@@ -362,13 +370,15 @@ func simulate() -> void:
 		if not u.alive or u.falling_until >= 0.0 or u.entrance_until >= 0.0:
 			continue
 		u.waiting_for_passage = false
+		u.crossing_passage = false
+		u.sense_enemy()
 		if u.faction == 0:
 			ghost_order(u)
 		elif u.cave_until < 0:
 			director.unit_order(u)
 			stage_defender_at_gate(u)
 			if phase_b.enabled and not u.retreating: try_cave(u)
-		u.sense()
+		u.sense_order()
 		if u.kind == "giant":
 			u.breach_heading = phase_b.breach_direction(u)
 			has_breach_lane = has_breach_lane or u.breach_heading != Vector3.ZERO
@@ -581,7 +591,7 @@ func valid_route(u, route: String) -> bool:
 	if route == "cliff":
 		return phase_b.can_climb(u)
 	if route.begins_with("breach:"):
-		return phase_b.enabled and phase_b.walls.has(route.trim_prefix("breach:"))
+		return phase_b.enabled and phase_b.structure_rects.has(route.trim_prefix("breach:"))
 	return params.map.routes.has(route) and (route != "cave" or phase_b.can_cave(u))
 
 func try_cave(u) -> bool:
@@ -720,7 +730,8 @@ func ghost_order(u: Soldier) -> void:
 		return
 	var revision := terrain.topology_events.size()
 	update_route_plan(u, revision)
-	if u.stage >= 2 or inside:
+	if u.stage >= 2 or (inside and (u.route == "cave" or not terrain.in_rect(u.nav_pos,
+			params.map.gate_rect if u.route == "main" else params.map.weak_rect))):
 		u.stage = 2
 		u.cave_queued_at = -1.0
 		u.objective = "flag"
@@ -746,21 +757,53 @@ func ghost_order(u: Soldier) -> void:
 	var open := terrain.gate_open if gate else terrain.weak_broken
 	u.objective = "flag" if open else ("gate" if gate else "weak")
 	var rect: Array = params.map.gate_rect if gate else params.map.weak_rect
-	if open and (u.stage == 1 or u.distance_to(u.route_entrance) <= u.arrival_radius or terrain.in_rect(u.nav_pos, rect)):
+	if open and not director.city_response and (u.stage == 1 or u.distance_to(u.route_entrance) <= u.arrival_radius or terrain.in_rect(u.nav_pos, rect)):
 		u.stage = 1
 		u.slot = u.route_exit
+	elif open and director.city_response and cross_opening(u, rect, u.route_entrance, u.route_exit):
+		u.stage = 1
 	else:
 		u.stage = 0
-		u.slot = u.route_entrance
-	u.route_front = u.stage == 0
+		u.slot = u.route_entrance if open else structure_stand(u.route_entrance, u.route_exit)
+		u.route_front = true
+
+func structure_stand(entry: Vector3, exit: Vector3) -> Vector3:
+	return entry.move_toward(exit, 0.46)
+
+func cross_opening(u: Soldier, rect: Array, entry: Vector3, exit: Vector3) -> bool:
+	var inward := Vector3(exit.x - entry.x, 0.0, exit.z - entry.z).normalized()
+	if inward == Vector3.ZERO:
+		return false
+	var across_x := absf(inward.x) > absf(inward.z)
+	var margin := u.radius + 0.025
+	var lane := clampf(u.nav_pos.z, rect[1] + margin, rect[1] + rect[3] - margin) if across_x else (
+		clampf(u.nav_pos.x, rect[0] + margin, rect[0] + rect[2] - margin))
+	var aim := exit - inward * 0.34
+	if across_x:
+		aim.z = lane
+	else:
+		aim.x = lane
+	if (u.nav_pos - entry).dot(inward) >= -1.0 and terrain.line_clear(u.nav_pos, aim):
+		u.crossing_passage = true
+		u.slot = aim
+		return true
+	return false
 
 func update_route_plan(u: Soldier, revision: int) -> void:
 	if u.planned_route == u.route and u.planned_revision == revision:
 		return
+	var open := terrain.gate_open if u.route == "main" else terrain.weak_broken
+	# Keep the approach lane across a topology change. Nearby units then use
+	# their current lateral position, rather than converging on new offsets.
+	var prior := u.nav_pos
+	if open:
+		if u.planned_revision >= 0 and u.planned_route == u.route:
+			prior = u.route_entrance
+		elif not director.city_response:
+			prior = Vector3.INF
+	var entry := passage(u.route, u.lateral_offset, prior)
 	u.planned_route = u.route
 	u.planned_revision = revision
-	var open := terrain.gate_open if u.route == "main" else terrain.weak_broken
-	var entry := passage(u.route, u.lateral_offset, Vector3.INF if open else u.nav_pos)
 	u.route_entrance = entry[0]
 	u.route_exit = entry[1]
 	var route: Array = params.map.routes[u.route]
@@ -818,15 +861,21 @@ func reroute_congestion(u: Soldier) -> bool:
 func approach_structure(u, rect: Array) -> Dictionary:
 	var best := float(params.map.flow_infinity)
 	var approach := {}
+	var position: Vector3 = u.nav_pos
 	for cell in terrain.rect_cells(rect):
 		for dir in Map.DIRS:
 			var p: Vector3 = terrain.vec([cell.x + dir.x, cell.y + dir.y])
 			if not terrain.is_walkable_at(p) or terrain.in_rect(p, rect):
 				continue
-			var distance: float = terrain.distance(u.nav_pos, p)
+			var lower_bound: float = u.distance_to(p)
+			if lower_bound >= best:
+				continue
+			var distance: float = terrain.distance(position, p, false, u.kind == "cavalry")
 			if distance < best:
 				best = distance
-				approach = {"pos": p, "through": terrain.vec([cell.x - dir.x, cell.y - dir.y]), "distance": distance}
+				var depth := int(rect[2] if dir.x != 0 else rect[3])
+				var through: Vector2i = cell - dir * depth
+				approach = {"pos": p, "through": terrain.vec([through.x, through.y]), "distance": distance}
 	return approach
 
 func should_queue(u: Soldier) -> bool:
@@ -878,7 +927,7 @@ func overtake(u: Soldier, dt: float) -> Vector3:
 		return Vector3.ZERO
 	u.blocked_seconds = u.blocked_seconds + dt if u.overtake_candidate == candidate else dt
 	u.overtake_candidate = candidate
-	if u.blocked_seconds + 0.000001 < float(combat.overtake_wait_seconds):
+	if not (u.crossing_passage and friend.crossing_passage) and u.blocked_seconds + 0.000001 < float(combat.overtake_wait_seconds):
 		return Vector3.ZERO
 	if offset.dot(side) > 0:
 		side = -side
@@ -955,55 +1004,39 @@ func nearby_count(p: Vector3, radius: float, faction: int) -> int:
 		return fine_spatial.count(p, radius, faction)
 	return nearby(p, radius, faction).size()
 
-func enemy_score(u: Soldier, enemy: Soldier) -> float:
-	var score := phase_b.enemy_score(u, enemy)
-	if u.kind == "cavalry" and enemy.wants_to_move and not enemy.in_combat():
-		score -= float(params.combat.chase_radius)
-	return score
-
-func nearest_enemy(u: Soldier, radius: float = -1, visible_target: Soldier = null) -> Soldier:
+func nearest_enemy(u: Soldier, radius: float = -1, incumbent: Soldier = null) -> Soldier:
 	if spatial_stale:
 		rebuild_spatial()
-	var best := visible_target
-	var distance := u.sight_range if radius < 0 else radius
-	var faction: int = 1 - u.faction
+	var faction := 1 - u.faction
 	if fine_spatial.counts[faction] == 0:
-		return best
+		return null
+	var best := incumbent
+	var best_distance := u.distance_to(best.nav_pos) if best != null else INF
+	var best_rank := u.target_rank(best, best_distance) if best != null else u.preferences.size()
 	var p := u.nav_pos
 	var size := fine_spatial.coarse_size
-	var bins := fine_spatial.coarse_bins
-	var focus_archers := u.faction == 0 and phase_b.analysis and u.focus_archers
-	var focus_range := float(params.brain.idle_enemy_distance) if focus_archers else 0.0
-	var value_bonus := float(params.targeting.values.archer) * float(params.targeting.value_weight) if focus_archers else 0.0
-	var cavalry := u.kind == "cavalry"
-	var cavalry_bonus := float(combat.chase_radius) if cavalry else 0.0
-	var best_score := enemy_score(u, best) if best != null else INF
-	var best_id := best.id if best != null else units.size()
-	# 距离下界仍允许所有加权分数和等分 ID 决胜。
-	var max_bonus := maxf(0.0, value_bonus) + maxf(0.0, cavalry_bonus) + 0.00001
-	var search := minf(distance, best_score + max_bonus)
+	var search := u.sense_range if radius < 0.0 else minf(radius, u.sense_range)
 	var radius_sq := search * search
 	var low := Vector2i(floori((p.x - search) / size), floori((p.z - search) / size)).max(fine_spatial.coarse_min[faction])
 	var high := Vector2i(floori((p.x + search) / size), floori((p.z + search) / size)).min(fine_spatial.coarse_max[faction])
 	for z in range(low.y, high.y + 1):
 		for x in range(low.x, high.x + 1):
-			for e: Soldier in bins.get(Vector3i(x, faction, z), NO_UNITS):
-				var q := e.nav_pos
-				var delta := Vector2(q.x - p.x, q.z - p.z)
-				if delta.length_squared() > radius_sq:
+			for enemy: Soldier in fine_spatial.coarse_bins.get(Vector3i(x, faction, z), NO_UNITS):
+				var q := enemy.nav_pos
+				var distance_sq := Vector2(q.x - p.x, q.z - p.z).length_squared()
+				if distance_sq > radius_sq:
 					continue
-				var raw_distance := delta.length()
-				var score := raw_distance
-				if focus_archers and score <= focus_range and (e.kind == "archer" or e.kind == "priest"):
-					score -= value_bonus
-				if cavalry and e.wants_to_move and not e.in_combat():
-					score -= cavalry_bonus
-				if (score < best_score or (score == best_score and e.id < best_id)) and u.can_see_enemy(e, raw_distance):
-					best_score = score
-					best_id = e.id
-					best = e
-					var bound := minf(distance, score + max_bonus)
-					radius_sq = bound * bound
+				var distance := sqrt(distance_sq)
+				var rank := u.target_rank(enemy, distance)
+				if rank > best_rank or (rank == best_rank and (distance > best_distance
+						or (distance == best_distance and best != null and enemy.id >= best.id))):
+					continue
+				if u.can_track_enemy(enemy, distance):
+					best = enemy
+					best_rank = rank
+					best_distance = distance
+					if rank == 0:
+						radius_sq = distance_sq
 	return best
 
 func separation(u: Soldier) -> Vector3:
@@ -1066,7 +1099,11 @@ func stage_defender_at_gate(u) -> void:
 	if not u.marching or terrain.gate_open or not params.structures.gate_auto_open or retreat_started:
 		return
 	if terrain.distance(u.nav_pos, u.slot, phase_b.enabled and phase_b.can_cave(u), u.kind == "cavalry") >= float(params.map.flow_infinity):
-		u.slot = approach_structure(u, params.map.gate_rect).get("pos", u.slot)
+		if u.relief_point.is_finite():
+			var opening := passage("main", 0.0, u.nav_pos)
+			u.slot = opening[1] if terrain.inside_city(u.nav_pos) else opening[0]
+		else:
+			u.slot = approach_structure(u, params.map.gate_rect).get("pos", u.slot)
 
 func update_gate() -> void:
 	if retreat_started or terrain.gate_broken or not params.structures.gate_auto_open:

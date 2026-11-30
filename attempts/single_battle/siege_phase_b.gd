@@ -146,12 +146,6 @@ func resolve_bolts() -> bool:
 func visible(u) -> bool:
 	return not enabled or u.kind != "assassin" or (u.detected and (u.cave_until < 0.0 or u.transit_kind != "cliff"))
 
-func enemy_score(u, enemy) -> float:
-	var distance: float = u.distance_to(enemy.nav_pos)
-	if analysis and u.faction == 0 and u.focus_archers and distance <= float(main.params.brain.idle_enemy_distance) and enemy.kind in ["archer", "priest"]:
-		distance -= float(main.params.targeting.values.archer) * float(main.params.targeting.value_weight)
-	return distance
-
 func can_climb(u) -> bool:
 	return enabled and u.kind == "assassin" and main.terrain.level_height > 0 and cfg.get("cliff_enabled", true)
 
@@ -177,47 +171,39 @@ func special_order(u) -> bool:
 func assassin_order(u) -> bool:
 	if u.route == "cliff":
 		u.route = "side"
-	if u.rear_target >= 0:
-		var rear = main.units[u.rear_target]
-		if not rear.alive:
-			u.rear_target = -1
-		elif rear.targetable() and main.terrain.is_walkable_at(rear.nav_pos):
-			u.slot = rear.nav_pos
-			u.objective = rear.kind
-			return true
-		else:
-			# 目标在洞内时沿进攻路线推进，等待目标出洞。
-			return false
-	var best := float(main.params.map.flow_infinity)
-	for enemy in main.sides[1].units:
-		if not main.effective_defender(enemy) or not enemy.targetable() or enemy.kind not in ["archer", "priest"]:
-			continue
-		var distance: float = main.terrain.distance(u.nav_pos, enemy.nav_pos, false, false, can_climb(u))
-		if distance < best:
-			best = distance
-			u.rear_target = enemy.id
-	if u.rear_target < 0:
+	if u.enemy == null or u.enemy_dist >= 1.0e6:
 		return false
-	u.slot = main.units[u.rear_target].nav_pos
-	u.objective = main.units[u.rear_target].kind
+	u.slot = u.enemy.nav_pos
+	u.objective = u.enemy.kind
 	return true
 
-func breach_order(u) -> bool:
-	var targets := {"gate": {"rect": main.params.map.gate_rect, "broken": main.terrain.gate_broken or main.terrain.gate_open},
-		"weak": {"rect": main.params.map.weak_rect, "broken": main.terrain.weak_broken}}
-	targets.merge(walls)
-	if u.breach_passage and u.breach_target.is_empty():
+func structure_closed(id: String) -> bool:
+	match id:
+		"gate": return not terrain.gate_open
+		"weak": return not terrain.weak_broken
+		_: return not walls[id].broken
+
+func structure_distance(pos: Vector3, rect: Array) -> float:
+	var closest := Vector2(clampf(pos.x, rect[0], rect[0] + rect[2]), clampf(pos.z, rect[1], rect[1] + rect[3]))
+	return Vector2(pos.x, pos.z).distance_to(closest)
+
+func breach_order(u: Soldier) -> bool:
+	if u.breach_passage:
 		u.slot = main.zone_point("keep")
 		u.objective = "flag"
 		return true
-	if u.breach_target.is_empty():
-		var hint: String = u.route.trim_prefix("breach:") if u.route.begins_with("breach:") else ""
+	if u.breach_target.is_empty() and main.time >= u.next_breach_search:
+		u.next_breach_search = main.time + float(main.params.targeting.think_seconds)
+		var hint := u.route.trim_prefix("breach:") if u.route.begins_with("breach:") else ""
 		var best := INF
-		for id in targets:
-			var wall: Dictionary = targets[id]
-			if wall.broken or (not hint.is_empty() and hint != id):
+		for id: String in structure_rects:
+			var rect: Array = structure_rects[id]
+			if not structure_closed(id) or (not hint.is_empty() and hint != id):
 				continue
-			var approach: Dictionary = main.approach_structure(u, wall.rect)
+			var range_limit := u.preference_range if u.kind == "giant" and u.preferences.has("structure") else 0.0
+			if hint.is_empty() and structure_distance(u.nav_pos, rect) > range_limit:
+				continue
+			var approach: Dictionary = main.approach_structure(u, rect)
 			if not approach.is_empty() and approach.distance < best:
 				best = approach.distance
 				u.breach_target = id
@@ -225,31 +211,42 @@ func breach_order(u) -> bool:
 				u.breach_crossing = approach.through
 	if u.breach_target.is_empty():
 		return false
-	var wall: Dictionary = targets[u.breach_target]
-	if not wall.broken:
-		u.objective = u.breach_target
-		u.slot = u.breach_approach
-	elif not u.breach_passage and main.terrain.is_walkable_at(u.breach_crossing):
-		u.objective = "flag"
-		u.slot = u.breach_crossing
-		u.breach_passage = u.distance_to(u.slot) < float(main.params.targeting.route_waypoint_radius) * 0.5
+
+	var id := u.breach_target
+	var rect: Array = structure_rects[id]
+	if structure_closed(id):
+		u.objective = id
+		u.slot = main.structure_stand(u.breach_approach, u.breach_crossing)
+		if u.kind == "giant" and u.enemy_dist <= u.sight_range and surrounded(u):
+			u.objective = "defend"
+			u.slot = u.enemy.nav_pos
+		return true
+
+	var inward := (u.breach_crossing - u.breach_approach).normalized()
+	if terrain.is_walkable_at(u.breach_crossing) and (u.nav_pos - u.breach_crossing).dot(inward) >= -0.49:
+		u.breach_passage = true
+		u.breach_target = ""
+		u.slot = main.zone_point("keep")
+	elif terrain.is_walkable_at(u.breach_crossing):
+		if not main.cross_opening(u, rect, u.breach_approach, u.breach_crossing):
+			u.slot = u.breach_approach
 	else:
-		u.objective = "flag"
 		u.breach_target = ""
 		u.route = main.choose_route(u, false)
-		if not main.params.map.routes.has(u.route):
-			u.route = "main"
 		u.stage = 0
-		var next: Vector3 = main.zone_point("keep")
-		if main.terrain.distance(u.nav_pos, next) < float(main.params.map.flow_infinity):
-			u.objective = "flag"
-			u.slot = next
-			# 通向主堡后，继续沿同一个目标推进。
-			u.breach_passage = true
-			return true
-		u.breach_passage = false
-		return breach_order(u)
+		return false
+	u.objective = "flag"
 	return true
+
+func surrounded(u: Soldier) -> bool:
+	var count := 0
+	var radius := float(main.params.units.giant.sweep_radius)
+	for enemy: Soldier in main.nearby(u.nav_pos, radius, 1):
+		if not enemy.retreating and terrain.line_clear(u.nav_pos, enemy.nav_pos):
+			count += 1
+			if count == 3:
+				return true
+	return false
 
 func breach_direction(u: Soldier) -> Vector3:
 	if u.rallying or u.cave_until >= 0 or u.objective != u.breach_target or u.breach_target.is_empty():
@@ -267,7 +264,7 @@ func special_tick(u) -> void:
 	var breaching: bool = u.kind == "giant" and u.objective == u.breach_target and not u.breach_target.is_empty()
 	if u.kind == "giant" and main.time >= u.next_special and sweep(u, config):
 		return
-	if not u.can_see_enemy(u.enemy):
+	if not u.can_see_enemy(u.enemy) or breaching:
 		return
 	var reach: float = float(config.melee_range) + u.radius + u.enemy.radius
 	var pushing: bool = u.kind == "giant" and u.mass > u.enemy.mass and u.walk_dir != Vector3.ZERO
@@ -285,7 +282,9 @@ func special_tick(u) -> void:
 				main.effect("backstab", u.enemy.nav_pos, u.enemy.nav_pos, 0.32)
 				main.note("backstab")
 			hit(u, u.enemy, u.enemy.hp if backstab else float(config.damage), float(config.knockback), float(config.stun), backstab)
-	elif u.enemy_dist <= float(main.params.combat.chase_radius) and not breaching and (not pushing or u.walk_dir.dot(u.enemy_dir) > 0):
+	elif not u.crossing_passage and (not pushing or u.walk_dir.dot(u.enemy_dir) < 0.9):
+		# Maintain the push through a line when the target already lies ahead.
+		# Closing along a new heading would steer the giant between shieldmen.
 		u.walk_dir = u.enemy_dir
 
 func sweep(u, cfg: Dictionary) -> bool:
@@ -333,6 +332,8 @@ func lich_tick(u, cfg: Dictionary) -> void:
 			u.walk_dir = -u.enemy_dir
 		elif u.enemy_dist <= reach:
 			u.walk_dir = Vector3.ZERO
+		else:
+			u.walk_dir = u.enemy_dir
 		if u.enemy_dist <= reach and main.time >= u.next_special and not main.retreat_started:
 			u.next_special = main.time + float(cfg.cooldown) / u.attack_scale()
 			var flight: float = u.enemy_dist / float(cfg.bolt_speed)
@@ -388,19 +389,15 @@ func at_structure(u: Soldier) -> bool:
 	var rect: Array = structure_rects.get(objective, NO_RECT)
 	if rect.is_empty():
 		return false
-	if objective == "gate":
-		if terrain.gate_open:
-			return false
-	elif objective == "weak":
-		if terrain.weak_broken:
-			return false
-	elif walls[objective].broken:
+	if not structure_closed(objective):
 		return false
 	var pos := u.nav_pos
 	var p := Vector2(clampf(pos.x, rect[0], rect[0] + rect[2]), clampf(pos.z, rect[1], rect[1] + rect[3]))
 	return Vector2(pos.x, pos.z).distance_to(p) <= attack_range and terrain.line_clear(pos, Vector3(p.x, 0, p.y).move_toward(pos, 0.001))
 
 func attack_structures(dt: float) -> void:
+	for u: Soldier in main.sides[0].units:
+		u.structure_attack = false
 	var targets := {"gate": {"rect": main.params.map.gate_rect, "hp": main.gate_hp, "broken": main.terrain.gate_open}, "weak": {"rect": main.params.map.weak_rect, "hp": main.weak_hp, "broken": main.terrain.weak_broken}}
 	targets.merge(walls)
 	var units: Array = main.sides[0].units
@@ -425,6 +422,7 @@ func attack_structures(dt: float) -> void:
 		work.active_seconds += dt
 		work.attacker_seconds += attackers.size() * dt
 		for u in attackers:
+			u.structure_attack = true
 			var dps := float(main.params.structures.damage_per_second)
 			if u.kind == "giant":
 				dps *= float(main.params.units.giant.structure_multiplier)

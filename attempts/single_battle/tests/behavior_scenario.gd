@@ -79,7 +79,9 @@ func make_world(overrides: Dictionary = {}, _use_phase_b: bool = false, keep_gar
 	if keep_garrisons:
 		for group in params.garrisons:
 			for n in int(group.count):
-				var guard = w.spawn(group.kind, 1, w.terrain.vec(group.anchor) + w.formation_offset(n), group.zone, group.get("victory_eligible", true))
+				var offset: Vector3 = w.formation_offset(n, int(group.count)) if group.has("outpost") else w.formation_offset(n)
+				var guard = w.spawn(group.kind, 1, w.terrain.vec(group.anchor) + offset, group.zone, group.get("victory_eligible", true))
+				guard.outpost = group.get("outpost", "")
 				guard.reserve = group.get("reserve", false)
 
 
