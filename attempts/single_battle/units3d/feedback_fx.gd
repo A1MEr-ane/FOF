@@ -19,6 +19,7 @@ class Particle extends RefCounted:
 	var turn: float
 
 var config: Dictionary
+var visual: Dictionary
 var unit_stats: Dictionary
 var display_position: Callable
 var clock := 0.0
@@ -37,8 +38,9 @@ var shake_duration := 0.0
 var shake_amplitude := 0.0
 
 
-func setup(world, tiles: Dictionary, display: Callable) -> void:
+func setup(world, tiles: Dictionary, display: Callable, view_settings := {}) -> void:
 	config = world.params.feedback
+	visual = view_settings
 	unit_stats = world.params.units
 	display_position = display
 	rng.seed = world.seed_value
@@ -95,11 +97,15 @@ func on_death(payload: Dictionary) -> void:
 			Vector3(rng.randf_range(-0.28, 0.28), rise, rng.randf_range(-0.22, 0.22)),
 			float(config.soul_seconds), Vector2(0.68, 1.02) * soul_scale, Color.WHITE, rng.randf_range(-0.25, 0.25))
 	else:
-		spawn(ParticleKind.DUST, origin + Vector3.UP * 0.17, Vector3(0.19, 0.39, 0.09),
-			float(config.death_dust_seconds), Vector2(0.55, 0.42) * size, Color(1.03, 1.13, 1.33, 0.80), 0.0)
+		spawn(ParticleKind.SOUL, origin + Vector3.UP * 0.14, Vector3(0.12, 0.62, 0.07) * size,
+			float(visual.get("undead_flame_seconds", 0.8)), Vector2(0.32, 0.47) * size, Color.WHITE, 0.09,
+			float(visual.get("undead_flame_delay", 0.3)))
 	if large:
 		shake(float(config.large_death_shake_seconds), float(config.large_death_shake_amplitude))
 
+func landing_dust(at: Vector3, height: float) -> void:
+	spawn(ParticleKind.DUST, at + Vector3.UP * 0.08, Vector3(0.13, 0.16, 0.04) * height,
+		float(visual.get("landing_dust_seconds", 0.34)), Vector2(0.75, 0.36) * height, Color("#c1ab9d"), 0.0)
 
 func structure_hit(id: String, center: Vector3, tangent: Vector3, normal: Vector3, width: float) -> void:
 	var origin := center + normal + tangent * rng.randf_range(-0.36, 0.36) * width + Vector3.UP * rng.randf_range(0.4, 0.9)
@@ -149,7 +155,7 @@ func camera_offset() -> Vector2:
 
 
 func spawn(kind: ParticleKind, origin: Vector3, travel: Vector3, seconds: float, size: Vector2,
-		color: Color, turn: float) -> void:
+		color: Color, turn: float, delay := 0.0) -> void:
 	if seconds <= 0.0:
 		return
 	var particle := take_particle()
@@ -158,7 +164,7 @@ func spawn(kind: ParticleKind, origin: Vector3, travel: Vector3, seconds: float,
 	particle.kind = kind
 	particle.origin = origin
 	particle.travel = travel
-	particle.elapsed = 0.0
+	particle.elapsed = -delay
 	particle.duration = seconds
 	particle.size = size
 	particle.color = color
@@ -218,7 +224,7 @@ func advance(delta: float) -> void:
 			active.remove_at(i)
 			available.append(particle)
 		else:
-			draw_particle(particle, particle.elapsed / particle.duration)
+			draw_particle(particle, maxf(0.0, particle.elapsed / particle.duration))
 
 
 func draw_particle(particle: Particle, age: float) -> void:

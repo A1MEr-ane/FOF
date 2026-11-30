@@ -1,0 +1,60 @@
+{
+  "task": "T115",
+  "tool": "image_gen",
+  "prompt_file": "art/prompts/unit_cards.json",
+  "style_file": "art/prompts/STYLE.txt",
+  "portraits": [
+    {
+      "id": "zombie",
+      "attempt": 1,
+      "image_id": "311eeef7-08ff-4f36-a7ed-26fa4b98b13f",
+      "prompt_sha256": "5c476d2bfe5c2ffaf339fb52a48bbd9048b2df1e4ba51cd6dc42088e5f85f121",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "master": "art/units/cards/zombie.png",
+      "game": "art/units/cards/zombie_256.png",
+      "review": "selected"
+    },
+    {
+      "id": "giant",
+      "attempt": 1,
+      "image_id": "0fbef904-8d22-4ca2-a149-755953f7bfd0",
+      "prompt_sha256": "a012888888b0302243e725f237b7e415ceb8381d934c350e5e5d8011441fcc24",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "master": "art/units/cards/giant.png",
+      "game": "art/units/cards/giant_256.png",
+      "review": "selected"
+    },
+    {
+      "id": "assassin",
+      "attempt": 1,
+      "image_id": "968c96a3-4d2d-4297-b2b9-64a56ba9ec36",
+      "prompt_sha256": "60fafe9d0638add2a9bc3f208794c52c0682396f24eac28106a608a9227f37f6",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "master": "art/units/cards/assassin.png",
+      "game": "art/units/cards/assassin_256.png",
+      "review": "selected"
+    },
+    {
+      "id": "lich",
+      "attempt": 1,
+      "image_id": "60eaf85d-2392-4955-84fe-3592e7a50c8e",
+      "prompt_sha256": "440cd20e61e1e500e7ead1f00ff5ff8ae934cf847da70ee2bcd4701033ad46a3",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "master": "art/units/cards/lich.png",
+      "game": "art/units/cards/lich_256.png",
+      "review": "selected"
+    }
+  ]
+}

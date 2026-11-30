@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
             print(line.decode())
         elif line.startswith(b'T86 SUMMARY:') or show_notes and line.startswith(b'  . '):
             print(line.decode())
-    if b'T86 SUMMARY: 37 passed, 0 failed, 37 total' not in behavior:
+    if b'T86 SUMMARY: 40 passed, 0 failed, 40 total' not in behavior:
         sys.exit('SINGLE BATTLE FAIL: behavior summary missing or incomplete')
 
     presentation = run(logs, 'presentation', '--script', 'res://attempts/single_battle/tests/presentation.gd', '--', legacy)
@@ -101,6 +101,13 @@ with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
         sys.exit('SINGLE BATTLE FAIL: mixed replay did not finish or did not deploy all four undead kinds')
     digest = hashlib.sha256(replays[0]).hexdigest()
     print(f"T90 CAMERA DETERMINISM: seed 7, {result['outcome']} at {result['ended_at']}s, SHA-256 {digest}")
+
+    show_visual_notes = False
+    for line in behavior:
+        if line.startswith(b'PASS '):
+            show_visual_notes = line.startswith(b'PASS V')
+        elif show_visual_notes and line.startswith(b'  . '):
+            print(line.decode())
 PY
 
 exit 0

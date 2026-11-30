@@ -1,0 +1,33 @@
+{
+  "corpses": {
+    "limit": 150,
+    "hold_seconds": 40.0,
+    "sink_seconds": 2.0,
+    "sink_depth_in_heights": 0.78
+  },
+  "reactions": {
+    "sweep_air_seconds": 0.36,
+    "launch_lift_in_heights": 0.44,
+    "launch_lean_degrees": 12.0,
+    "landing_seconds": 0.24,
+    "landing_squash": 0.23,
+    "down_height": 0.24,
+    "landing_dust_seconds": 0.34,
+    "undead_flame_delay": 0.3,
+    "undead_flame_seconds": 0.8
+  },
+  "hud": {
+    "design_height": 1080.0,
+    "card_size": [96, 120],
+    "card_raise": 8.0,
+    "enter_seconds": 0.22,
+    "stagger_seconds": 0.06,
+    "hover_seconds": 0.09,
+    "hover_scale": 1.04,
+    "hover_brighten": 0.15,
+    "confirm_press_seconds": 0.06,
+    "confirm_release_seconds": 0.12,
+    "confirm_scale": 0.96,
+    "dawn_warning_seconds": 60.0
+  }
+}

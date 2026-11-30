@@ -9,11 +9,14 @@ const Sprites = preload("res://attempts/single_battle/battle_sprites.gd")
 const Units3D = preload("res://attempts/single_battle/battle_units3d.gd")
 const FeedbackFx = preload("res://attempts/single_battle/units3d/feedback_fx.gd")
 const Soldier = preload("siege_unit.gd")
+const BattleHud = preload("hud/battle_hud.gd")
+const Corpses = preload("units3d/battle_corpses.gd")
+const VIEW_PARAMS := "res://attempts/single_battle/view_params.json"
 const ENTRANCE_FX := "res://attempts/single_battle/units3d/entrance_fx.gd"
 const INK := Color("#131c2a")
 const GOLD := Color("#c6aa74")
 const TEXT := Color("#ece5d5")
-const FIRE := Color("#67dbb8")
+const FIRE := Color("#55dac1")
 const DEPLOYMENT_EDGE := Color(1.0, 1.0, 1.0, 0.73)
 const DEPLOYMENT_LINE_PIXELS := 1.5
 const DEPLOYMENT_SWITCH_SECONDS := 0.15
@@ -39,20 +42,24 @@ var sprites := Sprites.new()
 var units3d: Units3D
 var feedback: FeedbackFx
 var hurt_color: Color
-var breach_banner: Label
-var banner_started := 0.0
-var banner_scale := 1.0
 var frozen_frame: TextureRect
 var freeze_requested := 0.0
 var freeze_left := 0.0
+var corpses: Corpses
+var view_params: Dictionary
+var sweep_started: Dictionary[int, float] = {}
+var landings: Dictionary[int, float] = {}
+var finished_visual_time := 0.0
 var entrance_fx: Script
 var panel_style: StyleBoxFlat
 var interface: Control
 var spell_button: Button
 var rally_button: Button
 var clock_label: Label
-var fire_label: Label
-var fire_bar: ProgressBar
+var fire_bar: BattleHud.FireGauge
+var hud: BattleHud
+var pause_panel: PanelContainer
+var gate_status: Label
 var hint: Label
 var unit_cards := {}
 var zone_markers := {}
@@ -100,6 +107,8 @@ func setup(world) -> void:
 		capture.call_deferred("start", main.args)
 		return
 	watch = world.args.has("watch")
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	view_params = JSON.parse_string(FileAccess.get_file_as_string(VIEW_PARAMS))
 	observer.setup(main)
 	camera = BattleCamera.new()
 	add_child(camera)
@@ -123,6 +132,11 @@ func setup(world) -> void:
 		units3d = Units3D.new()
 		add_child(units3d)
 		units3d.setup(main.params.view.sprite_heights, hurt_color)
+	corpses = Corpses.new()
+	add_child(corpses)
+	corpses.setup(view_params.corpses, units3d, sprites.sample_tiles.bones)
+	main.hooks.subscribe("death", record_death)
+	main.hooks.subscribe("hurt", record_sweep)
 	if ResourceLoader.exists(ENTRANCE_FX, "GDScript"):
 		entrance_fx = load(ENTRANCE_FX)
 	preview = ring(FIRE, 1.0)
@@ -162,6 +176,12 @@ func setup(world) -> void:
 			if main.bot != null:
 				main.bot.next_deploy = 1.0
 		screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path(default_dir)))
+		if capture_preset == "t115":
+			main.set_process(false)
+			screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path("res://shots/t115")))
+			var driver = load("res://attempts/single_battle/tests/t115_capture.gd").new()
+			add_child(driver)
+			driver.call_deferred("run", self)
 		var error := DirAccess.make_dir_recursive_absolute(screenshot_dir)
 		if error != OK:
 			push_error("无法建立截图目录 " + screenshot_dir)
@@ -188,50 +208,36 @@ func build_ui() -> void:
 	interface.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(interface)
 	interface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	interface.theme = make_theme()
+	hud = BattleHud.new()
+	interface.add_child(hud)
+	var prices := {}
+	for entry in CARDS:
+		prices[entry[0]] = main.phase_b.cost(entry[0])
+	hud.setup(view_params.hud, CARDS, prices, toggle_speed, not watch)
+	hud.confirm_sound.process_mode = Node.PROCESS_MODE_ALWAYS
+	interface.theme = hud.theme
+	panel_style = BattleHud.BattleHudSurface.surface(Color(INK, 0.98), GOLD, 14)
+	clock_label = hud.clock_digits
+	fire_bar = hud.fire_bar
+	unit_cards = hud.cards
+	for kind in unit_cards:
+		unit_cards[kind].pressed.connect(select_kind.bind(kind))
 
-	var header := dock(0.0, 0.0, 0.0, 0.0, 18, 16, 0, 0)
-	var top := VBoxContainer.new()
-	top.add_theme_constant_override("separation", 6)
-	header.add_child(top)
-	clock_label = label_to(top, "", 15)
-
-	var footer := dock(0.5, 1.0, 0.5, 1.0, -344, -134, 344, -16)
-	var command_stack := VBoxContainer.new()
-	command_stack.add_theme_constant_override("separation", 7)
-	footer.add_child(command_stack)
-	var row := HBoxContainer.new()
-	command_stack.add_child(row)
-	fire_label = label_to(row, "", 15)
-	fire_label.add_theme_color_override("font_color", FIRE)
-	fire_bar = ProgressBar.new()
-	fire_bar.max_value = float(main.params.economy.capacity)
-	fire_bar.show_percentage = false
-	fire_bar.custom_minimum_size = Vector2(0, 5)
-	fire_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	fire_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	fire_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fire_bar.add_theme_stylebox_override("background", surface(Color("#2a3c49")))
-	fire_bar.add_theme_stylebox_override("fill", surface(FIRE))
-	row.add_child(fire_bar)
-
-	var controls := HBoxContainer.new()
-	controls.add_theme_constant_override("separation", 6)
-	command_stack.add_child(controls)
-	for i in CARDS.size():
-		var entry: Array = CARDS[i]
-		var kind: String = entry[0]
-		var button := button_to(controls, "%d  %s\n%s 冥火" % [i + 1, entry[1], cost_text(main.phase_b.cost(kind))], select_kind.bind(kind))
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.toggle_mode = true
-		button.tooltip_text = entry[2]
-		unit_cards[kind] = button
-	rally_button = button_to(controls, "集结  F\n%s 冥火" % cost_text(float(main.params.economy.rally_cost)), select_command.bind(Command.RALLY))
-	spell_button = button_to(controls, "", select_command.bind(Command.SPELL))
+	pause_panel = dock(0.5, 0.26, 0.5, 0.26, -185, 0, 185, 0)
+	var paused := VBoxContainer.new()
+	paused.add_theme_constant_override("separation", 8)
+	pause_panel.add_child(paused)
+	var title := label_to(paused, "战斗暂停", 21)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gate_status = label_to(paused, "", 16)
+	rally_button = button_to(paused, "集结  [F]  ·  %s 冥火" % cost_text(float(main.params.economy.rally_cost)), select_command.bind(Command.RALLY))
+	spell_button = button_to(paused, "", select_command.bind(Command.SPELL))
 	rally_button.toggle_mode = true
 	spell_button.toggle_mode = true
-	hint = label_to(command_stack, "", 14)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint = label_to(paused, "", 14)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	button_to(paused, "继续战斗  [P]", toggle_pause)
+	pause_panel.hide()
 
 	rejected_cursor = label_to(interface, "✕", 26)
 	rejected_cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -248,35 +254,27 @@ func build_ui() -> void:
 	escape_button = button_to(conclusion, "跳过守军撤离", func(): main.queue_input("skip_retreat"))
 	button_to(conclusion, "再战   R", restart)
 	end_panel.hide()
-	if watch:
-		footer.hide()
-	map_label_exclusions.assign([header, footer, end_panel])
+	map_label_exclusions.assign([pause_panel, end_panel])
 
-func make_theme() -> Theme:
-	var theme := Theme.new()
-	theme.default_font_size = 15
-	theme.set_color("font_color", "Label", TEXT)
-	theme.set_color("font_color", "Button", TEXT)
-	theme.set_color("font_hover_color", "Button", Color.WHITE)
-	theme.set_color("font_pressed_color", "Button", Color("#ffdf9b"))
-	theme.set_color("font_disabled_color", "Button", Color("#7f8790"))
-	theme.set_stylebox("normal", "Button", surface(Color("#1e2938"), Color("#43483f"), 8))
-	theme.set_stylebox("hover", "Button", surface(Color("#303a44"), GOLD, 8))
-	theme.set_stylebox("pressed", "Button", surface(Color("#42443b"), GOLD, 8))
-	theme.set_stylebox("disabled", "Button", surface(Color("#1b2430"), Color("#323d48"), 8))
-	theme.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	panel_style = surface(Color(INK, 0.96), Color("#776748"), 12)
-	return theme
+func effective_speed() -> float:
+	return float(main.args.get("speed", main.params.view.capture_speed if main.capture_mode else main.params.view.simulation_speed))
 
-static func surface(color: Color, border := Color.TRANSPARENT, margin := 0.0) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.border_color = border
-	if border.a > 0:
-		style.border_width_top = 1
-		style.border_width_bottom = 1
-	style.set_content_margin_all(margin)
-	return style
+func toggle_speed() -> void:
+	if not watch and not main.finished:
+		# The world already consumes this override in its fixed-step accumulator.
+		main.args["speed"] = 2 if effective_speed() < 2.0 else 1
+		hud.confirm_sound.play()
+		refresh_hud()
+
+func toggle_pause() -> void:
+	if watch or main.capture_mode or main.finished:
+		return
+	cancel_pointer_actions()
+	get_tree().paused = not get_tree().paused
+	pause_panel.visible = get_tree().paused
+	preview.hide()
+	rejected_cursor.hide()
+	refresh_hud()
 
 func dock(x: float, y: float, right: float, bottom: float, l: float, t: float, r: float, b: float) -> PanelContainer:
 	var panel := PanelContainer.new()
@@ -315,6 +313,7 @@ func restart() -> void:
 		return
 	var current_scene := get_tree().current_scene
 	if current_scene != null:
+		get_tree().paused = false
 		get_tree().reload_current_scene()
 
 func select_kind(kind: String) -> void:
@@ -325,6 +324,9 @@ func select_kind(kind: String) -> void:
 		main.selected_kind = kind
 		command = Command.DEPLOY
 		card_selected = true
+		if main.fire >= main.phase_b.cost(kind):
+			unit_cards[kind].confirm()
+			hud.confirm_sound.play()
 
 func select_command(value: Command) -> void:
 	cancel_deploy()
@@ -332,6 +334,8 @@ func select_command(value: Command) -> void:
 	if not button.disabled:
 		command = Command.DEPLOY if command == value else value
 		card_selected = false
+		if pause_panel.visible:
+			toggle_pause()
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and not event.pressed:
@@ -358,9 +362,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_ESCAPE:
-				command = Command.DEPLOY
-				card_selected = false
-				cancel_deploy()
+				if pause_panel.visible:
+					toggle_pause()
+				else:
+					command = Command.DEPLOY
+					card_selected = false
+					cancel_deploy()
+			KEY_P: toggle_pause()
+			KEY_TAB: toggle_speed()
 			KEY_R: restart()
 			KEY_F: select_command(Command.RALLY)
 			KEY_G: select_command(Command.SPELL)
@@ -372,6 +381,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_:
 				return
 		get_viewport().set_input_as_handled()
+		return
+	if pause_panel.visible:
 		return
 	var zoom_factor := float(main.params.view.zoom_factor)
 	if event is InputEventMagnifyGesture and event.factor > 0.0:
@@ -401,7 +412,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func can_play() -> bool:
-	return not watch and main.bot == null and main.outcome == main.Outcome.ACTIVE
+	return not watch and not pause_panel.visible and main.bot == null and main.outcome == main.Outcome.ACTIVE
 
 func target_at(screen: Vector2) -> void:
 	var deploy_mode := command == Command.DEPLOY
@@ -421,6 +432,9 @@ func target_at(screen: Vector2) -> void:
 		command = Command.DEPLOY
 
 func update_camera_and_pointer(delta: float) -> void:
+	hud.advance(delta)
+	if main.finished:
+		finished_visual_time += delta * effective_speed()
 	camera.advance(delta)
 	if feedback != null:
 		advance_feedback(delta)
@@ -503,27 +517,30 @@ func refresh(alpha := 1.0) -> void:
 
 func refresh_hud() -> void:
 	var interactive := can_play()
-	var remaining := ceili(maxf(0, float(main.params.simulation.night_seconds) - main.time))
-	clock_label.text = "距破晓  %02d:%02d" % [remaining / 60, remaining % 60]
-	fire_label.text = "冥火  %d / %d" % [floori(main.fire), int(main.params.economy.capacity)]
-	fire_bar.value = main.fire
+	hud.update_state(main.fire, float(main.params.economy.capacity), main.time,
+		float(main.params.simulation.night_seconds), effective_speed())
+	hud.speed_button.disabled = main.finished
 	for kind in unit_cards:
-		var button: Button = unit_cards[kind]
-		button.disabled = not interactive or not main.phase_b.available(kind) or main.fire < main.phase_b.cost(kind)
-		button.set_pressed_no_signal(command == Command.DEPLOY and card_selected and kind == main.selected_kind)
+		var paid: bool = main.fire >= main.phase_b.cost(kind)
+		unit_cards[kind].show_state(paid, interactive and main.phase_b.available(kind) and paid,
+			command == Command.DEPLOY and card_selected and kind == main.selected_kind)
+	var commands_available: bool = not watch and main.bot == null and main.outcome == main.Outcome.ACTIVE
 	rally_button.set_pressed_no_signal(command == Command.RALLY)
-	rally_button.disabled = not interactive or main.fire < float(main.params.economy.rally_cost)
+	rally_button.disabled = not commands_available or main.fire < float(main.params.economy.rally_cost)
 	var name: String = main.params.spell.active
 	var left: int = int(main.params.spell.charges) - main.spell_uses
 	spell_button.set_pressed_no_signal(command == Command.SPELL)
-	spell_button.disabled = not interactive or left <= 0 or main.fire < float(main.params.spell[name].cost)
-	spell_button.text = "%s G  %d/%d\n%s 冥火" % ["狂化" if name == "frenzy" else "虚弱", left, int(main.params.spell.charges), cost_text(float(main.params.spell[name].cost))]
-	match command:
-		Command.RALLY: hint.text = "点击地面集结  ·  右键取消"
-		Command.SPELL: hint.text = "点击地面施法  ·  右键取消"
-		_: hint.text = "点击或拖动部署  ·  滚轮缩放  ·  右键拖动平移"
-	if not main.input_events.is_empty() and main.step_number - int(main.input_events.back().step) < 40 and not main.input_events.back().accepted:
-		hint.text = "指令未执行  ·  检查冥火、目标位置或法术剩余次数"
+	spell_button.disabled = not commands_available or left <= 0 or main.fire < float(main.params.spell[name].cost)
+	if pause_panel.visible:
+		gate_status.text = "城门  %d / %d" % [ceili(maxf(0.0, main.gate_hp)), int(main.params.structures.gate_hp)]
+		spell_button.text = "%s  [G]  ·  %d/%d 次  ·  %s 冥火" % ["狂化" if name == "frenzy" else "虚弱", left,
+			int(main.params.spell.charges), cost_text(float(main.params.spell[name].cost))]
+		match command:
+			Command.RALLY: hint.text = "点击地面集结，右键取消。"
+			Command.SPELL: hint.text = "点击地面施法，右键取消。"
+			_: hint.text = "1–4 选择兵种 · 点击或拖动部署\n滚轮缩放 · 右键拖动平移 · Tab 切换倍速"
+		if not main.input_events.is_empty() and not main.input_events.back().accepted:
+			hint.text += "\n上一次指令未执行。请检查目标位置、冥火和法术次数。"
 	end_panel.visible = main.outcome != main.Outcome.ACTIVE
 	if main.won:
 		result_label.text = "胜利\n%s" % ("主堡攻占 · 登船 %d" % main.escaped if main.retreat_started else "守军全歼")
@@ -634,7 +651,7 @@ func place_map_label(marker: Label, anchor: Vector3, opacity: float, occupied: A
 func refresh_world_markers() -> void:
 	var zoom := 1.0 - (camera.size - camera.closest_size) / maxf(camera.full_size - camera.closest_size, 0.001)
 	var secondary_opacity := smoothstep(0.20, 0.45, zoom)
-	var occupied: Array[Rect2] = []
+	var occupied := hud.excluded_rects()
 	for control in map_label_exclusions:
 		if control.visible:
 			occupied.append(control.get_global_rect())
@@ -685,19 +702,39 @@ func place_zone_label(id: String, zoom: float, opacity: float, occupied: Array[R
 	marker.add_theme_color_override("font_color", GOLD if not alert.is_empty() else (FIRE if main.zones[id].owner == "ghost" else TEXT))
 	place_map_label(marker, ground(main.zone_point(id)) + Vector3.UP * 2.7, opacity, occupied)
 
+func record_death(payload: Dictionary) -> void:
+	var unit: Soldier = payload.unit
+	if not main.terrain.is_land_at(unit.nav_pos):
+		return
+	var modeled := units3d != null and units3d.models.has(unit.kind)
+	corpses.record(unit.id, unit.kind, unit.faction, field.display_position(ground(unit.nav_pos)),
+		unit.facing, float(main.params.view.sprite_heights[unit.kind]), unit.death_at,
+		action_seconds(unit, "death", modeled))
+
+func record_sweep(payload: Dictionary) -> void:
+	var unit: Soldier = payload.unit
+	var source: Soldier = payload.source
+	if source != null and source.kind == "giant" and unit.sweep_push and unit.knockback_source == source:
+		sweep_started[unit.id] = main.time
+
 func refresh_units(alpha: float) -> void:
 	if units3d != null:
 		units3d.begin_frame(main.units)
+	var revived := {}
+	var corpse_time: float = main.time + finished_visual_time
 	for u: Soldier in main.units:
 		var modeled := units3d != null and units3d.models.has(u.kind)
 		var death_length := 0.0
-		var dead := false
+		var dying := false
 		if not u.alive and not u.escaped and u.anim_name == "death":
 			death_length = action_seconds(u, "death", modeled)
-			dead = main.time < u.death_at + death_length
-		var bones: bool = not dead and not u.alive and u.bones_until > main.time
-		var visible_here: bool = (u.alive and (u.cave_until < 0.0 or u.transit_kind == "cliff")) or bones or dead
+			dying = corpse_time < u.death_at + death_length
+		elif u.alive and u.death_at >= 0.0:
+			revived[u.id] = true
+		var visible_here: bool = (u.alive and (u.cave_until < 0.0 or u.transit_kind == "cliff")) or dying
 		if not visible_here:
+			sweep_started.erase(u.id)
+			landings.erase(u.id)
 			if actors.has(u.id):
 				actors[u.id].root.queue_free()
 				actors.erase(u.id)
@@ -711,20 +748,17 @@ func refresh_units(alpha: float) -> void:
 			var stun := sprite_node(root)
 			stun.texture = sprites.sample_tiles.stun
 			stun.pixel_size = 0.005
-			stun.position.y = 1.42
-			stun.offset = Vector2(0, 0)
+			stun.offset = Vector2.ZERO
 			actors[u.id] = {"root": root, "sprite": sprite, "stun": stun}
 		var actor: Dictionary = actors[u.id]
 		var action := "idle"
 		var clock: float = main.time
-		if u.entrance_until >= 0.0:
+		if dying:
+			action = "death"
+			clock = corpse_time - u.death_at
+		elif u.entrance_until >= 0.0:
 			action = "spawn"
 			clock = clampf(inverse_lerp(u.spawn_time, u.entrance_until, main.time), 0.0, 1.0)
-		elif dead:
-			action = "death"
-			clock = main.time - u.death_at
-		elif bones:
-			action = "bone_pile"
 		else:
 			action = pose_for(u, modeled)
 			clock = main.time + float(u.id) * 0.13 if action in ["idle", "walk", "retreat", "stealth"] else u.anim_t
@@ -736,35 +770,91 @@ func refresh_units(alpha: float) -> void:
 				clock = main.time - started
 		if action != "hurt" and actor.has("hurt_started"):
 			actor.erase("hurt_started")
-		var root: Node3D = actor.root
 		var point := u.previous_pos.lerp(u.nav_pos, alpha)
 		var position: Vector3 = field.display_position(point)
 		var height := float(main.params.view.sprite_heights[u.kind])
-		var stealth: bool = u.kind == "assassin" and not main.phase_b.visible(u) and u.alive and action != "spawn"
+		var reaction := display_reaction(u, action, clock, point, height, alpha)
+		if reaction.x >= 0.0 and not dying:
+			action = "launch"
+		elif reaction.z > 0.0 and not dying:
+			action = "land"
+		position.y += reaction.y
+		var root: Node3D = actor.root
 		root.basis = camera.basis
 		root.position = position
 		actor.stun.visible = u.targetable() and (u.fall_stun_until > main.time
 			or (u.faction == 1 and u.stun_until > main.time and u.spell_stun_until > main.time))
 		actor.stun.position.y = height * 0.88
+		var stealth: bool = u.kind == "assassin" and not main.phase_b.visible(u) and u.alive and action != "spawn"
 		var flash := feedback.unit_flash(u) if feedback != null else 0.0
+		var squash := reaction.w
+		var lean := 0.0
+		if action == "launch":
+			lean = deg_to_rad(float(view_params.reactions.launch_lean_degrees)) * sin(clampf(reaction.x, 0.0, 1.0) * PI)
 		if modeled:
 			var surface := Vector3.INF
 			if main.terrain.is_land_at(point):
 				surface = field.display_position(ground(point))
 			if action == "idle" and stealth:
 				action = "stealth"
-			var phase := model_phase(u, action, clock, height)
-			if dead and u.bones_until < 0.0:
-				position.y -= height * 0.42 * smoothstep(0.72, 1.0, phase)
-			units3d.push(u, action, phase, position, surface, height, stealth, flash)
+			units3d.push(u, action, model_phase(u, action, clock, height), position, surface, height, stealth, flash, squash, lean)
 		else:
-			refresh_sprite(u, actor.sprite, action, clock, height, dead, bones, death_length, stealth, flash)
+			refresh_sprite(u, actor.sprite, action, clock, height, stealth, flash, squash, lean)
 	if units3d != null:
 		units3d.end_frame()
+	corpses.update(corpse_time, revived)
+
+func display_reaction(u: Soldier, action: String, clock: float, point: Vector3, height: float, alpha: float) -> Vector4:
+	var settings: Dictionary = view_params.reactions
+	var now: float = main.time - float(main.params.simulation.step) * (1.0 - alpha)
+	var air := -1.0
+	var landing := -INF
+	var flat_start := sweep_started.get(u.id, -INF) as float
+	if u.falling_until >= 0.0:
+		air = clampf(inverse_lerp(u.fall_started, u.falling_until, now), 0.0, 1.0)
+		sweep_started.erase(u.id)
+	elif u.fall_stun_until > main.time and u.fall_started >= flat_start:
+		landing = u.fall_stun_until - float(main.params.elevation.fall_stun_seconds)
+		sweep_started.erase(u.id)
+	elif flat_start > -INF:
+		landing = flat_start + float(settings.sweep_air_seconds)
+		if now < landing:
+			air = clampf(inverse_lerp(flat_start, landing, now), 0.0, 1.0)
+		elif now >= landing + float(settings.landing_seconds):
+			sweep_started.erase(u.id)
+	var squash := 1.0
+	var lift := 0.0
+	var landed := 0.0
+	if air >= 0.0:
+		lift = float(settings.launch_lift_in_heights) * height * (4.0 * air * (1.0 - air))
+	elif now >= landing and now < landing + float(settings.landing_seconds):
+		var phase := (now - landing) / float(settings.landing_seconds)
+		squash -= float(settings.landing_squash) * (1.0 - phase) * cos(TAU * phase)
+		landed = 1.0
+		if landings.get(u.id, -INF) != landing:
+			landings[u.id] = landing
+			if feedback != null and main.terrain.is_land_at(point):
+				feedback.landing_dust(field.display_position(ground(point)), height)
+	elif action in ["fall", "down", "rise", "reassemble"]:
+		var floor := float(settings.down_height)
+		match action:
+			"fall": squash = lerpf(1.0, floor, smoothstep(0.0, float(main.params.combat.animation_lengths.fall), clock))
+			"down": squash = floor
+			_: squash = lerpf(floor, 1.0, smoothstep(0.0, float(main.params.combat.animation_lengths.rise), clock))
+	return Vector4(air, lift, landed, squash)
 
 func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, height: float,
-		dead: bool, bones: bool, death_length: float, stealth: bool, flash: float) -> void:
-	var art := sprites.appearance(u.kind, "idle" if action == "spawn" else action, 0.0 if action == "spawn" else clock)
+		stealth: bool, flash: float, squash: float, lean: float) -> void:
+	var sprite_action := "idle" if action in ["spawn", "launch", "land"] else action
+	if action in ["fall", "down", "rise", "reassemble"]:
+		var clip: String = Sprites.CLIP_NAMES.get(action, action)
+		if sprites.atlases.has(u.kind) and sprites.atlases[u.kind].animations.has(clip):
+			squash = 1.0
+		else:
+			sprite_action = "idle"
+	if action == "death" and not sprites.atlases.has(u.kind):
+		squash = lerpf(1.0, float(view_params.reactions.down_height), smoothstep(0.0, action_seconds(u, "death", false), clock))
+	var art := sprites.appearance(u.kind, sprite_action, 0.0 if sprite_action != action else clock)
 	var texture: Texture2D = art.texture
 	var facing: Vector3 = -u.facing if not art.faces_right else u.facing
 	var flipped := camera.basis.x.dot(facing) < 0
@@ -776,15 +866,10 @@ func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, 
 	sprite.offset = offset
 	sprite.flip_h = flipped
 	var hop := 0.0
-	var tilt := 0.0
-	if not bones and not sprites.atlases.has(u.kind):
-		if action in ["walk", "charge", "retreat", "stealth"]:
-			hop = absf(sin(u.walked * 3.9)) * float(main.params.combat.hop_height)
-		elif action in ["attack", "backstab", "slam", "sweep", "cast", "hurt", "parry", "charge_impact"]:
-			tilt = sin(clampf(clock * 4.0, 0, PI)) * 0.19 * (-1 if flipped else 1)
-		elif action in ["fall", "down", "death", "launch"]:
-			tilt = -1.05 * smoothstep(0.01, 0.24, clock)
-	sprite.scale = Vector3.ONE
+	var tilt := lean * (-1.0 if flipped else 1.0)
+	if not sprites.atlases.has(u.kind) and action in ["walk", "charge", "retreat", "stealth"]:
+		hop = absf(sin(u.walked * 3.9)) * float(main.params.combat.hop_height)
+	sprite.scale = Vector3(1.0 + (1.0 - squash) * 0.36, squash, 1.0)
 	if action == "spawn":
 		var deformation := Units3D.emergence(clock, height)
 		sprite.scale = Vector3(deformation.x, deformation.y, 1.0)
@@ -795,9 +880,7 @@ func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, 
 	root.position.y += hop
 	sprite.rotation.z = tilt
 	var tint: Color = field.sprite_light
-	if bones:
-		tint = Color("#afbaa8")
-	elif stealth:
+	if stealth:
 		tint.a = 0.53
 	if u.rallying:
 		tint = tint.lerp(Color("#f1dab1", tint.a), 0.35)
@@ -805,8 +888,6 @@ func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, 
 		tint = tint.lerp(effect_color("frenzy"), 0.35)
 	elif main.time < u.weakness_until:
 		tint = tint.lerp(effect_color("weakness"), 0.35)
-	if dead and u.bones_until < 0.0:
-		tint.a *= 1.0 - smoothstep(death_length * 0.72, death_length, clock)
 	sprite.modulate = tint.lerp(Color(hurt_color, tint.a), flash)
 
 func model_phase(u: Soldier, action: String, clock: float, height: float) -> float:
@@ -814,7 +895,6 @@ func model_phase(u: Soldier, action: String, clock: float, height: float) -> flo
 		"spawn": return clock
 		"idle": return fposmod(clock, 1.0)
 		"walk", "retreat", "stealth", "charge": return fposmod(u.walked / height + float(u.id) * 0.13, 1.0)
-		"launch": return clampf(u.anim_t / (u.falling_until - u.fall_started), 0.0, 1.0)
 	return clock / action_seconds(u, action, true)
 
 func action_seconds(u: Soldier, action: String, modeled: bool) -> float:
@@ -845,18 +925,11 @@ func pose_for(u, modeled := false) -> String:
 func setup_feedback() -> void:
 	feedback = FeedbackFx.new()
 	add_child(feedback)
-	feedback.setup(main, sprites.sample_tiles, field.display_position)
+	feedback.setup(main, sprites.sample_tiles, field.display_position, view_params.reactions)
 	feedback.camera_basis = camera.basis
 	field.setup_damage()
 	field.structure_hit.connect(feedback.structure_hit)
 	field.structure_breached.connect(show_breach)
-
-	var notice := dock(0.5, 0.0, 0.5, 0.0, -118, 39, 118, 0)
-	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	breach_banner = label_to(notice, "", 24)
-	breach_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	breach_banner.add_theme_color_override("font_color", GOLD)
-	notice.hide()
 
 	var snapshot_layer := CanvasLayer.new()
 	snapshot_layer.layer = 2
@@ -872,13 +945,6 @@ func show_breach(id: String, center: Vector3, tangent: Vector3, normal: Vector3,
 	feedback.structure_breached(id, center, tangent, normal, width)
 	camera.set_feedback_offset(feedback.camera_offset())
 	var strength := 1.0 if id == "gate" else float(feedback.config.wall_breach_scale)
-	var notice := breach_banner.get_parent() as Control
-	if strength >= banner_scale or not notice.visible:
-		breach_banner.text = "城门已破" if id == "gate" else "城墙已破"
-		banner_scale = strength
-		banner_started = feedback.clock
-		notice.modulate.a = 0.0
-		notice.show()
 	var duration := float(feedback.config.breach_freeze_seconds) * strength
 	if freeze_left > 0.0:
 		freeze_left = maxf(freeze_left, duration)
@@ -904,15 +970,6 @@ func advance_feedback(delta: float) -> void:
 		if freeze_left == 0.0:
 			frozen_frame.hide()
 			frozen_frame.texture = null
-	var notice := breach_banner.get_parent() as Control
-	if notice.visible:
-		var age := (feedback.clock - banner_started) / banner_scale
-		var fade_in := float(feedback.config.banner_fade_in)
-		var fade_out := float(feedback.config.banner_fade_out)
-		var length := fade_in + float(feedback.config.banner_hold) + fade_out
-		notice.modulate.a = minf(clampf(age / fade_in, 0.0, 1.0), clampf((length - age) / fade_out, 0.0, 1.0))
-		if age >= length:
-			notice.hide()
 
 func refresh_effects() -> void:
 	var active := {}
