@@ -109,7 +109,7 @@ func _build() -> void:
 
 
 func _soil(t: float) -> void:
-	var delay := [0.0, 2.0 / 24.0, 1.0 / 24.0][posmod(_variant, 3)]
+	var delay: float = [0.0, 2.0 / 24.0, 1.0 / 24.0][posmod(_variant, 3)]
 	var swell := smoothstep(0.0, 0.22 + delay, t) * (1.0 - smoothstep(0.63, 1.0, t))
 	var bed := _shapes[0]
 	bed.visible = swell > 0.0
@@ -177,7 +177,7 @@ func _sigil(t: float) -> void:
 	var seal := (0.28 + 0.72 * smoothstep(0.0, 0.27, t)) * (1.0 - smoothstep(0.64, 1.0, t))
 	for index in 3:
 		var circle := _shapes[index]
-		var radius := seal * [1.02, 0.98, 0.70][index]
+		var radius: float = seal * [1.02, 0.98, 0.70][index]
 		circle.visible = seal > 0.0
 		circle.position.y = 0.036 + 0.012 * index
 		circle.scale = Vector3(radius, 0.07, radius)
