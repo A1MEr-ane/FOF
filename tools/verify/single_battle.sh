@@ -6,6 +6,9 @@ GODOT="${GODOT:-godot}"
 RUNNER=res://attempts/single_battle/tests/behavior_runner.gd
 
 for arg in "$@"; do
+	if [[ "$arg" == "--render-k01" ]]; then
+		exec "$GODOT" --path "$TASK_ROOT" --script "$RUNNER" -- --scenario=K01 --strict "$@"
+	fi
 	if [[ "$arg" == "--watch" ]]; then
 		exec "$GODOT" --path "$TASK_ROOT" --rendering-method gl_compatibility --script "$RUNNER" -- "$@"
 	fi
@@ -48,8 +51,8 @@ with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
     logs = Path(directory)
     listing = run(logs, 'behavior-list', '--script', runner, '--', '--list')
     case_ids = [line.split()[0].decode() for line in listing if re.match(rb'^[A-Z][0-9]{2}  ', line)]
-    if len(case_ids) != 51 or len(set(case_ids)) != 51:
-        sys.exit('SINGLE BATTLE FAIL: expected 51 distinct behavior scenarios')
+    if len(case_ids) != 55 or len(set(case_ids)) != 55:
+        sys.exit('SINGLE BATTLE FAIL: expected 55 distinct behavior scenarios')
 
     # Keep the per-process timeout while isolating the full-battle replays.
     replay_ids = ('F01', 'V03', 'G06')
@@ -65,11 +68,11 @@ with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
     show_notes = False
     for line in behavior:
         if line.startswith(b'PASS '):
-            show_notes = line.startswith((b'PASS W', b'PASS F', b'PASS P', b'PASS G', b'PASS J'))
+            show_notes = line.startswith((b'PASS W', b'PASS F', b'PASS P', b'PASS G', b'PASS J', b'PASS K'))
             print(line.decode())
         elif show_notes and line.startswith(b'  . '):
             print(line.decode())
-    print('T86 SUMMARY: 51 passed, 0 failed, 51 total', flush=True)
+    print('T86 SUMMARY: 55 passed, 0 failed, 55 total', flush=True)
 
     presentation = run(logs, 'presentation', '--script', 'res://attempts/single_battle/tests/presentation.gd', '--', legacy)
     summary_sign = b'T90 PRESENTATION: 0 failures'

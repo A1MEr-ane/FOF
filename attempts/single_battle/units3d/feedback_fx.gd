@@ -3,6 +3,8 @@ extends Node3D
 const Soldier := preload("../siege_unit.gd")
 const UNDEAD_RIM := preload("../battle_units3d.gd").UNDEAD_RIM
 const SOUL_FLAME_PIXELS := 96
+const MIN_HURT_INTERVAL := 0.30
+const MAX_HURT_STRENGTH := 0.25
 
 enum ParticleKind { SOUL, DUST, CHIP, FRAGMENT, BREACH_DUST }
 
@@ -24,6 +26,7 @@ var unit_stats: Dictionary
 var display_position: Callable
 var clock := 0.0
 var hits: Dictionary[int, float] = {}
+var tint_expirations: Array[float] = []
 var observed_launches: Dictionary[int, float] = {}
 var active: Array[Particle] = []
 var available: Array[Particle] = []
@@ -67,8 +70,14 @@ func on_hurt(payload: Dictionary) -> void:
 
 
 func start_flash(id: int) -> void:
-	if float(config.hurt_seconds) > 0.0 and clock >= hits.get(id, -INF) + float(config.hurt_interval):
+	var seconds := float(config.hurt_seconds)
+	if seconds > 0.0 and tint_expirations.size() < int(config.hurt_limit) and clock >= hits.get(id, -INF) + hurt_interval():
 		hits[id] = clock
+		tint_expirations.append(clock + seconds)
+
+
+func hurt_interval() -> float:
+	return maxf(MIN_HURT_INTERVAL, float(config.hurt_interval))
 
 
 func unit_flash(unit: Soldier) -> float:
@@ -82,7 +91,7 @@ func unit_flash(unit: Soldier) -> float:
 	var age := clock - hits[unit.id]
 	if age >= seconds:
 		return 0.0
-	return float(config.hurt_strength) * (1.0 - smoothstep(0.0, seconds, age))
+	return clampf(float(config.hurt_strength), 0.0, MAX_HURT_STRENGTH) * (1.0 - smoothstep(0.0, seconds, age))
 
 
 func on_death(payload: Dictionary) -> void:
@@ -210,7 +219,9 @@ func end_battle_dust(particle: Particle, id: int) -> void:
 
 func advance(delta: float) -> void:
 	clock += delta
-	var hit_lifetime := maxf(float(config.hurt_interval), float(config.hurt_seconds))
+	while not tint_expirations.is_empty() and tint_expirations.front() <= clock:
+		tint_expirations.pop_front()
+	var hit_lifetime := maxf(hurt_interval(), float(config.hurt_seconds))
 	for id in hits.keys():
 		if clock >= hits[id] + hit_lifetime:
 			hits.erase(id)

@@ -18,7 +18,6 @@ var cost: String
 var affordable := true
 var selected := false
 var lifted := 0.0
-var entry_offset := 0.0
 var hover := 0.0
 var confirmation := 1.0
 var hover_animation: Tween
@@ -58,23 +57,9 @@ func set_hover(value: float) -> void:
 	queue_redraw()
 
 
-func enter(delay: float) -> void:
-	modulate.a = 0.0
-	entry_offset = 14.0
-	position.y = entry_offset
-	var tween := create_tween().set_parallel()
-	tween.tween_property(self, "modulate:a", 1.0, float(motion.enter_seconds)).set_delay(delay)
-	tween.tween_method(set_entry_offset, entry_offset, 0.0, float(motion.enter_seconds)).set_delay(delay).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-
-
-func set_entry_offset(value: float) -> void:
-	entry_offset = value
-	position.y = entry_offset - lifted
-
-
 func set_lift(value: float) -> void:
 	lifted = value
-	position.y = entry_offset - lifted
+	position.y = -lifted
 
 
 func show_state(paid: bool, enabled: bool, chosen: bool) -> void:

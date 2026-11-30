@@ -100,6 +100,10 @@ var combat_focus := Vector3.ZERO
 
 func setup(world) -> void:
 	main = world
+	if main.capture_mode and main.args.get("capture") == "t117":
+		main.set_process(false)
+		capture_t117.call_deferred()
+		return
 	if main.capture_mode and main.args.get("capture") in ["t107", "t108", "t109"]:
 		main.set_process(false)
 		var capture = load("res://attempts/single_battle/tests/feedback_capture.gd").new()
@@ -187,6 +191,16 @@ func setup(world) -> void:
 			push_error("无法建立截图目录 " + screenshot_dir)
 			get_tree().quit(3)
 	refresh()
+
+func capture_t117() -> void:
+	var scenario = load("res://attempts/single_battle/tests/strobe_scenarios.gd").new()
+	scenario.configure("K01", "T117 逐帧亮度与截图", 10.0, main.args)
+	var directory := ProjectSettings.globalize_path(str(main.args.get("out", "res://shots/t117")))
+	await scenario.run_rendered(get_window(), directory)
+	scenario.print_result()
+	var passed: bool = scenario.failures.is_empty()
+	scenario.dispose()
+	get_tree().quit(0 if passed else 1)
 
 func cancel_deploy() -> void:
 	main.manual_deploy_held = false
@@ -906,7 +920,7 @@ func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, 
 		tint = tint.lerp(effect_color("frenzy"), 0.35)
 	elif main.time < u.weakness_until:
 		tint = tint.lerp(effect_color("weakness"), 0.35)
-	sprite.modulate = tint.lerp(Color(hurt_color, tint.a), flash)
+	sprite.modulate = tint * Color.WHITE.lerp(Color(hurt_color, 1.0), flash)
 
 func model_phase(u: Soldier, action: String, clock: float, height: float, alpha := 1.0) -> float:
 	match action:

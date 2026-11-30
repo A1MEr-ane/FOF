@@ -23,8 +23,6 @@
     "design_height": 1080.0,
     "card_size": [96, 120],
     "card_raise": 8.0,
-    "enter_seconds": 0.22,
-    "stagger_seconds": 0.06,
     "hover_seconds": 0.09,
     "hover_scale": 1.04,
     "hover_brighten": 0.15,
