@@ -92,7 +92,7 @@ var combat_focus := Vector3.ZERO
 
 func setup(world) -> void:
 	main = world
-	if main.capture_mode and main.args.get("capture") == "t107":
+	if main.capture_mode and main.args.get("capture") in ["t107", "t108"]:
 		main.set_process(false)
 		var capture = load("res://attempts/single_battle/tests/feedback_capture.gd").new()
 		add_child(capture)

@@ -77,6 +77,7 @@ func check_pool() -> void:
 	attach_feedback()
 	var limit := int(fx.config.particle_limit)
 	var battle_dust := fx.begin_battle_dust(42)
+	var dust_priority := battle_dust.sprite.render_priority
 	var within_limit := true
 	for i in 200:
 		var guard = add("shield", 1, Vector3(28.5 + i * 0.01, 0, 30.5), "coast")
@@ -89,6 +90,8 @@ func check_pool() -> void:
 		"原有战斗尘土应占用同一池，旧尘土的到期不能回收已复用的槽位")
 	check(fx.active.front().origin.x >= 28.5 + (200 - limit) * 0.01 - 0.001,
 		"池满后必须先替换最旧的粒子")
+	var oldest := fx.active.front() as Fx.Particle
+	check(oldest.sprite.render_priority > dust_priority, "魂火须绘制在战斗尘土之上")
 	for i in 180:
 		fx.advance(1.0 / 60.0)
 		var visible := 0
@@ -98,6 +101,10 @@ func check_pool() -> void:
 	check(within_limit and fx.active.is_empty() and fx.available.size() == limit,
 		"可见粒子须遵守上限，且 3 秒后全部归池")
 	note("同帧死亡 200，活跃节点峰值 %d/%d，3 秒后剩余 %d" % [fx.peak_count, limit, fx.active.size()])
+	var reused_dust := fx.begin_battle_dust(43)
+	check(reused_dust == oldest and reused_dust.sprite.render_priority == dust_priority,
+		"魂火槽位复用为战斗尘土时须恢复原绘制顺序")
+	fx.end_battle_dust(reused_dust, 43)
 
 
 func check_structures() -> void:
