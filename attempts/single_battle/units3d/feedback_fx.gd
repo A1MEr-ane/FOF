@@ -2,6 +2,7 @@ extends Node3D
 ## 受击与死亡钩子只读。粒子和镜头使用画面时间，随机数属于表现层。
 const Soldier := preload("../siege_unit.gd")
 const UNDEAD_RIM := preload("../battle_units3d.gd").UNDEAD_RIM
+const SOUL_FLAME_PIXELS := 96
 
 enum ParticleKind { SOUL, DUST, CHIP, FRAGMENT, BREACH_DUST }
 
@@ -26,7 +27,7 @@ var available: Array[Particle] = []
 var peak_count := 0
 var rng := RandomNumberGenerator.new()
 var camera_basis := Basis.IDENTITY
-var flame: Texture2D
+var soul: Texture2D
 var dust: Texture2D
 var shard: Texture2D
 var shake_started := 0.0
@@ -38,7 +39,7 @@ func setup(world, tiles: Dictionary, display: Callable) -> void:
 	config = world.params.feedback
 	display_position = display
 	rng.seed = world.seed_value
-	flame = tiles.fire
+	soul = soul_texture(tiles.fire, float(config.soul_glow_opacity))
 	dust = tiles.dust
 	shard = shard_texture()
 	for i in int(config.particle_limit):
@@ -69,9 +70,11 @@ func on_death(payload: Dictionary) -> void:
 	var large := unit.kind in ["giant", "cavalry"]
 	var size := float(config.large_death_scale) if large else 1.0
 	if unit.faction == 1:
+		var soul_scale := size * float(config.soul_size_scale)
+		var rise := 1.48 * float(config.soul_rise_scale)
 		spawn(ParticleKind.SOUL, origin + Vector3.UP * 0.42,
-			Vector3(rng.randf_range(-0.28, 0.28), 1.48, rng.randf_range(-0.22, 0.22)),
-			float(config.soul_seconds), Vector2(0.68, 1.02) * size, UNDEAD_RIM, rng.randf_range(-0.25, 0.25))
+			Vector3(rng.randf_range(-0.28, 0.28), rise, rng.randf_range(-0.22, 0.22)),
+			float(config.soul_seconds), Vector2(0.68, 1.02) * soul_scale, Color.WHITE, rng.randf_range(-0.25, 0.25))
 	else:
 		spawn(ParticleKind.DUST, origin + Vector3.UP * 0.17, Vector3(0.19, 0.39, 0.09),
 			float(config.death_dust_seconds), Vector2(0.55, 0.42) * size, Color(1.03, 1.13, 1.33, 0.80), 0.0)
@@ -141,8 +144,10 @@ func spawn(kind: ParticleKind, origin: Vector3, travel: Vector3, seconds: float,
 	particle.size = size
 	particle.color = color
 	particle.turn = turn
-	particle.sprite.texture = flame if kind == ParticleKind.SOUL else shard if kind == ParticleKind.FRAGMENT else dust
-	particle.sprite.pixel_size = 1.0 / particle.sprite.texture.get_width()
+	var is_soul := kind == ParticleKind.SOUL
+	particle.sprite.texture = soul if is_soul else shard if kind == ParticleKind.FRAGMENT else dust
+	particle.sprite.pixel_size = 1.0 / (SOUL_FLAME_PIXELS if is_soul else particle.sprite.texture.get_width())
+	particle.sprite.render_priority = 1 if is_soul else 0
 	draw_particle(particle, 0.0)
 	particle.sprite.show()
 
@@ -163,6 +168,7 @@ func begin_battle_dust(id: int) -> Particle:
 		particle.effect_id = id
 		particle.sprite.texture = dust
 		particle.sprite.pixel_size = 0.005
+		particle.sprite.render_priority = 0
 		particle.sprite.show()
 	return particle
 
@@ -220,6 +226,32 @@ func draw_particle(particle: Particle, age: float) -> void:
 	sprite.basis = camera_basis.rotated(camera_basis.z, turn).scaled_local(
 		Vector3(particle.size.x * size, particle.size.y * size, 1.0))
 	sprite.modulate = Color(particle.color, particle.color.a * fade)
+
+
+static func soul_texture(fire: Texture2D, glow_opacity: float) -> Texture2D:
+	# Bake the halo and the flame into one texture shared by the pooled sprites.
+	var flame := fire.get_image()
+	flame.resize(SOUL_FLAME_PIXELS, SOUL_FLAME_PIXELS, Image.INTERPOLATE_BILINEAR)
+	var padding := 16
+	var extent := SOUL_FLAME_PIXELS + 2 * padding
+	var half := extent * 0.5
+	var image := Image.create_empty(extent, extent, false, Image.FORMAT_RGBA8)
+	var flame_rect := Rect2i(padding, padding, SOUL_FLAME_PIXELS, SOUL_FLAME_PIXELS)
+	var shade := Color("#203d39")
+	var core := Color("#effff9")
+	for y in extent:
+		for x in extent:
+			var radius := Vector2(x + 0.5 - half, y + 0.5 - half).length() / half
+			var pixel := Color(UNDEAD_RIM, glow_opacity * (1.0 - smoothstep(0.18, 1.0, radius)))
+			var point := Vector2i(x, y)
+			if flame_rect.has_point(point):
+				var flame_pixel := flame.get_pixelv(point - flame_rect.position)
+				var light := flame_pixel.get_luminance()
+				var tint := shade.lerp(UNDEAD_RIM, smoothstep(0.16, 0.71, light))
+				tint = tint.lerp(core, smoothstep(0.72, 0.94, light))
+				pixel = pixel.blend(Color(tint, flame_pixel.a))
+			image.set_pixel(x, y, pixel)
+	return ImageTexture.create_from_image(image)
 
 
 static func shard_texture() -> Texture2D:

@@ -7,10 +7,12 @@ const Field := preload("../painted_field.gd")
 var scenario
 var view: View
 var directory: String
+var preset: String
 
 
 func start(args: Dictionary) -> void:
-	directory = ProjectSettings.globalize_path(str(args.get("out", "res://shots/t107")))
+	preset = str(args.get("capture", "t107"))
+	directory = ProjectSettings.globalize_path(str(args.get("out", "res://shots/" + preset)))
 	if DirAccess.make_dir_recursive_absolute(directory) != OK:
 		fail_capture("无法建立截图目录 " + directory)
 		return
@@ -18,7 +20,7 @@ func start(args: Dictionary) -> void:
 	replay_args["watch"] = true
 	get_window().size = Vector2i(1440, 900)
 	scenario = Gate.new()
-	scenario.configure("T107", "巨人攻门", 17.0, replay_args)
+	scenario.configure(preset.to_upper(), "巨人攻门", 17.0, replay_args)
 	scenario.build()
 	var world = scenario.w
 	view = View.new()
@@ -94,7 +96,7 @@ func save_shot(name: String) -> bool:
 
 
 func fail_capture(message: String) -> void:
-	push_error("T107 " + message)
+	push_error(preset.to_upper() + " " + message)
 	get_tree().quit(3)
 
 

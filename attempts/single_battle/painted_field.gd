@@ -9,6 +9,15 @@ const GreyTideArt = preload("res://attempts/single_battle/map_style/full_map.tsc
 const FullMap = preload("res://attempts/single_battle/map_style/full_map.gd")
 const DEPLOYMENT_FLASH_SECONDS := 0.4
 const SHORE_REACH := 3.0
+# Gate fissures use fractions of the doorway width and height, with a width multiplier at each bend.
+const GATE_FISSURES := [
+	[Vector3(-0.44, 0.68, 0.10), Vector3(-0.29, 0.53, 0.95), Vector3(-0.32, 0.43, 1.0),
+		Vector3(-0.19, 0.33, 0.85), Vector3(-0.14, 0.19, 0.06)],
+	[Vector3(0.43, 0.65, 0.10), Vector3(0.28, 0.52, 0.94), Vector3(0.30, 0.42, 1.0),
+		Vector3(0.15, 0.30, 0.90), Vector3(0.10, 0.18, 0.06)],
+	[Vector3(0.15, 0.71, 0.08), Vector3(0.03, 0.62, 1.02), Vector3(0.08, 0.54, 0.98),
+		Vector3(-0.03, 0.43, 0.05)],
+]
 
 signal structure_hit(id: String, center: Vector3, tangent: Vector3, normal: Vector3, width: float)
 signal structure_breached(id: String, center: Vector3, tangent: Vector3, normal: Vector3, width: float)
@@ -367,10 +376,13 @@ func build_damage_marks(id: String, marks: DamageMarks, thickness: float, materi
 		var normal := marks.normal * side
 		var offset := thickness * 0.5 + 0.012
 		if grey_tide != null:
-			offset = 0.51 if not is_gate else 0.278 if side > 0.0 else 0.107
+			offset = 0.51 if not is_gate else 0.296 if side > 0.0 else 0.107
 		var face := marks.center + normal * offset
 		var x := marks.tangent * marks.width
 		var y := Vector3.UP * height
+		if is_gate:
+			paint_gate_damage(cracks, chips, face, x, y, normal, dark, edge)
+			continue
 		var a := face - x * 0.30 + y * 0.78
 		var b := face - x * 0.17 + y * 0.64
 		var c := face - x * 0.21 + y * 0.50
@@ -396,6 +408,44 @@ func build_damage_marks(id: String, marks: DamageMarks, thickness: float, materi
 	marks.chips = chips.instance(self, id + "ChippedFaces", material)
 	for mesh in [marks.cracks, marks.chips]:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func paint_gate_damage(cracks: Ink, chips: Ink, face: Vector3, x: Vector3, y: Vector3,
+		normal: Vector3, dark: Color, wood: Color) -> void:
+	var width := float(world.params.feedback.gate_crack_width)
+	var wood_width := float(world.params.feedback.gate_crack_wood_width)
+	var face_axis := x.normalized().cross(Vector3.UP)
+	for path: Array in GATE_FISSURES:
+		var upper := PackedVector3Array()
+		var lower := PackedVector3Array()
+		var splinter := PackedVector3Array()
+		for i in path.size():
+			var point: Vector3 = path[i]
+			var direction: Vector3 = path[mini(i + 1, path.size() - 1)] - path[maxi(i - 1, 0)]
+			var up := face_axis.cross(x * direction.x + y * direction.y).normalized() * signf(direction.x)
+			var center := face + x * point.x + y * point.y
+			upper.append(center + up * width * point.z * 0.5)
+			lower.append(center - up * width * point.z * 0.5)
+			splinter.append(lower[i] - up * wood_width * point.z)
+		for i in range(1, path.size()):
+			cracks.quad(upper[i - 1], lower[i - 1], lower[i], upper[i], dark)
+			cracks.quad(lower[i - 1], splinter[i - 1], splinter[i], lower[i], wood)
+
+	face += normal * 0.008
+	for side: float in [-1.0, 1.0]:
+		var foot := face + x * side * 0.37 + y * 0.03
+		var inward := -x * side
+		var outer := foot - inward * 0.07 + y * 0.25
+		var split := foot + inward * 0.05 + y * 0.16
+		var tip := foot + inward * 0.12 + y * 0.35
+		var toe := foot + inward * 0.19
+		chips.quad(outer, split, foot, foot - inward * 0.07, dark)
+		chips.quad(split, tip, toe, foot, dark)
+		chips.triangle(tip, tip + inward * 0.04 - y * 0.07, toe, wood)
+		var base := toe + normal * 0.02 + inward * 0.02
+		var loose_end := tip + normal * 0.22 + inward * 0.08
+		chips.quad(base, loose_end, loose_end - inward * 0.08 + y * 0.03, base - inward * 0.07,
+			Color("#945734"))
+		chips.triangle(loose_end, loose_end - inward * 0.08 + y * 0.03, loose_end - y * 0.06, wood)
 
 func deployment_flash(area: Map.DeploymentArea, region: int, pos: Vector3) -> void:
 	if region == -1:
