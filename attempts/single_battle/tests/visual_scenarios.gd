@@ -5,9 +5,9 @@ const View := preload("../siege_view.gd")
 const Corpses := preload("../units3d/battle_corpses.gd")
 const CENTER := Vector3(29.5, 0, 35.5)
 const BASELINE := {
-	7: "04ba4026e40aa93092478f73a6ddbecb87313e230f90afc4036cf7c8ee7337f7",
-	11: "eadd8095374c9df428c0e4b8269ff6636a256ba33400b6b25cb39cb4e0563f50",
-	23: "e007c06d0af484671c11e4c4ef4bca8bd3f97e3a0061abacc05f264925c210ec",
+	7: "58ca9a8c85890db8266022ed943c51e18a8302255c1fdf14e98c4f6d24f3d33b",
+	11: "afa923bf1f2811a1ea760d5825c1d389551e36c54514685628bab64644940d88",
+	23: "ad9b6a9b1c31a56190cf42a84fa46fa0daca1ab06ade5a4ec50eac48e6a3a88b",
 }
 
 var view: View
@@ -129,7 +129,7 @@ func check_seed_results() -> void:
 		var normal := replay(seed_value, false)
 		var fast := replay(seed_value, true)
 		check(normal == fast, "seed %d 1× 与 2× 的完整 JSON 不同" % seed_value)
-		check(normal.sha256_text() == BASELINE[seed_value], "seed %d 和 main (964d457) 的完整 JSON 不同" % seed_value)
+		check(normal.sha256_text() == BASELINE[seed_value], "seed %d 和 main (affb90d, T114) 的完整 JSON 不同" % seed_value)
 		note("seed %d · 1× / 2× · JSON SHA-256 %s" % [seed_value, normal.sha256_text()])
 
 
