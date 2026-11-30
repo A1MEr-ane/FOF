@@ -22,6 +22,8 @@ func verify() -> void:
 	root.add_child(world)
 	world.set_process(false)
 	world.bot = null
+	var walkable_before: PackedByteArray = world.terrain.walkable_cells.duplicate()
+	var map_before: Dictionary = world.params.map.duplicate(true)
 	var view := View.new()
 	world.add_child(view)
 	view.setup(world)
@@ -42,6 +44,7 @@ func verify() -> void:
 	var full_map: bool = not elevation and not world.args.has("graybox") and world.params.view.get("terrain_scene") == Assets.TERRAIN_SCENE
 	check((view.field.grey_tide != null) == full_map, "the navigation layout selects the matching map presentation")
 	if full_map:
+		check_t111_layout(view, world, walkable_before, map_before)
 		check_flat_map(view, world)
 		var scenario := Scenario.new()
 		scenario.configure("E", "Elevation presentation", 0, {}, ELEVATION_FIXTURE)
@@ -178,6 +181,82 @@ func check_assassin_batches(view: View, world, point: Vector3) -> void:
 	check(model.stealth.instances.instance_count > capacity and model.stealth.count == stealth_count + capacity + 1,
 		"growth publishes every stealth instance in the frame that reallocates")
 	world.time = original_time
+
+func check_t111_layout(view: View, world, walkable_before: PackedByteArray, map_before: Dictionary) -> void:
+	var terrain: Map = world.terrain
+	var cfg: Dictionary = world.params.map
+	var art = view.field.grey_tide
+	var start: Vector3 = world.zone_point("coast")
+	var start_index := terrain.index(terrain.tile(start))
+	var reached := {start_index: true}
+	var queue := PackedInt32Array([start_index])
+	var cursor := 0
+	while cursor < queue.size():
+		var index := queue[cursor]
+		cursor += 1
+		for step: Array in terrain.neighbors(index, false):
+			var next: int = step[0]
+			if not reached.has(next):
+				reached[next] = true
+				queue.append(next)
+
+	var inside := Rect2i(15, 4, 35, 24)
+	var leaks: Array[Vector2i] = []
+	var deployable: Array[Vector2i] = []
+	var shore_mismatches: Array[Vector2i] = []
+	for z in terrain.depth:
+		for x in terrain.width:
+			var tile := Vector2i(x, z)
+			var center := Vector2(tile) + Vector2.ONE * 0.5
+			var point := Vector3(center.x, 0, center.y)
+			if terrain.is_land_at(point) != art.land.is_dry(center):
+				shore_mismatches.append(tile)
+			if inside.has_point(tile) and terrain.walkable(tile):
+				if reached.has(terrain.index(tile)):
+					leaks.append(tile)
+				if terrain.can_deploy_at(point, "ghost") or terrain.can_deploy_at(point, "lich") or terrain.can_deploy_at(point, "giant"):
+					deployable.append(tile)
+	check(terrain.is_walkable_at(start) and reached.size() > 1 and leaks.is_empty(),
+		"closed wall blocks every inland route from the landing (no cave edges): %s" % [leaks])
+	check(deployable.is_empty(), "every walkable city cell is forbidden to ordinary deployments: %s" % [deployable])
+	check(shore_mismatches.is_empty(), "dry land mesh and navigation agree at cell centers: %s" % [shore_mismatches])
+	check(inside.has_point(terrain.tile(terrain.vec(cfg.port))) and terrain.is_walkable_at(terrain.vec(cfg.port))
+		and inside.has_point(terrain.tile(terrain.vec(cfg.boat))) and not terrain.is_land_at(terrain.vec(cfg.boat)),
+		"defenders board on a dry point and both the port and the water mooring are inside the walls")
+	check(reached.has(terrain.cave_a) and not reached.has(terrain.cave_b)
+		and inside.has_point(terrain.tile(terrain.vec(cfg.cave_b)))
+		and terrain.neighbors(terrain.cave_a, true).any(func(edge): return edge[0] == terrain.cave_b),
+		"the tunnel is a separate connection from the landing to the sealed city")
+	for tile: Vector2i in terrain.rect_cells(cfg.water_gate):
+		check(not terrain.is_land_at(terrain.point(terrain.index(tile))), "the water gate has no dry crossing")
+
+	var outside := [Vector2(-1.5, 16.5), Vector2(26.5, -1.5), Vector2(58.5, 8.5)]
+	for point: Vector2 in outside:
+		var p := Vector3(point.x, 0, point.y)
+		check(art.land.is_dry(point) and not terrain.is_land_at(p)
+			and not terrain.is_walkable_at(p) and not terrain.can_deploy_at(p, "ghost"),
+			"rendered land beyond the grid never becomes navigable or deployable")
+	check(terrain.walkable_cells == walkable_before and cfg == map_before,
+		"building the render scene never changes navigation or rule data")
+	var expected := PackedByteArray()
+	expected.resize(terrain.width * terrain.depth)
+	for entry: Array in cfg.land_rects:
+		for tile: Vector2i in terrain.rect_cells(entry):
+			expected[terrain.index(tile)] = 1
+	for entry: Array in cfg.wall_rects + cfg.get("blocked_rects", []) + cfg.scenery_rects:
+		for tile: Vector2i in terrain.rect_cells(entry):
+			expected[terrain.index(tile)] = 0
+	check(terrain.walkable_cells == expected, "only map land and predeclared wall/scenery footprints determine walkability")
+
+	var dressing := art.get_node("MapDressing") as Node3D
+	var instances := 0
+	for child in dressing.get_children():
+		check(child is MultiMeshInstance3D, "dressing uses MultiMesh: " + str(child.name))
+		if child is MultiMeshInstance3D:
+			instances += child.multimesh.instance_count
+	check(instances > 0 and instances == dressing.get_meta("instance_count"), "dressing batch instance count is recorded")
+	print("T111 MAP: %d decoration instances, %d batches, %d reachable exterior cells, %d interior leaks" % [
+		instances, dressing.get_child_count(), reached.size(), leaks.size()])
 
 func check_flat_map(view: View, world) -> void:
 	var field = view.field
@@ -514,7 +593,8 @@ func check_water_deployment(view: View, world) -> void:
 		and terrain.nearest_deploy_point(water, "ghost") == water, "only the test water profile accepts a sea point")
 	check(outline_contains(dry.edges, shore) and not outline_contains(area.edges, shore), "a permitted shoreline is absent from the water profile's contour")
 	var wall_buffer := float(world.params.deployment.building_buffer)
-	var wall_edge := Vector2(23.5, float(world.params.map.gate_rect[1] + 1) + wall_buffer)
+	var water_gate: Array = world.params.map.water_gate
+	var wall_edge := Vector2(float(water_gate[0]) + 0.5, float(water_gate[1]) + wall_buffer)
 	var in_band := Vector3(wall_edge.x, terrain.water_height, wall_edge.y - 0.01)
 	check(not world.can_deploy(Vector3(28.5, 0, 25.5), "ghost") and not terrain.is_land_at(in_band)
 		and not world.can_deploy(in_band, "ghost") and outline_contains(area.edges, wall_edge),

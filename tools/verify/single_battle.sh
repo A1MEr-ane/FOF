@@ -61,6 +61,10 @@ with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
     if len(summary) != 1:
         sys.exit('SINGLE BATTLE FAIL: presentation summary missing')
     print(summary[0].decode())
+    map_checks = [line for line in presentation if line.startswith(b'T111 MAP:')]
+    if len(map_checks) != 1:
+        sys.exit('SINGLE BATTLE FAIL: map topology and decoration summary missing')
+    print(map_checks[0].decode())
 
     water = run(logs, 'water-profile', '--script', 'res://attempts/single_battle/tests/presentation.gd',
                 '--', '--test-water-deploy', '--params=res://attempts/single_battle/tests/water_deploy_profile.json')

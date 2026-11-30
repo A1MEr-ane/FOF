@@ -73,6 +73,12 @@ func setup(main) -> void:
 		ground_mesh = imported.get_node("Coast, slopes and roads")
 		water_mesh = imported.get_node("Tide and surf")
 	build_banners()
+	if world.capture_mode and world.args.get("capture") == "t111":
+		world.capture_mode = false
+		world.set_process(false)
+		var capture = load("res://attempts/single_battle/tests/map_capture.gd").new()
+		add_child(capture)
+		capture.call_deferred("run", world)
 
 func display_position(point: Vector3) -> Vector3:
 	if grey_tide != null:
@@ -376,7 +382,7 @@ func build_damage_marks(id: String, marks: DamageMarks, thickness: float, materi
 		var normal := marks.normal * side
 		var offset := thickness * 0.5 + 0.012
 		if grey_tide != null:
-			offset = 0.51 if not is_gate else 0.296 if side > 0.0 else 0.107
+			offset = 0.51 if not is_gate else 0.337 if side > 0.0 else -0.023
 		var face := marks.center + normal * offset
 		var x := marks.tangent * marks.width
 		var y := Vector3.UP * height

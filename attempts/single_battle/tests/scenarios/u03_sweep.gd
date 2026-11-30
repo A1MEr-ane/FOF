@@ -8,7 +8,8 @@ var edge_b
 func build() -> void:
 	make_world({"units": {"giant": {"sweep_damage": 0.4}}})
 	sentinel()
-	var siege_giant = add("giant", 0, cell(26, 29), "coast")
+	var wall_approach := vec(w.phase_b.walls.wall_west.rect) + Vector3.LEFT
+	var siege_giant = add("giant", 0, wall_approach, w.terrain.zone_at(wall_approach))
 	var skeleton = add("ghost", 0, cell(28, 29), "coast")
 	siege_giant.objective = "wall_west"
 	skeleton.objective = "gate"

@@ -11,8 +11,8 @@ var guard
 func build() -> void:
 	make_world({"structures": {"gate_auto_open": false, "gate_hp": 500}})
 	guard = sentinel()
-	start_march(Vector3(26.35, 0, 34.4), Vector3(26.28, 0, 35.18), Vector3(26.28, 0, 30.2))
-	check(not w.terrain.is_land_at(Vector3(25.9, 0, 34.4)), "绕行测试必须紧靠水面")
+	start_march(Vector3(29.0, 0, 45.65), Vector3(29.78, 0, 45.72), Vector3(24.8, 0, 45.72))
+	check(not w.terrain.is_land_at(Vector3(29.0, 0, 46.1)), "绕行测试必须紧靠水面")
 	gate_giant = add("giant", 0, Vector3(29.5, 0, 32.1), "coast")
 	gate_giant.route = "breach:gate"
 	gate_ghost = add("ghost", 0, Vector3(gate_ghost_start_x, 0, 29.6), "coast")
