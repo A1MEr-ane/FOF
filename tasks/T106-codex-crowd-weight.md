@@ -5,7 +5,7 @@ owner: codex
 status: queued
 branch: codex/t106-crowd-weight
 worktree: ../FOF-t106
-allowed: [attempts/single_battle/siege.gd, attempts/single_battle/siege_unit.gd, attempts/single_battle/siege_director.gd, attempts/single_battle/siege_phase_b.gd, attempts/single_battle/fine_spatial.gd, attempts/single_battle/siege_params.json, attempts/single_battle/tests/, tools/verify/single_battle.sh, docs/behavior-goals.md, docs/single-battle-v1.md, reports/agents/]
+allowed: [attempts/single_battle/siege.gd, attempts/single_battle/siege_unit.gd, attempts/single_battle/siege_director.gd, attempts/single_battle/siege_phase_b.gd, attempts/single_battle/siege_spatial.gd, attempts/single_battle/siege_params.json, attempts/single_battle/tests/, tools/verify/single_battle.sh, docs/behavior-goals.md, docs/single-battle-v1.md, reports/agents/]
 forbidden: [attempts/single_battle/units3d/, attempts/single_battle/siege_view.gd, attempts/single_battle/battle_units3d.gd, tools/blender/, assets/, attempts/single_battle/map_style/, attempts/single_battle/terrain/, scripts/, proto/, tasks/, art/]
 verify: tools/verify/single_battle.sh
 retry_limit: 3
@@ -14,7 +14,7 @@ escalate_if: [需要改动画或渲染文件, 整图 300 单位平均帧率低�
 ---
 
 ## 背景
-单局（`attempts/single_battle/`）的兵种已有不同的 `speed`、`radius`、`mass`（见 `siege_params.json` 的 `units`），但单位之间的分离推力（`siege.gd` 的 `separation()` 和 `fine_spatial.separate()`）是**对称的**：只看半径，不看体重。结果：
+单局（`attempts/single_battle/`）的兵种已有不同的 `speed`、`radius`、`mass`（见 `siege_params.json` 的 `units`），但单位之间的分离推力（`siege.gd` 的 `separation()` 和 `fine_spatial.separate()（`siege_spatial.gd`）`）是**对称的**：只看半径，不看体重。结果：
 - 巨人（mass 4、半径 0.35）被一群丧尸推来推去，开战截图里丧尸挤满城门，巨人被挤到门侧够不着门，破城定位失效。
 - 快兵（刺客 2.6、丧尸 2.0）跟在慢兵（巨人 1.05）后面时只能顶着走，看起来全军一个速度、挤成一团。
 
