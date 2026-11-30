@@ -4,6 +4,7 @@ const Ink = preload("res://attempts/single_battle/style_frame/ink_mesh.gd")
 const Map = preload("res://attempts/single_battle/siege_map.gd")
 const INK_SHADER = preload("res://attempts/single_battle/style_frame/ink.gdshader")
 const SEA_SHADER = preload("res://attempts/single_battle/style_frame/sea.gdshader")
+const Occlusion := preload("camera/building_occlusion.gd")
 const DEPLOYMENT_FLASH = preload("res://attempts/single_battle/camera/deployment_shade.gdshader")
 const GreyTideArt = preload("res://attempts/single_battle/map_style/full_map.tscn")
 const FullMap = preload("res://attempts/single_battle/map_style/full_map.gd")
@@ -36,6 +37,7 @@ class DamageMarks extends RefCounted:
 	var chips: MeshInstance3D
 
 var world
+var occluder_material := ShaderMaterial.new()
 var ink := ShaderMaterial.new()
 var sea := ShaderMaterial.new()
 var imported: Node3D
@@ -58,6 +60,7 @@ var damage_feedback: Dictionary
 func setup(main) -> void:
 	world = main
 	ink.shader = INK_SHADER
+	occluder_material.shader = Occlusion.SHADER
 	sea.shader = SEA_SHADER
 	var scene_path: String = world.params.view.get("terrain_scene", "")
 	if world.terrain.level_height > 0 or world.args.has("graybox") or scene_path.is_empty():
@@ -93,6 +96,15 @@ func walking_surface(point: Vector3) -> Vector3:
 	return display_position(point)
 
 
+func blood_surface(point: Vector3) -> Vector3:
+	if not world.terrain.is_land_at(point):
+		return Vector3.INF
+	if grey_tide != null and not grey_tide.land.is_dry(Vector2(point.x, point.z)) \
+			and grey_tide.settlement.deck_lift(point) <= 0.0:
+		return Vector3.INF
+	return walking_surface(point)
+
+
 func build_fallback() -> void:
 	var map = world.terrain
 	var cfg: Dictionary = world.params.map
@@ -124,21 +136,28 @@ func build_fallback() -> void:
 	for id in world.phase_b.walls:
 		if not structures.has(id):
 			structures[id] = wall(world.phase_b.walls[id].rect, Color("#75716b"), id)
-	var wall_body := Ink.new()
-	var has_wall := false
-	for rect in cfg.wall_rects:
+	var occupied := {}
+	for index in cfg.wall_rects.size():
+		var rect: Array = cfg.wall_rects[index]
+		var along_x: bool = rect[2] >= rect[3]
+		var segments := {}
 		for t in map.rect_cells(rect):
 			var p := Vector3(t.x + 0.5, 0, t.y + 0.5)
-			if structures_at(p):
+			if structures_at(p) or occupied.has(t):
 				continue
-			has_wall = true
+			occupied[t] = true
+			var axis := 0 if along_x else 1
+			var part := floori((t[axis] - float(rect[axis])) / 6.0)
+			if not segments.has(part):
+				segments[part] = Ink.new()
+			var body: Ink = segments[part]
 			p.y = map.height_at(p) + 0.85
 			var foot := p.y - 0.85 if map.is_land_at(p) else -0.24
 			var top := p.y + 0.85
-			wall_body.block(Vector3(p.x, (top + foot) * 0.5, p.z), Vector3(1, top - foot, 1), Color("#6d6b67"))
-			wall_body.block(p + Vector3.UP * 0.87, Vector3(0.9, 0.17, 1.06), Color("#9a9080"))
-	if has_wall:
-		wall_body.instance(self, "完整城墙", ink)
+			body.block(Vector3(p.x, (top + foot) * 0.5, p.z), Vector3(1, top - foot, 1), Color("#6d6b67"))
+			body.block(p + Vector3.UP * 0.87, Vector3(0.9, 0.17, 1.06), Color("#9a9080"))
+		for part: int in segments:
+			add_occluder(segments[part], "Wall_%d_%d" % [index, part])
 	var props := Ink.new()
 	for key in ["port", "cave_a", "cave_b"]:
 		if key != "port" and not cfg.cave_enabled:
@@ -153,7 +172,9 @@ func build_fallback() -> void:
 	for rect: Array in world.params.deployment.get("scene_footprints", {}).get(scene_path, []) + cfg.get("building_rects", []):
 		var p := Vector3(float(rect[0]) + float(rect[2]) * 0.5, 0, float(rect[1]) + float(rect[3]) * 0.5)
 		p.y = map.height_at(p) + 0.32
-		props.block(p, Vector3(float(rect[2]), 0.64, float(rect[3])), Color("#66615b"))
+		var building := Ink.new()
+		building.block(p, Vector3(float(rect[2]), 0.64, float(rect[3])), Color("#66615b"))
+		add_occluder(building, "Building")
 	props.instance(self, "码头与山洞", ink)
 	ship = Node3D.new()
 	ship_origin = map.vec(cfg.boat)
@@ -253,7 +274,17 @@ func wall(rect: Array, color: Color, id: String) -> Node3D:
 		var direction := Vector3.RIGHT * width if width >= depth else Vector3.BACK * depth
 		mesh.block(p + direction * offset + Vector3.UP * 1.72,
 			Vector3(0.22 if width >= depth else width, 0.29, depth if width >= depth else 0.22), color.lightened(0.13))
-	return mesh.instance(self, id, ink)
+	var structure := add_occluder(mesh, id)
+	structure.set_meta(Occlusion.DAMAGE_ID, id)
+	return structure
+
+
+func add_occluder(ink_mesh: Ink, label: String) -> MeshInstance3D:
+	var mesh := ink_mesh.instance(self, label, occluder_material)
+	mesh.add_to_group(Occlusion.GROUP)
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mesh
+
 
 func build_water() -> void:
 	var map = world.terrain
@@ -325,8 +356,7 @@ func sync_structure(id: String, state: String) -> void:
 
 func setup_damage(feedback: Dictionary) -> void:
 	damage_feedback = feedback
-	var material := solid(Color.WHITE)
-	material.vertex_color_use_as_albedo = true
+	occluder_material.shader = Occlusion.SHADER
 	for id: String in world.phase_b.structure_rects:
 		var rect: Array = world.phase_b.structure_rects[id]
 		var marks := DamageMarks.new()
@@ -341,7 +371,7 @@ func setup_damage(feedback: Dictionary) -> void:
 		marks.maximum = float(world.params.structures[id + "_hp"]) if id in ["gate", "weak"] else float(world.phase_b.walls[id].max_hp)
 		marks.hp = structure_hp(id)
 		marks.stage = damage_stage(id, marks.hp, marks.maximum)
-		build_damage_marks(id, marks, minf(float(rect[2]), float(rect[3])), material)
+		build_damage_marks(id, marks, minf(float(rect[2]), float(rect[3])), occluder_material)
 		damage_marks[id] = marks
 	update_damage_marks(0.0)
 
@@ -381,7 +411,7 @@ func update_damage_marks(clock: float) -> void:
 		marks.stage = stage
 		marks.hp = hp
 
-func build_damage_marks(id: String, marks: DamageMarks, thickness: float, material: StandardMaterial3D) -> void:
+func build_damage_marks(id: String, marks: DamageMarks, thickness: float, material: ShaderMaterial) -> void:
 	var is_gate := id == "gate"
 	var cracks := Ink.new()
 	var chips := Ink.new()

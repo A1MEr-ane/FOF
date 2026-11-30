@@ -1,7 +1,7 @@
 extends Node
 ## Deterministic five-shot capture driven by the actual battle view and hooks.
 const Bot := preload("../siege_bot.gd")
-const FILES := ["01-hud.png", "02-hud-poor.png", "03-corpses.png", "04-knockback.png", "05-cards.png"]
+const FILES := ["01-hud.png", "02-hud-poor.png", "03-blood.png", "04-knockback.png", "05-cards.png"]
 
 var view
 var world
@@ -35,12 +35,12 @@ func run(battle_view) -> void:
 	world.fire = fire
 	world.bot = Bot.new()
 	world.bot.setup(world, world.strategy)
-	var cluster := mixed_corpses()
+	var cluster := blood_cluster()
 	while cluster == Vector3.INF and world.time < 120.0 and not world.finished:
 		advance_until(world.time + 0.5)
-		cluster = mixed_corpses()
+		cluster = blood_cluster()
 	if cluster == Vector3.INF:
-		fail_capture("120 秒内找不到双方尸体同框的战区")
+		fail_capture("120 秒内找不到守军血迹")
 		return
 	view.card_selected = false
 	view.camera.set_pose(cluster, view.camera.closest_size)
@@ -96,19 +96,17 @@ func advance_until(target: float) -> void:
 	view.hud.advance(dt)
 
 
-func mixed_corpses() -> Vector3:
-	var bodies: Array = view.corpses.visible_bodies
+func blood_cluster() -> Vector3:
+	var stains: Array = view.blood.visible_stains
 	var best := Vector3.INF
 	var best_count := 0
-	for candidate in bodies:
-		var counts: Array[int] = [0, 0]
-		for corpse in bodies:
-			if corpse.at.distance_squared_to(candidate.at) < 16.0:
-				counts[corpse.faction] += 1
-		var score := mini(counts[0], counts[1]) * 3 + counts[0] + counts[1]
-		if counts[0] > 0 and counts[1] > 0 and score > best_count:
-			best = candidate.at
-			best_count = score
+	for candidate in stains:
+		var count := 0
+		for stain in stains:
+			count += int(stain.pose.origin.distance_squared_to(candidate.pose.origin) < 16.0)
+		if count > best_count:
+			best = candidate.pose.origin
+			best_count = count
 	return best
 
 

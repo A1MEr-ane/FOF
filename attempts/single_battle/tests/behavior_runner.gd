@@ -42,6 +42,8 @@ const STROBE = preload("strobe_scenarios.gd")
 const ELEVATION_FIXTURE := "res://attempts/single_battle/tests/fixtures/elevation_test.json"
 const ELEVATION_CASES := ["B05", "E01", "E02", "E03", "E04", "E05", "E06"]
 
+const T118 := preload("t118_scenarios.gd")
+
 const TABLE := {
 	"B01": {"script": B01, "title": "1 亡魂 vs 1 盾兵：3 秒内接战，无站立超时", "seconds": 8.0},
 	"B02": {"script": B02, "title": "10 亡魂挤过城门：不永久卡死，有其他路时改道", "seconds": 23.0},
@@ -81,7 +83,7 @@ const TABLE := {
 	"P02": {"script": PATHING, "title": "守军沿墙行军，距墙不到 0.5 格的单位帧占比至多 10%", "seconds": 4.0},
 	"P03": {"script": PATHING, "title": "开阔地斜向行军，平均每秒转角低于基线的一半", "seconds": 4.0},
 	"V01": {"script": preload("visual_scenarios.gd"), "title": "200 单位混战，逐帧模型倾斜至多 20 度", "seconds": 0.0},
-	"V02": {"script": preload("visual_scenarios.gd"), "title": "双方尸体保留、限量、下沉、重组移除", "seconds": 0.0},
+	"V02": {"script": preload("visual_scenarios.gd"), "title": "两方死亡模型回收、守军留血迹、亡灵复活实例独立", "seconds": 0.0},
 	"V03": {"script": preload("visual_scenarios.gd"), "title": "三个种子的完整战报与固定基准、1×、2× 一致", "seconds": 0.0},
 	"G01": {"script": SIEGE_FIXES, "title": "海滩攻门、破口通行", "seconds": 40.0},
 	"G02": {"script": SIEGE_FIXES, "title": "偏好索敌与巨人受围", "seconds": 1.0},
@@ -98,6 +100,11 @@ const TABLE := {
 	"K02": {"script": STROBE, "title": "同帧受击变色至多 24 个单位，变色不提亮", "seconds": 0.0},
 	"K03": {"script": STROBE, "title": "开战 0、1、5、20 秒，冥火足够的四张卡完整显示", "seconds": 20.0},
 	"K04": {"script": STROBE, "title": "部署卡消耗四舍五入为整数，实际消耗保持原值", "seconds": 0.0},
+	"D01": {"script": T118, "title": "亡灵倒地后连续溶解、冥火粒子与模型回收", "seconds": 0.0},
+	"D02": {"script": T118, "title": "守军血迹贴地、避水、保留淡出和批次上限", "seconds": 0.0},
+	"O01": {"script": T118, "title": "整图与近景下单个墙段或主堡透明、延迟恢复", "seconds": 0.0},
+	"O02": {"script": T118, "title": "队列沿城墙移动十秒时每个物体切换间隔至少一秒", "seconds": 10.0},
+	"S01": {"script": T118, "title": "倍速按钮与 Tab 分别将固定步模拟速度切换到 2× 并恢复 1×", "seconds": 0.0},
 }
 
 var args := {}
@@ -191,6 +198,10 @@ func start_watch(id: String) -> void:
 		return
 	if info.script == FEEDBACK:
 		printerr("F01–F05 为无头场景，窗口预设使用 --capture=t107 或 --capture=t109")
+		quit(2)
+		return
+	if info.script == T118:
+		printerr("D01–D02、O01–O02、S01 的窗口取证使用 --capture=t118")
 		quit(2)
 		return
 	if info.script == STROBE:

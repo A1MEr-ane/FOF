@@ -14,7 +14,7 @@ const CROWD_SHOTS := ["01-crowd-a.png", "01-crowd-b.png", "01-crowd-c.png", "01-
 var view: View
 var drawn_units_match := true
 var first_count := 0
-var peak_corpses := 0
+var peak_blood := 0
 
 
 func run_headless() -> Array:
@@ -86,16 +86,16 @@ func sample_crowd(frame: int) -> void:
 	drawn_units_match = drawn_units_match and count == view.actors.size()
 	for model in view.units3d.models.values():
 		drawn_units_match = drawn_units_match and model.body.instances.visible_instance_count == model.body.count
-	peak_corpses = maxi(peak_corpses, view.corpses.visible_bodies.size())
+	peak_blood = maxi(peak_blood, view.blood.visible_stains.size())
 
 
 func check_crowd() -> void:
 	var hurt: int = w.hooks.counts.get("hurt", 0)
 	check(first_count == UNITS and drawn_units_match, "首帧必须绘制 200 个模型，逐帧批次须与可见角色一致")
-	check(is_equal_approx(w.time, float(SECONDS)) and hurt >= 200 and peak_corpses > 0
-		and view.feedback.peak_count > 0, "混战须跑满十秒并覆盖成群受击、尸体与粒子")
-	note("%d 帧 · 首帧 %d 个模型 · %d 次受击 · 尸体峰值 %d · 粒子峰值 %d" % [
-		SECONDS * FPS, first_count, hurt, peak_corpses, view.feedback.peak_count])
+	check(is_equal_approx(w.time, float(SECONDS)) and hurt >= 200 and peak_blood > 0
+		and view.feedback.peak_count > 0, "混战须跑满十秒并覆盖成群受击、血迹与粒子")
+	note("%d 帧 · 首帧 %d 个模型 · %d 次受击 · 血迹峰值 %d · 粒子峰值 %d" % [
+		SECONDS * FPS, first_count, hurt, peak_blood, view.feedback.peak_count])
 
 
 func run_rendered(window: Window, directory := "") -> Array:

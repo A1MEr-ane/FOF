@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_back, shadows_disabled, fog_disabled;
 
 #include "bone_atlas.gdshaderinc"
+#include "death_dissolve.gdshaderinc"
 
 uniform vec4 rim_color : source_color = vec4(0.30, 0.86, 0.75, 1.0);
 uniform vec4 hurt_color : source_color = vec4(0.69, 0.42, 0.34, 1.0);
@@ -19,6 +20,8 @@ vec3 linear_to_srgb(vec3 value) {
 }
 
 void vertex() {
+	dissolve_point = VERTEX;
+	death_progress = crowd ? INSTANCE_CUSTOM.w : 0.0;
 	if (crowd) {
 		deform(VERTEX, NORMAL, CUSTOM0, CUSTOM1.x, INSTANCE_CUSTOM.xy);
 	}
@@ -28,6 +31,16 @@ void vertex() {
 }
 
 void fragment() {
+	float ember = 0.0;
+	if (death_progress > 0.0) {
+		float front = dissolve_threshold(dissolve_point) - death_progress;
+		if (front < 0.0) {
+			discard;
+		}
+		ember = (1.0 - smoothstep(0.012, 0.091, front)) * smoothstep(0.0, 0.10, death_progress);
+	} else if (death_progress < 0.0 && screen_dither(FRAGCOORD.xy) >= 1.0 + death_progress) {
+		discard;
+	}
 	vec3 n = normalize(facing_world);
 	float light = dot(n, moon_direction);
 	float ray = smoothstep(-0.38, 0.90, light);
@@ -47,4 +60,6 @@ void fragment() {
 	float rim_mask = (1.0 - step(0.5, UV.x)) * (1.0 - emissive);
 	vec3 color = mix(base, rim_color.rgb, rim_mask * edge * backlight * rim_strength);
 	ALBEDO = color * mix(vec3(1.0), clamp(hurt_color.rgb, vec3(0.0), vec3(1.0)), hurt_flash);
+	ALBEDO = mix(ALBEDO, rim_color.rgb * 1.10, ember);
+	EMISSION = rim_color.rgb * (ember * 0.28);
 }

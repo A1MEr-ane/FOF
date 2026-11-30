@@ -2,7 +2,6 @@ extends "behavior_scenario.gd"
 
 const Battle := preload("../main.tscn")
 const View := preload("../siege_view.gd")
-const Corpses := preload("../units3d/battle_corpses.gd")
 const CENTER := Vector3(29.5, 0, 35.5)
 const BASELINE := preload("siege_fixes_scenarios.gd").REPLAY_BASELINE
 
@@ -12,7 +11,7 @@ var view: View
 func run_headless() -> Array:
 	match label:
 		"V01": check_reaction_tilt()
-		"V02": check_corpse_lifecycle()
+		"V02": check_death_lifecycle()
 		"V03": check_seed_results()
 	return failures
 
@@ -64,60 +63,26 @@ func check_reaction_tilt() -> void:
 		FRAMES, maximum, lifted_frames, w.events.get("knockdown", 0), w.hooks.counts.get("hurt", 0)])
 
 
-func check_corpse_lifecycle() -> void:
+func check_death_lifecycle() -> void:
 	make_world()
 	attach_view()
 	var undead = add("ghost", 0, CENTER, "coast")
 	var guard = add("shield", 1, CENTER + Vector3.RIGHT, "coast")
-	for unit in [undead, guard]:
-		unit.die(null)
-	check(view.corpses.waiting.size() == 2 and view.corpses.visible_bodies.is_empty(), "死亡先排队播放动作")
-	w.time = 5.0
+	undead.die(null)
+	guard.die(null)
 	view.refresh_units(1.0)
-	var bodies := view.corpses
-	check(bodies.visible_bodies.size() == 2 and bodies.batches.size() == 2 and view.actors.is_empty(),
-		"双方死亡五秒后仍在批次中，且死亡动作节点已回收")
-	if bodies.visible_bodies.size() != 2:
-		return
-	var first := bodies.visible_bodies.front() as Corpses.Corpse
-	w.time = 39.99
+	check(view.actors.size() == 2 and view.blood.visible_stains.is_empty(), "死后先绘制双方倒地")
+	w.time = 2.0
 	view.refresh_units(1.0)
-	check(first.at.is_equal_approx(bodies.position_at(first, w.time)), "40 秒前留在死亡地点")
-	w.time = 41.0
+	check(view.actors.is_empty() and view.units3d.visible_count == 0
+		and view.blood.visible_stains.size() == 1, "双方的死亡模型清除，守军留一个血迹")
+	undead.reassemble()
 	view.refresh_units(1.0)
-	check(bodies.visible_bodies.size() == 2 and bodies.position_at(first, w.time).y < first.at.y,
-		"40 秒后在地面下沉，1 秒时仍占批次")
-	w.time = 42.0
+	check(view.actors.size() == 1 and view.units3d.visible_count == 1
+		and view.blood.visible_stains.size() == 1, "亡灵重组时仅绘制复活模型")
+	w.time = 64.0
 	view.refresh_units(1.0)
-	check(bodies.visible_bodies.is_empty(), "下沉两秒后回收")
-
-	var revived = add("ghost", 0, CENTER, "coast")
-	revived.die(null)
-	w.time = 43.0
-	view.refresh_units(1.0)
-	check(bodies.visible_bodies.size() == 1, "重组前留下尸体")
-	revived.reassemble()
-	view.refresh_units(1.0)
-	check(bodies.visible_bodies.is_empty(), "重组后原尸体实例回收，避免重影")
-
-	var ids: Array[int] = []
-	for i in 200:
-		var unit = add("shield", 1, CENTER + Vector3.RIGHT * i * 0.01, "coast")
-		unit.die(null)
-		ids.append(unit.id)
-	w.time = 44.0
-	view.refresh_units(1.0)
-	check(bodies.visible_bodies.size() == 150 and bodies.waiting.size() == 50, "同帧 200 次死亡时可见上限 150")
-	check(bodies.visible_bodies[0].sink_at == w.time and bodies.visible_bodies[49].sink_at == w.time
-		and bodies.visible_bodies[50].sink_at > w.time, "满额时最旧的 50 具首先下沉")
-	w.time = 46.0
-	view.refresh_units(1.0)
-	check(bodies.visible_bodies.size() == 150 and bodies.waiting.is_empty()
-		and bodies.visible_bodies[0].id == ids[50] and bodies.visible_bodies.back().id == ids.back(),
-		"完成下沉后接纳新尸体且仍守住上限")
-	check(bodies.get_child_count() == bodies.batches.size() and bodies.batches.shield.count == 150,
-		"150 具守军尸体使用一个兵种批次，无每具节点")
-	note("双方 5 秒可见 · 40 秒启动下沉 · 2 秒回收 · 200 次同帧死亡峰值 %d/150" % bodies.peak_count)
+	check(view.blood.visible_stains.is_empty(), "守军的血迹淡出后归还批次槽位")
 
 
 func check_seed_results() -> void:
@@ -152,8 +117,8 @@ func replay(seed_value: int, fast: bool) -> String:
 		if frames % 30 == 0:
 			view.refresh_units(1.0)
 		frames += 1
-	check(w.finished and w.hooks.counts.get("death", 0) > 0 and view.corpses.peak_count > 0,
-		"完整默认整图回放须覆盖死亡钩子与尸体批次")
+	check(w.finished and w.hooks.counts.get("death", 0) > 0 and view.blood.peak_count > 0,
+		"完整默认整图回放须覆盖死亡钩子与血迹批次")
 	var record := JSON.stringify(w.result())
 	dispose()
 	return record
