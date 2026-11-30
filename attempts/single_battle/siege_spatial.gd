@@ -112,6 +112,8 @@ func blocks_movement(u: Soldier, terrain: Map, slack: float) -> bool:
 	return false
 
 func blocks(u: Soldier, friend: Soldier, terrain: Map, ahead: Vector3, slack: float, low: Vector2i, high: Vector2i) -> bool:
+	if u.kind == "giant" and u.mass > friend.mass and (u.breach_heading != Vector3.ZERO or (u.enemy_visible and u.enemy_dist <= u.chase_radius)):
+		return false
 	var p := u.nav_pos
 	var q := friend.nav_pos
 	var offset := Vector3(q.x - p.x, 0, q.z - p.z)
@@ -132,10 +134,78 @@ func blocks(u: Soldier, friend: Soldier, terrain: Map, ahead: Vector3, slack: fl
 			return false
 	return terrain.line_clear(p, q)
 
+func yield_to_breach(u: Soldier, terrain: Map, direction: Vector3, stride: float, length: float, margin: float) -> Vector3:
+	var p := u.nav_pos
+	var nearest := length * length
+	var heading := Vector3.ZERO
+	var lateral := 0.0
+	var width := 0.0
+	for z in range(floori((p.z - length) / cell_size), floori((p.z + length) / cell_size) + 1):
+		for x in range(floori((p.x - length) / cell_size), floori((p.x + length) / cell_size) + 1):
+			for giant: Soldier in bins.get(Vector3i(x, u.faction, z), NO_UNITS):
+				if giant.breach_heading == Vector3.ZERO or giant.mass <= u.mass or not giant.targetable():
+					continue
+				var q := giant.nav_pos
+				var offset := Vector3(p.x - q.x, 0, p.z - q.z)
+				var along := offset.dot(giant.breach_heading)
+				var dist_sq := offset.length_squared()
+				if along <= 0 or dist_sq >= nearest:
+					continue
+				var side := Vector3(-giant.breach_heading.z, 0, giant.breach_heading.x)
+				var across := offset.dot(side)
+				var lane := u.radius + giant.radius + margin
+				if absf(across) > lane + stride or not terrain.line_clear(p, q):
+					continue
+				nearest = dist_sq
+				heading = side
+				lateral = across
+				width = lane
+	if heading == Vector3.ZERO:
+		return direction
+	var sign := signf(lateral) if absf(lateral) > 0.000001 else (1.0 if u.id % 2 == 0 else -1.0)
+	var remaining := width - absf(lateral)
+	if remaining <= 0:
+		var inward := direction.dot(heading) * sign
+		return direction + heading * sign * maxf(0, remaining / stride - inward)
+	var mounted := u.kind == "cavalry"
+	if terrain.line_clear(p, p + heading * sign * remaining, mounted):
+		return heading * sign * minf(1.0, remaining / stride)
+	remaining = width + absf(lateral)
+	if terrain.line_clear(p, p - heading * sign * remaining, mounted):
+		return -heading * sign * minf(1.0, remaining / stride)
+	# 两侧都封闭时留在通道中，避免向巨人继续挤压。
+	return Vector3.ZERO
+
+func enemy_path_clear(u: Soldier, destination: Vector3, start := Vector3.INF) -> bool:
+	if not start.is_finite():
+		start = u.nav_pos
+	var faction := 1 - u.faction
+	var step := Vector2(destination.x - start.x, destination.z - start.z)
+	var travel_sq := step.length_squared()
+	if travel_sq == 0 or counts[faction] == 0:
+		return true
+	var radius := u.radius + float(max_radius[faction])
+	for z in range(floori((minf(start.z, destination.z) - radius) / cell_size), floori((maxf(start.z, destination.z) + radius) / cell_size) + 1):
+		for x in range(floori((minf(start.x, destination.x) - radius) / cell_size), floori((maxf(start.x, destination.x) + radius) / cell_size) + 1):
+			for enemy: Soldier in bins.get(Vector3i(x, faction, z), NO_UNITS):
+				if not enemy.targetable():
+					continue
+				var offset := Vector2(enemy.nav_pos.x - start.x, enemy.nav_pos.z - start.z)
+				var fraction := clampf(offset.dot(step) / travel_sq, 0, 1)
+				if fraction > 0 and offset.distance_squared_to(step * fraction) < (u.radius + enemy.radius) ** 2:
+					return false
+	return true
+
+static func contact_force(u: Soldier, other: Soldier, delta: Vector3, distance: float, desired: float, strength: float) -> Vector3:
+	var direction := delta / distance if distance > 0.000001 else Vector3.RIGHT * (1 if u.id > other.id else -1)
+	var share := 2.0 * other.mass / (u.mass + other.mass)
+	return direction * (desired - distance) * strength * share
+
 func separate(u: Soldier, terrain: Map, radius: float, slack: float, strength: float) -> Vector3:
 	var p := u.nav_pos
 	var id := u.id
 	var body_radius := u.radius
+	radius = minf(radius, body_radius + maxf(max_radius[0], max_radius[1]) + slack)
 	var radius_sq := radius * radius
 	var low := Vector2i(floori((p.x - radius) / coarse_size), floori((p.z - radius) / coarse_size))
 	var high := Vector2i(floori((p.x + radius) / coarse_size), floori((p.z + radius) / coarse_size))
@@ -175,7 +245,7 @@ func separate(u: Soldier, terrain: Map, radius: float, slack: float, strength: f
 			var d := delta.length()
 			var desired := body_radius + other.radius + slack
 			if d < desired and (flat or terrain.line_clear(p, q)):
-				force += (delta.normalized() if d > 0.000001 else Vector3.RIGHT * (1 if id > other.id else -1)) * (desired - d) * strength
+				force += contact_force(u, other, delta, d, desired, strength)
 	return force
 
 func _collect(p: Vector3, radius: float, faction: int, legacy: bool, ordered: bool) -> void:

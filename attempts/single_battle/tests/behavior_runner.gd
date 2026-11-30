@@ -28,6 +28,11 @@ const E03 = preload("res://attempts/single_battle/tests/scenarios/e03_highground
 const E04 = preload("res://attempts/single_battle/tests/scenarios/e04_cliff_sweep.gd")
 const E05 = preload("res://attempts/single_battle/tests/scenarios/e05_uphill_melee.gd")
 const E06 = preload("res://attempts/single_battle/tests/scenarios/e06_cliff_charge.gd")
+const W01 = preload("res://attempts/single_battle/tests/scenarios/w01_gate_priority.gd")
+const W02 = preload("res://attempts/single_battle/tests/scenarios/w02_mass_contact.gd")
+const W03 = preload("res://attempts/single_battle/tests/scenarios/w03_overtake.gd")
+const W04 = preload("res://attempts/single_battle/tests/scenarios/w04_crowd_bounds.gd")
+const W05 = preload("res://attempts/single_battle/tests/scenarios/w05_shield_line.gd")
 const WATCH_DRIVER = preload("res://attempts/single_battle/tests/watch_driver.gd")
 const ELEVATION_FIXTURE := "res://attempts/single_battle/tests/fixtures/elevation_test.json"
 const ELEVATION_CASES := ["B05", "E01", "E02", "E03", "E04", "E05", "E06"]
@@ -57,6 +62,11 @@ const TABLE := {
 	"E04": {"script": E04, "title": "巨人横扫击下陆地悬崖，落地伤害与眩晕", "seconds": 2.0},
 	"E05": {"script": E05, "title": "坡道仰攻降低近战攻速", "seconds": 0.0},
 	"E06": {"script": E06, "title": "骑兵冲锋击退造成坠崖", "seconds": 2.0},
+	"W01": {"script": W01, "title": "十名丧尸先挤到城门，巨人及时到门开砸，两侧留有攻击位", "seconds": 17.0},
+	"W02": {"script": W02, "title": "正面接触按体重分摊，巨人位移至多为丧尸的三成", "seconds": 1.5},
+	"W03": {"script": W03, "title": "刺客排队半秒后侧移，三秒内超过巨人", "seconds": 3.0},
+	"W04": {"script": W04, "title": "水边绕行和关闭城门处让位，路径合法且避开敌人", "seconds": 4.0},
+	"W05": {"script": W05, "title": "巨人携丧尸顶开盾兵阵线，禁用横扫和击退", "seconds": 5.5},
 }
 
 var args := {}

@@ -45,10 +45,14 @@ def run(log_dir, name, *args):
 with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
     logs = Path(directory)
     behavior = run(logs, 'behavior', '--script', runner, '--', '--all', '--strict')
+    crowd_case = False
     for line in behavior:
-        if line.startswith((b'PASS ', b'T86 SUMMARY:')):
+        if line.startswith(b'PASS '):
+            crowd_case = line.startswith(b'PASS W')
             print(line.decode())
-    if b'T86 SUMMARY: 24 passed, 0 failed, 24 total' not in behavior:
+        elif line.startswith(b'T86 SUMMARY:') or crowd_case and line.startswith(b'  . '):
+            print(line.decode())
+    if b'T86 SUMMARY: 29 passed, 0 failed, 29 total' not in behavior:
         sys.exit('SINGLE BATTLE FAIL: behavior summary missing or incomplete')
 
     presentation = run(logs, 'presentation', '--script', 'res://attempts/single_battle/tests/presentation.gd')
