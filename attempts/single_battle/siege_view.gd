@@ -280,8 +280,8 @@ func effective_speed() -> float:
 
 func toggle_speed() -> void:
 	if not watch and not main.finished:
-		# The world already consumes this override in its fixed-step accumulator.
 		main.args["speed"] = 2 if effective_speed() < 2.0 else 1
+		main.set_simulation_speed(float(main.args["speed"]))
 		hud.confirm_sound.play()
 		refresh_hud()
 
