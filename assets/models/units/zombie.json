@@ -38,6 +38,30 @@
       "events": {
         "ground_contact": 40
       }
+    },
+    "spawn": {
+      "frames": 24,
+      "loop": false,
+      "events": {
+        "break_ground": 4,
+        "step_l": 19
+      }
+    },
+    "spawn_1": {
+      "frames": 24,
+      "loop": false,
+      "events": {
+        "break_ground": 6,
+        "step_r": 21
+      }
+    },
+    "spawn_2": {
+      "frames": 24,
+      "loop": false,
+      "events": {
+        "break_ground": 5,
+        "step_l": 20
+      }
     }
   }
 }

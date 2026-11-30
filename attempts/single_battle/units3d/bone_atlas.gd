@@ -2,6 +2,7 @@ extends RefCounted
 ## Bake the demonstration crowd's complete blended cycle once per species.
 
 const Art := preload("unit_art.gd")
+const Catalog := preload("unit_catalog.gd")
 const CLIPS := [Art.IDLE, Art.WALK, Art.ATTACK]
 
 var mesh: ArrayMesh
@@ -123,3 +124,49 @@ func _instanced_mesh(source: ArrayMesh) -> ArrayMesh:
 	output.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
 	assert(output.get_surface_count() == 1)
 	return output
+
+
+## Build the same demonstration cycle with the recipe's attack, cast or shot.
+func bake_kind(kind: StringName, parent: Node) -> void:
+	if kind == &"zombie" or kind == &"stitched_giant":
+		bake(kind == &"stitched_giant", parent)
+		return
+	var source := Catalog.scene(kind).instantiate() as Node3D
+	source.hide()
+	parent.add_child(source)
+	var player := source.get_node("AnimationPlayer") as AnimationPlayer
+	player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	var rig := Art.skeleton(source)
+	var figure := Art.figure(source)
+	var skin := figure.skin
+	var bind_bones := PackedInt32Array()
+	for bind in range(skin.get_bind_count()):
+		var bone_name := skin.get_bind_name(bind)
+		bind_bones.append(rig.find_bone(bone_name) if not bone_name.is_empty() else skin.get_bind_bone(bind))
+	assert(not bind_bones.has(-1))
+
+	var spec := Catalog.spec(kind)
+	var fps: int = spec.fps
+	var clips := {}
+	for slot: StringName in CLIPS:
+		var clip := Catalog.action(kind) if slot == Art.ATTACK else slot
+		var frames: Array[Array] = []
+		player.play(clip)
+		for frame in range(int(spec.clips[clip].frames) + 1):
+			player.seek(frame / float(fps), true)
+			rig.force_update_all_bone_transforms()
+			var bones: Array[Transform3D] = []
+			for bind in range(bind_bones.size()):
+				bones.append(rig.get_bone_global_pose(bind_bones[bind]) * skin.get_bind_pose(bind))
+			frames.append(bones)
+		clips[slot] = frames
+
+	var duration := 2.0 * Art.LEG_TIME
+	var intervals := ceili(duration * fps)
+	var image := Image.create_empty(bind_bones.size() * 3, intervals + 1, false, Image.FORMAT_RGBAH)
+	for frame in range(intervals + 1):
+		_write_pose(image, frame, fposmod(frame * duration / intervals, duration), clips, fps, bind_bones.size())
+	texture = ImageTexture.create_from_image(image)
+	mesh = _instanced_mesh(figure.mesh as ArrayMesh)
+	source.free()
+

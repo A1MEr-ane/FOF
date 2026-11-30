@@ -2,6 +2,7 @@ extends Node3D
 
 const Atlas := preload("bone_atlas.gd")
 const Art := preload("unit_art.gd")
+const Catalog := preload("unit_catalog.gd")
 const ZOMBIES := 280
 const GIANTS := 20
 const WARMUP_US := 2_000_000
@@ -19,6 +20,8 @@ var _updates := PackedFloat64Array()
 var _draw_cpu := PackedFloat64Array()
 var _draw_gpu := PackedFloat64Array()
 var _empty := false
+var _mixed := false
+var _counts: Dictionary = {}
 var _graphical := false
 var _outline := true
 var _shadows := true
@@ -34,6 +37,7 @@ func _ready() -> void:
 		_fail("--benchmark requires GPU rendering. Use --cpu-only for a headless check.")
 		return
 	_empty = args.has("--terrain-only")
+	_mixed = args.has("--mixed")
 	_outline = not args.has("--no-outline")
 	_shadows = not args.has("--no-shadows")
 	if args.has("--msaa-2x"):
@@ -51,34 +55,41 @@ func _ready() -> void:
 	if not _empty:
 		var random := RandomNumberGenerator.new()
 		random.seed = 91
-		_make_crowd(false, random)
-		_make_crowd(true, random)
+		var layout: Dictionary = {}
+		for index in range(ZOMBIES + GIANTS):
+			var kind := Catalog.KINDS[index % Catalog.KINDS.size()] if _mixed else (
+				&"stitched_giant" if index % 15 == 7 else &"zombie")
+			if not layout.has(kind):
+				layout[kind] = PackedInt32Array()
+			layout[kind].append(index)
+		for kind: StringName in layout:
+			_make_crowd(kind, layout[kind], random)
 	if timed and _graphical:
 		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	_start = Time.get_ticks_usec()
 	_last_tick = _start
 
 
-func _make_crowd(giant: bool, random: RandomNumberGenerator) -> void:
+func _make_crowd(kind: StringName, slots: PackedInt32Array, random: RandomNumberGenerator) -> void:
 	var atlas := Atlas.new()
-	atlas.bake(giant, self)
-	var toon := Art.material(atlas.texture, Color("#55dac1"), _outline)
+	atlas.bake_kind(kind, self)
+	var toon := Art.material(atlas.texture, Catalog.rim_color(kind), _outline)
 	atlas.mesh.surface_set_material(0, toon)
 	_materials.append(toon)
 	if _outline:
 		_materials.append(toon.next_pass as ShaderMaterial)
-	var mark := Art.shadow_mesh(giant, true)
+	_counts[kind] = slots.size()
+	var figures := _make_batch(atlas.mesh, slots.size(), String(kind))
+	var marks: MultiMesh
 	if _shadows:
+		var mark := Art.shadow_mesh(kind == &"stitched_giant", true)
+		mark.size = Catalog.shadow_size(kind)
 		_materials.append(mark.material as ShaderMaterial)
-	var count := GIANTS if giant else ZOMBIES
-	var kind := "Giants" if giant else "Zombies"
-	var figures := _make_batch(atlas.mesh, count, kind)
-	var marks := _make_batch(mark, count, kind + "Shadows") if _shadows else null
-	var slot := 0
-	for index in range(ZOMBIES + GIANTS):
-		if (index % 15 == 7) != giant:
-			continue
+		marks = _make_batch(mark, slots.size(), String(kind) + "Shadows")
+	for slot in slots.size():
+		var index := slots[slot]
 		var x := 10.4 + float(index % 30) * 1.21
+		@warning_ignore("integer_division")
 		var z := 36.8 + float(index / 30) * 0.84
 		var home := Vector3(x + random.randf_range(-0.14, 0.14), 0, z + random.randf_range(-0.11, 0.11))
 		home.y = _terrain.height_at(home) + 0.005
@@ -94,8 +105,6 @@ func _make_crowd(giant: bool, random: RandomNumberGenerator) -> void:
 			home.y += Art.SHADOW_LIFT
 			marks.set_instance_transform(slot, Transform3D(basis, home))
 			marks.set_instance_custom_data(slot, custom)
-		slot += 1
-	assert(slot == count)
 
 
 func _make_batch(mesh: Mesh, count: int, batch_name: String) -> MultiMesh:
@@ -162,8 +171,10 @@ func _finish() -> void:
 		"renderer": RenderingServer.get_current_rendering_method() if _graphical else "headless (no GPU)",
 		"adapter": RenderingServer.get_video_adapter_name() if _graphical else null,
 		"size": str(get_viewport().get_visible_rect().size),
-		"zombies": 0 if _empty else ZOMBIES,
-		"giants": 0 if _empty else GIANTS,
+		"zombies": _counts.get(&"zombie", 0),
+		"giants": _counts.get(&"stitched_giant", 0),
+		"counts": _counts,
+		"units": _playback.size(),
 		"walk_at_end": visible_walk,
 		"attack_at_end": visible_attack,
 		"camera_size": _camera.size,
@@ -185,7 +196,7 @@ func _finish() -> void:
 		for key in pipelines:
 			pipelines[key] -= _pipeline_start[key]
 		result["pipeline_compilations"] = pipelines
-	print("T92 BENCH " + JSON.stringify(result))
+	print(("T104 BENCH " if _mixed else "T92 BENCH ") + JSON.stringify(result))
 	get_tree().quit()
 
 

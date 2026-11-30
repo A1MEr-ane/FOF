@@ -47,6 +47,14 @@
       "events": {
         "ground_contact": 44
       }
+    },
+    "spawn": {
+      "frames": 60,
+      "loop": false,
+      "events": {
+        "chest": 31,
+        "step_r": 47
+      }
     }
   }
 }

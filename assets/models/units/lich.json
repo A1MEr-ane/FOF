@@ -1,0 +1,47 @@
+{
+  "fps": 60,
+  "height": 1.5,
+  "triangles": 739,
+  "clips": {
+    "idle": {
+      "frames": 60,
+      "loop": true,
+      "events": {}
+    },
+    "walk": {
+      "frames": 60,
+      "loop": true,
+      "events": {}
+    },
+    "cast": {
+      "frames": 60,
+      "loop": false,
+      "events": {
+        "windup": 25,
+        "release": 30,
+        "hold_end": 34
+      }
+    },
+    "hit": {
+      "frames": 60,
+      "loop": false,
+      "events": {
+        "recoil": 7
+      }
+    },
+    "death": {
+      "frames": 60,
+      "loop": false,
+      "events": {
+        "ground_contact": 40
+      }
+    },
+    "spawn": {
+      "frames": 36,
+      "loop": false,
+      "events": {
+        "emerge": 16
+      }
+    }
+  }
+}
