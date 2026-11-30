@@ -59,6 +59,7 @@ var faction: int
 var kind: String
 var hp: float
 var radius: float
+var mass: float
 var speed: float
 var previous_pos := Vector3.ZERO
 var spawn_time := 0.0
@@ -76,6 +77,7 @@ var breach_passage := false
 var breach_target := ""
 var breach_approach := Vector3.ZERO
 var breach_crossing := Vector3.ZERO
+var breach_heading := Vector3.ZERO
 var route_approach := {}
 var route_approach_kind := ""
 var cave_queued_at := -1.0
@@ -83,6 +85,12 @@ var waiting_for_passage := false
 var wants_to_move := false
 var queued_behind := false
 var queue_blocker := -1
+var overtake_candidate := -1
+var blocked_seconds := 0.0
+var pass_blocker := -1
+var pass_until := 0.0
+var pass_heading := Vector3.ZERO
+var pass_side := Vector3.ZERO
 var impact := 0.0
 var down_until := -1.0
 var rise_until := -1.0
@@ -187,6 +195,7 @@ func setup(world, unit_id: int, type: String, side: int, pos: Vector3, zone: Str
 	var stats: Dictionary = main.params.units[kind]
 	hp = float(stats.hp)
 	radius = float(stats.radius)
+	mass = maxf(0.001, float(stats.get("mass", 1.0)))
 	speed = float(stats.speed)
 	if faction == 0 and not terrain.is_land_at(pos) and terrain.can_deploy_at(pos, kind):
 		nav_pos = Vector3(pos.x, terrain.water_height, pos.z)
@@ -394,10 +403,25 @@ func tick(dt: float) -> void:
 		return
 	if sliding.active and not brain.clash.active and now >= maxf(stun_until, rise_until):
 		sliding.set_false()
+	var yielding := false
+	if faction == 0 and main.has_breach_lane and not waiting_for_passage and not retreating and now >= maxf(maxf(stun_until, rise_until), fall_stun_until):
+		var direction: Vector3 = main.breach_yield(self, walk_dir, dt)
+		yielding = direction != walk_dir
+		walk_dir = direction
 	wants_to_move = walk_dir.length_squared() > 0.0025 or waiting_for_passage
-	queued_behind = wants_to_move and not in_combat() and main.should_queue(self)
+	var free_to_march := wants_to_move and not waiting_for_passage and not yielding and not in_combat()
+	queued_behind = free_to_march and main.should_queue(self)
+	var detour := Vector3.ZERO
+	if free_to_march and (queued_behind or pass_blocker >= 0 or blocked_seconds > 0):
+		detour = main.overtake(self, dt)
+	else:
+		blocked_seconds = 0
+		pass_blocker = -1
 	if waiting_for_passage or queued_behind:
 		walk_dir = Vector3.ZERO
+	if detour != Vector3.ZERO:
+		walk_dir = detour
+		queued_behind = false
 	var separation := Vector3.ZERO
 	if walk_dir != Vector3.ZERO or not (waiting_for_passage or wants_to_move):
 		separation = main.separation(self)
@@ -418,7 +442,10 @@ func tick(dt: float) -> void:
 			if edge.is_finite():
 				begin_fall(edge)
 				return
-	nav_pos = move_safe(nav_pos, delta + separation * dt + velocity * dt)
+	var destination := move_safe(nav_pos, delta + separation * dt + velocity * dt)
+	if (yielding or detour != Vector3.ZERO) and not main.fine_spatial.enemy_path_clear(self, destination):
+		destination = move_safe(nav_pos, velocity * dt)
+	nav_pos = destination
 	cell = terrain.tile(nav_pos)
 	if terrain.in_bounds(cell) and terrain.land[cell.y * terrain.width + cell.x] != 0:
 		nav_pos.y = terrain.base_height if terrain.flat_height else terrain.height_at(nav_pos)
@@ -681,7 +708,7 @@ func deal_damage(atk: Dictionary) -> void:
 			charge_target = null
 			brain.idle.set_true()
 		if hp > 0 and not retreating and not spell and not landing_hit:
-			impact += float(atk.stun) / float(main.params.units[kind].get("mass", 1.0))
+			impact += float(atk.stun) / mass
 			if main.time >= rise_until and impact > main.sim_rng.randf_range(1.0, 3.0):
 				down_until = main.time + maxf(sqrt(impact), 2.0) * main.sim_rng.randf_range(0.5, 1.0)
 				rise_until = down_until + float(main.params.combat.animation_lengths.rise)

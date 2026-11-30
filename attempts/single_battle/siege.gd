@@ -100,6 +100,7 @@ var result_printed := false
 var final_result := {}
 var headless := false
 var capture_mode := false
+var has_breach_lane := false
 
 func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -111,6 +112,13 @@ func _ready() -> void:
 	capture_mode = args.has("capture")
 	if headless and capture_mode:
 		fail("--capture 需要窗口渲染，headless 没有可截图视口")
+		return
+	if args.get("capture") == "t106":
+		set_process(false)
+		# 复用行为夹具回放，通用展示层无需认识这个截图预设。
+		var capture = load("res://attempts/single_battle/tests/crowd_capture.gd").new()
+		add_child(capture)
+		capture.call_deferred("start", args)
 		return
 	var source := FileAccess.get_file_as_string(DEFAULT_PARAMS)
 	var loaded = JSON.parse_string(source)
@@ -330,6 +338,7 @@ func simulate() -> void:
 	refresh_rally_members()
 	director.tick()
 	update_gate()
+	has_breach_lane = false
 	for u: Soldier in units:
 		if not u.alive or u.falling_until >= 0.0 or u.entrance_until >= 0.0:
 			continue
@@ -341,6 +350,9 @@ func simulate() -> void:
 			stage_defender_at_gate(u)
 			if phase_b.enabled and not u.retreating: try_cave(u)
 		u.sense()
+		if u.kind == "giant":
+			u.breach_heading = phase_b.breach_direction(u)
+			has_breach_lane = has_breach_lane or u.breach_heading != Vector3.ZERO
 	for u: Soldier in units:
 		u.previous_pos = u.nav_pos
 		u.tick(dt)
@@ -727,6 +739,71 @@ func approach_structure(u, rect: Array) -> Dictionary:
 func should_queue(u: Soldier) -> bool:
 	return fine_spatial.blocks_movement(u, terrain, float(combat.contact_slack))
 
+func breach_yield(u: Soldier, direction: Vector3, dt: float) -> Vector3:
+	if u.breach_heading != Vector3.ZERO or u.speed <= 0:
+		return direction
+	return fine_spatial.yield_to_breach(u, terrain, direction, u.speed * u.move_scale() * dt,
+		float(combat.breach_lane_length), float(combat.breach_lane_margin))
+
+func overtake(u: Soldier, dt: float) -> Vector3:
+	var stride := u.speed * u.move_scale() * dt
+	var mounted := u.kind == "cavalry" and not u.retreating
+	if stride <= 0 or u.retreating or u.charge_target != null:
+		u.pass_blocker = -1
+		u.blocked_seconds = 0
+		return Vector3.ZERO
+	if u.pass_blocker >= 0:
+		var friend: Soldier = units[u.pass_blocker]
+		var offset := friend.nav_pos - u.nav_pos
+		offset.y = 0
+		var clearance := u.radius + friend.radius + float(combat.overtake_clearance)
+		if time < u.pass_until and u.walk_dir.dot(u.pass_heading) > 0 and friend.targetable() and offset.dot(u.pass_heading) > -clearance:
+			var side_remaining := clearance + offset.dot(u.pass_side)
+			var direction := u.pass_side if side_remaining > float(combat.contact_slack) else u.pass_heading
+			if direction == u.pass_side:
+				direction *= minf(1.0, side_remaining / stride)
+			if terrain.line_clear(u.nav_pos, u.nav_pos + direction * stride, mounted):
+				return direction
+		u.pass_blocker = -1
+		u.blocked_seconds = 0
+		return Vector3.ZERO
+	var candidate := u.queue_blocker if u.queued_behind else u.overtake_candidate
+	var friend: Soldier = units[candidate]
+	var ahead := u.walk_dir.normalized()
+	if not friend.targetable() or friend.speed <= 0 or friend.order_dir.dot(ahead) <= 0 or u.speed * u.move_scale() - friend.speed * friend.move_scale() < float(combat.overtake_min_speed_gap):
+		u.blocked_seconds = 0
+		return Vector3.ZERO
+	var offset := friend.nav_pos - u.nav_pos
+	offset.y = 0
+	var along := offset.dot(ahead)
+	var side := Vector3(-ahead.z, 0, ahead.x)
+	var reach := u.radius + friend.radius
+	# 慢兵每前进一步会暂时松开排队判定；仍在同一人身后时保留计时。
+	if not u.queued_behind and (along <= 0 or along > reach + float(combat.overtake_follow_margin)
+			or absf(offset.dot(side)) >= reach or not terrain.line_clear(u.nav_pos, friend.nav_pos)):
+		u.blocked_seconds = 0
+		return Vector3.ZERO
+	u.blocked_seconds = u.blocked_seconds + dt if u.overtake_candidate == candidate else dt
+	u.overtake_candidate = candidate
+	if u.blocked_seconds + 0.000001 < float(combat.overtake_wait_seconds):
+		return Vector3.ZERO
+	if offset.dot(side) > 0:
+		side = -side
+	var clearance := reach + float(combat.overtake_clearance)
+	for sign in [1.0, -1.0]:
+		var lateral := side * float(sign)
+		var around := u.nav_pos + lateral * (clearance + offset.dot(lateral))
+		var past := around + ahead * (along + clearance)
+		if terrain.line_clear(u.nav_pos, around, mounted) and terrain.line_clear(around, past, mounted) and fine_spatial.enemy_path_clear(u, around) and fine_spatial.enemy_path_clear(u, past, around):
+			u.pass_blocker = friend.id
+			u.pass_until = time + float(combat.overtake_timeout_seconds)
+			u.pass_heading = ahead
+			u.pass_side = lateral
+			return lateral * minf(1.0, (clearance + offset.dot(lateral)) / stride)
+	# 下一次重新评估通道，避免每个模拟步都重复探测。
+	u.blocked_seconds = 0
+	return Vector3.ZERO
+
 func retreat_direction(u, shortest: Vector3) -> Vector3:
 	var attackers: Array = nearby(u.nav_pos, float(params.combat.chase_radius), 0)
 	if attackers.is_empty():
@@ -855,7 +932,7 @@ func separation(u: Soldier) -> Vector3:
 			var d := delta.length()
 			var desired := u.radius + other.radius + slack
 			if d < desired and (terrain.level_height <= 0 or terrain.line_clear(p, q)):
-				v += (delta.normalized() if d > 0.000001 else Vector3.RIGHT * (1 if u.id > other.id else -1)) * (desired - d) * strength
+				v += Spatial.contact_force(u, other, delta, d, desired, strength)
 	return v.limit_length(max_speed)
 
 func attack_structures(dt: float) -> void:

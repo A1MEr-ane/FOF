@@ -247,6 +247,13 @@ func breach_order(u) -> bool:
 		return breach_order(u)
 	return true
 
+func breach_direction(u: Soldier) -> Vector3:
+	if u.rallying or u.cave_until >= 0 or u.objective != u.breach_target or u.breach_target.is_empty():
+		return Vector3.ZERO
+	if at_structure(u):
+		return flat_direction(u.breach_approach, u.breach_crossing)
+	return u.order_way
+
 func special_tick(u) -> void:
 	var config: Dictionary = main.params.units[u.kind]
 	u.apply_order()
@@ -259,8 +266,10 @@ func special_tick(u) -> void:
 	if not u.can_see_enemy(u.enemy):
 		return
 	var reach: float = float(config.melee_range) + u.radius + u.enemy.radius
+	var pushing: bool = u.kind == "giant" and u.mass > u.enemy.mass and u.walk_dir != Vector3.ZERO
 	if u.enemy_dist <= reach:
-		if not breaching:
+		# 仍在推进的重兵可以边打边顶，不为贴身攻击清空行军方向。
+		if not breaching and not pushing:
 			u.walk_dir = Vector3.ZERO
 		u.look(u.enemy_dir)
 		if main.time >= u.next_melee:
@@ -272,7 +281,7 @@ func special_tick(u) -> void:
 				main.effect("backstab", u.enemy.nav_pos, u.enemy.nav_pos, 0.32)
 				main.note("backstab")
 			hit(u, u.enemy, u.enemy.hp if backstab else float(config.damage), float(config.knockback), float(config.stun), backstab)
-	elif u.enemy_dist <= float(main.params.combat.chase_radius) and not breaching:
+	elif u.enemy_dist <= float(main.params.combat.chase_radius) and not breaching and (not pushing or u.walk_dir.dot(u.enemy_dir) > 0):
 		u.walk_dir = u.enemy_dir
 
 func sweep(u, cfg: Dictionary) -> bool:
