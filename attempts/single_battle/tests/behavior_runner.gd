@@ -20,6 +20,7 @@ const U01 = preload("res://attempts/single_battle/tests/scenarios/u01_reassembly
 const U02 = preload("res://attempts/single_battle/tests/scenarios/u02_stealth.gd")
 const U03 = preload("res://attempts/single_battle/tests/scenarios/u03_sweep.gd")
 const U04 = preload("res://attempts/single_battle/tests/scenarios/u04_gravefire.gd")
+const U05 = preload("res://attempts/single_battle/tests/scenarios/u05_entrance.gd")
 const C01 = preload("res://attempts/single_battle/tests/scenarios/c01_orders.gd")
 const E01 = preload("res://attempts/single_battle/tests/scenarios/e01_assassin_climb.gd")
 const E02 = preload("res://attempts/single_battle/tests/scenarios/e02_giant_ramp.gd")
@@ -48,6 +49,7 @@ const TABLE := {
 	"U02": {"script": U02, "title": "潜行避开锁定和威胁、首击秒杀后排、脱战三秒", "seconds": 10.0},
 	"U03": {"script": U03, "title": "攻城五倍伤害、三敌触发扇形横扫、击落水中", "seconds": 1.5},
 	"U04": {"script": U04, "title": "巫妖维持射距、冥火弹范围眩晕与冲锋中断", "seconds": 7.0},
+	"U05": {"script": U05, "title": "部署出场期间不可行动、不可被选为目标、不计威胁，刺客出场后潜行", "seconds": 2.0},
 	"C01": {"script": C01, "title": "固定步指挥、狂化与虚弱、两次上限", "seconds": 7.0},
 	"E01": {"script": E01, "title": "刺客绕盾墙并双向攀崖，攀爬中潜行禁攻", "seconds": 18.0},
 	"E02": {"script": E02, "title": "巨人跨层走坡道", "seconds": 16.0},

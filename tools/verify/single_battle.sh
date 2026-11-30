@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
     for line in behavior:
         if line.startswith((b'PASS ', b'T86 SUMMARY:')):
             print(line.decode())
-    if b'T86 SUMMARY: 23 passed, 0 failed, 23 total' not in behavior:
+    if b'T86 SUMMARY: 24 passed, 0 failed, 24 total' not in behavior:
         sys.exit('SINGLE BATTLE FAIL: behavior summary missing or incomplete')
 
     presentation = run(logs, 'presentation', '--script', 'res://attempts/single_battle/tests/presentation.gd')
