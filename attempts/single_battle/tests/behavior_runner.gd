@@ -33,6 +33,7 @@ const W02 = preload("res://attempts/single_battle/tests/scenarios/w02_mass_conta
 const W03 = preload("res://attempts/single_battle/tests/scenarios/w03_overtake.gd")
 const W04 = preload("res://attempts/single_battle/tests/scenarios/w04_crowd_bounds.gd")
 const W05 = preload("res://attempts/single_battle/tests/scenarios/w05_shield_line.gd")
+const PATHING = preload("res://attempts/single_battle/tests/pathing_scenarios.gd")
 const WATCH_DRIVER = preload("res://attempts/single_battle/tests/watch_driver.gd")
 const FEEDBACK = preload("res://attempts/single_battle/tests/feedback_scenarios.gd")
 const ELEVATION_FIXTURE := "res://attempts/single_battle/tests/fixtures/elevation_test.json"
@@ -73,6 +74,9 @@ const TABLE := {
 	"F03": {"script": FEEDBACK, "title": "城门与可破墙分级，破口震动不影响逻辑镜头", "seconds": 0.0},
 	"F04": {"script": FEEDBACK, "title": "普通小伤不闪白，重击、低血量、倒地和击飞共用 0.5 秒节流", "seconds": 0.0},
 	"F05": {"script": FEEDBACK, "title": "固定种子混战中一秒闪白至少三次的单位占比不超过 5%", "seconds": 0.0},
+	"P01": {"script": PATHING, "title": "20 名丧尸由海滩向城门推进，开阔地横向散开至少 6 格", "seconds": 10.0},
+	"P02": {"script": PATHING, "title": "守军沿墙行军，距墙不到 0.5 格的单位帧占比至多 10%", "seconds": 4.0},
+	"P03": {"script": PATHING, "title": "开阔地斜向行军，平均每秒转角低于基线的一半", "seconds": 4.0},
 }
 
 var args := {}

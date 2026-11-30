@@ -78,8 +78,16 @@ var breach_target := ""
 var breach_approach := Vector3.ZERO
 var breach_crossing := Vector3.ZERO
 var breach_heading := Vector3.ZERO
-var route_approach := {}
-var route_approach_kind := ""
+var lateral_offset: float
+var route_front := false
+var planned_route := ""
+var planned_revision := -1
+var route_entrance: Vector3
+var route_exit: Vector3
+var route_destination: Vector3
+var passage_wait := Vector3.INF
+var passage_wait_until := -1.0
+var passage_wait_revision := -1
 var cave_queued_at := -1.0
 var waiting_for_passage := false
 var wants_to_move := false
@@ -176,6 +184,8 @@ func setup(world, unit_id: int, type: String, side: int, pos: Vector3, zone: Str
 	combat = world.combat
 	targeting = world.params.targeting
 	id = unit_id
+	# Multiplication spreads adjacent IDs across both sides without using the sim RNG.
+	lateral_offset = (float((id * 37) % 101) / 50.0 - 1.0) * float(world.params.pathing.lateral_offset)
 	kind = type
 	faction = side
 	ranged = kind == "archer" or kind == "lich"
@@ -261,7 +271,8 @@ func sense() -> void:
 		update_enemy_geometry()
 	var cave := uses_cave()
 	var mounted := kind == "cavalry" and not retreating
-	var mode := int(cave) | (int(mounted) << 1)
+	var structure_goal: bool = main.phase_b.structure_rects.has(objective)
+	var mode := int(cave) | (int(mounted) << 1) | (int(route_front) << 2) | (int(structure_goal) << 3)
 	var revision := terrain.topology_events.size()
 	if nav_pos != order_position or slot != order_slot or revision != order_revision or mode != order_mode:
 		order_position = nav_pos
@@ -269,7 +280,11 @@ func sense() -> void:
 		order_revision = revision
 		order_mode = mode
 		order_dist = distance_to(slot)
-		order_way = terrain.direction(nav_pos, slot, cave, mounted, can_climb)
+		order_way = terrain.direction(nav_pos, slot, cave, mounted, can_climb, structure_goal)
+		if route_front:
+			var pathing: Dictionary = main.params.pathing
+			var spread := smoothstep(float(pathing.spread_taper_near), float(pathing.spread_taper_far), order_dist)
+			order_way = terrain.spread_direction(nav_pos, order_way, lateral_offset * spread)
 	order_dir = order_way
 	recover_navigation()
 	var decay := State.dt * threat_decay
