@@ -5,6 +5,9 @@ const Camera := preload("../camera/battle_camera.gd")
 const Field := preload("../painted_field.gd")
 const Fx := preload("../units3d/feedback_fx.gd")
 const Sprites := preload("../battle_sprites.gd")
+const MELEE_SEED := 7
+const MELEE_SECONDS := 10.0
+const MELEE_FOCUS := Vector3(29.5, 0.0, 31.8)
 
 var field: Field
 var fx: Fx
@@ -18,6 +21,7 @@ func run_headless() -> Array:
 		"F02": check_pool()
 		"F03": check_structures()
 		"F04": check_hits()
+		"F05": check_melee_flash_rate()
 	return failures
 
 
@@ -154,17 +158,98 @@ func check_structures() -> void:
 func check_hits() -> void:
 	make_world()
 	attach_feedback()
-	var guard = add("shield", 1, Vector3(28.5, 0, 30.5), "coast")
-	var hit := {"damage": 0.01, "dir": Vector3.BACK, "knockback": 0.0, "stun": 0.0}
-	guard.deal_damage(hit)
-	var first: float = fx.hits.get(guard.id, -INF)
-	check(first == 0.0 and fx.flash_strength(guard.id) > 0.0, "首次命中必须立即闪白")
-	fx.advance(0.05)
-	guard.deal_damage(hit)
-	fx.advance(0.05)
-	guard.deal_damage(hit)
-	check(w.hooks.counts.get("hurt", 0) == 3 and fx.hits.get(guard.id) == first and fx.flash_strength(guard.id) == 0.0,
-		"0.1 秒内三次命中只允许首次闪白")
-	fx.advance(0.051)
-	guard.deal_damage(hit)
-	check(fx.hits.get(guard.id) == fx.clock and fx.flash_strength(guard.id) > 0.0, "节流时间结束后必须允许下一次闪白")
+	var giant = add("giant", 0, Vector3(28.5, 0, 30.5), "coast")
+	var max_hp := float(w.params.units.giant.hp)
+	var chip := {"damage": 0.01, "dir": Vector3.BACK, "knockback": 0.0, "stun": 0.0, "arrow": true}
+	var heavy := chip.duplicate()
+	heavy.damage = 0.15 * max_hp
+	giant.deal_damage(chip)
+	check(w.hooks.counts.get("hurt", 0) == 1 and not fx.hits.has(giant.id) and fx.unit_flash(giant) == 0.0,
+		"普通小伤触发受击事件，但不闪白也不开始节流")
+	giant.deal_damage(heavy)
+	var peak := fx.unit_flash(giant)
+	check(is_equal_approx(peak, 0.30), "15% 最大血量的命中必须立即达到 0.30 强度")
+	fx.advance(0.02)
+	var first_decay := fx.unit_flash(giant)
+	fx.advance(0.02)
+	check(peak > first_decay and first_decay > fx.unit_flash(giant) and fx.unit_flash(giant) > 0.0,
+		"闪白从命中瞬间开始连续衰减")
+	giant.deal_damage(heavy)
+	fx.advance(0.45)
+	giant.deal_damage(heavy)
+	check(w.hooks.counts.get("hurt", 0) == 4 and fx.hits.get(giant.id) == 0.0 and fx.unit_flash(giant) == 0.0,
+		"0.5 秒内三次重击只允许首次闪白")
+	fx.advance(0.01)
+	giant.deal_damage(heavy)
+	check(is_equal_approx(fx.unit_flash(giant), peak), "满 0.5 秒后重击可再次闪白")
+
+	var wounded = add("giant", 0, Vector3(30.5, 0, 30.5), "coast")
+	wounded.hp = max_hp * 0.30 + 0.005
+	wounded.deal_damage(chip)
+	check(is_equal_approx(fx.unit_flash(wounded), peak), "小伤使剩余血量低于 30% 时也闪白")
+	var toppled = add("giant", 0, Vector3(32.5, 0, 30.5), "coast")
+	var knockdown := chip.duplicate()
+	knockdown.stun = 20.0
+	toppled.deal_damage(knockdown)
+	check(toppled.down_until > w.time and is_equal_approx(fx.unit_flash(toppled), peak), "小伤造成倒地时也闪白")
+	var launched = add("giant", 0, Vector3(34.5, 0, 30.5), "coast")
+	launched.deal_damage(chip)
+	launched.begin_fall(Vector3.ZERO)
+	check(is_equal_approx(fx.unit_flash(launched), peak), "没有新受击事件的击飞也会闪白")
+	fx.advance(0.6)
+	check(fx.unit_flash(launched) == 0.0, "同一次击飞只闪一次")
+	fx.config.hurt_seconds = 0.0
+	giant.deal_damage(heavy)
+	check(fx.unit_flash(giant) == 0.0 and fx.hits.is_empty(), "时长为零时关闭闪白")
+
+
+func build_melee() -> void:
+	args = args.duplicate()
+	args["seed"] = str(MELEE_SEED)
+	# Give the front lines time to take repeated hits before dying.
+	make_world({"structures": {"gate_auto_open": false}, "units": {"shield": {"hp": 2.0}, "ghost": {"hp": 2.0}}})
+	for i in 10:
+		add("shield", 1, MELEE_FOCUS + Vector3((i % 5 - 2) * 0.83, 0, -1.4 + (i / 5) * 0.62), "coast")
+	for i in 12:
+		add("ghost", 0, MELEE_FOCUS + Vector3((i % 6 - 2.5) * 0.72, 0, 1.1 + (i / 6) * 0.6), "coast")
+	add("giant", 0, MELEE_FOCUS + Vector3(0, 0, 2.45), "coast")
+	for side in [-1, 1]:
+		add("assassin", 0, MELEE_FOCUS + Vector3(side * 2.05, 0, 1.0), "coast")
+
+
+func check_melee_flash_rate() -> void:
+	build_melee()
+	attach_feedback()
+	var sample_rate := 60
+	var flash_frames := {}
+	var previous := {}
+	var excessive := {}
+	var flashing_factions := {}
+	var total_flashes := 0
+	for frame in roundi(MELEE_SECONDS * sample_rate):
+		fx.advance(1.0 / sample_rate)
+		if frame % 2 == 0:
+			w.simulate()
+		for unit in w.units:
+			var flash := fx.unit_flash(unit)
+			var rose: bool = flash > float(previous.get(unit.id, 0.0))
+			previous[unit.id] = flash
+			if not rose:
+				continue
+			total_flashes += 1
+			flashing_factions[unit.faction] = true
+			if not flash_frames.has(unit.id):
+				flash_frames[unit.id] = []
+			var starts: Array = flash_frames[unit.id]
+			starts.append(frame)
+			if starts.size() == 3:
+				# Both ends of an exactly one-second span cannot occupy the same half-open window.
+				if frame - int(starts.front()) < sample_rate:
+					excessive[unit.id] = true
+				starts.pop_front()
+	var hurt_count: int = w.hooks.counts.get("hurt", 0)
+	var fraction: float = float(excessive.size()) / w.units.size()
+	check(hurt_count >= 20 and flashing_factions.size() == 2, "混战必须覆盖至少 20 次真实受击和双方闪白")
+	check(fraction <= 0.05, "任意一秒内闪白 ≥ 3 次的单位占比须 ≤ 5%")
+	note("seed %d · %d 单位，%d 次受击，%d 次闪白；一秒内 ≥ 3 次 %d/%d (%.2f%%)" % [
+		MELEE_SEED, w.units.size(), hurt_count, total_flashes, excessive.size(), w.units.size(), fraction * 100.0])

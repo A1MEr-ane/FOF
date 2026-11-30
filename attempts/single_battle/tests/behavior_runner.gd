@@ -71,7 +71,8 @@ const TABLE := {
 	"F01": {"script": FEEDBACK, "title": "反馈开关不改变三个种子的完整战斗结果", "seconds": 0.0},
 	"F02": {"script": FEEDBACK, "title": "同一步 200 次死亡时粒子池遵守上限并全部回收", "seconds": 0.0},
 	"F03": {"script": FEEDBACK, "title": "城门与可破墙分级，破口震动不影响逻辑镜头", "seconds": 0.0},
-	"F04": {"script": FEEDBACK, "title": "同一单位 0.1 秒内被命中三次只闪白一次", "seconds": 0.0},
+	"F04": {"script": FEEDBACK, "title": "普通小伤不闪白，重击、低血量、倒地和击飞共用 0.5 秒节流", "seconds": 0.0},
+	"F05": {"script": FEEDBACK, "title": "固定种子混战中一秒闪白至少三次的单位占比不超过 5%", "seconds": 0.0},
 }
 
 var args := {}
@@ -147,7 +148,7 @@ func run_headless() -> void:
 func start_watch(id: String) -> void:
 	var info: Dictionary = TABLE[id]
 	if info.script == FEEDBACK:
-		printerr("F01–F04 为无头场景，窗口预设使用 --capture=t107")
+		printerr("F01–F05 为无头场景，窗口预设使用 --capture=t107 或 --capture=t109")
 		quit(2)
 		return
 	var scenario = info.script.new()

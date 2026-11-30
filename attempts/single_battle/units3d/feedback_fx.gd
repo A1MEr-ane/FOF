@@ -19,9 +19,11 @@ class Particle extends RefCounted:
 	var turn: float
 
 var config: Dictionary
+var unit_stats: Dictionary
 var display_position: Callable
 var clock := 0.0
 var hits: Dictionary[int, float] = {}
+var observed_launches: Dictionary[int, float] = {}
 var active: Array[Particle] = []
 var available: Array[Particle] = []
 var peak_count := 0
@@ -37,6 +39,7 @@ var shake_amplitude := 0.0
 
 func setup(world, tiles: Dictionary, display: Callable) -> void:
 	config = world.params.feedback
+	unit_stats = world.params.units
 	display_position = display
 	rng.seed = world.seed_value
 	soul = soul_texture(tiles.fire, float(config.soul_glow_opacity))
@@ -54,14 +57,30 @@ func setup(world, tiles: Dictionary, display: Callable) -> void:
 
 func on_hurt(payload: Dictionary) -> void:
 	var unit: Soldier = payload.unit
-	if clock >= hits.get(unit.id, -INF) + float(config.hurt_interval):
-		hits[unit.id] = clock
+	var max_hp := float(unit_stats[unit.kind].hp)
+	var knocked_down: bool = unit.anim_name == "fall" and unit.anim_t == 0.0 and unit.down_until > unit.main.time
+	if (float(payload.damage) >= max_hp * float(config.hurt_damage_fraction)
+			or unit.hp <= max_hp * float(config.hurt_low_hp_fraction) or knocked_down):
+		start_flash(unit.id)
 
 
-func flash_strength(id: int) -> float:
-	var age := clock - float(hits.get(id, -INF))
+func start_flash(id: int) -> void:
+	if float(config.hurt_seconds) > 0.0 and clock >= hits.get(id, -INF) + float(config.hurt_interval):
+		hits[id] = clock
+
+
+func unit_flash(unit: Soldier) -> float:
+	# A hit can push a unit off a ledge in a later simulation step.
+	if unit.fall_started >= 0.0 and unit.fall_started != observed_launches.get(unit.id, -1.0):
+		observed_launches[unit.id] = unit.fall_started
+		start_flash(unit.id)
+	if not hits.has(unit.id):
+		return 0.0
 	var seconds := float(config.hurt_seconds)
-	return 1.0 - smoothstep(seconds * 0.55, seconds, age)
+	var age := clock - hits[unit.id]
+	if age >= seconds:
+		return 0.0
+	return float(config.hurt_strength) * (1.0 - smoothstep(0.0, seconds, age))
 
 
 func on_death(payload: Dictionary) -> void:
@@ -185,8 +204,9 @@ func end_battle_dust(particle: Particle, id: int) -> void:
 
 func advance(delta: float) -> void:
 	clock += delta
+	var hit_lifetime := maxf(float(config.hurt_interval), float(config.hurt_seconds))
 	for id in hits.keys():
-		if clock >= hits[id] + float(config.hurt_interval):
+		if clock >= hits[id] + hit_lifetime:
 			hits.erase(id)
 	for i in range(active.size() - 1, -1, -1):
 		var particle := active[i]

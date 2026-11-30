@@ -80,7 +80,7 @@ func run() -> void:
 			for i in int(feedback.config.particle_limit):
 				var unit = world.units[unit_index % UNIT_COUNT]
 				feedback.on_death({"unit": unit})
-				feedback.on_hurt({"unit": unit})
+				feedback.on_hurt({"unit": unit, "damage": float(world.params.units[unit.kind].hp)})
 				unit_index += 1
 			next_burst = now + 250_000
 		frames += 1

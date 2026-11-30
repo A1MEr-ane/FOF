@@ -80,7 +80,7 @@ var visible_count := 0
 var unit_count := -1
 
 
-func setup(heights: Dictionary) -> void:
+func setup(heights: Dictionary, hurt_color: Color) -> void:
 	for kind: String in Sprites.FOLDERS:
 		var path := MODEL_DIR.path_join(Sprites.FOLDERS[kind])
 		if not ResourceLoader.exists(path + ".scn", "PackedScene"):
@@ -101,6 +101,7 @@ func setup(heights: Dictionary) -> void:
 		var body_material := ShaderMaterial.new()
 		body_material.shader = TOON
 		body_material.set_shader_parameter("rim_color", DEFENDER_RIM if defender else UNDEAD_RIM)
+		body_material.set_shader_parameter("hurt_color", hurt_color)
 		var outline := ShaderMaterial.new()
 		outline.shader = OUTLINE
 		outline.set_shader_parameter("ink_color", Color("#24191e"))
@@ -155,10 +156,9 @@ func bake(source: Node3D, fps: int) -> Model:
 			continue
 		var animation := player.get_animation(name)
 		var intervals := maxi(1, roundi(animation.length * fps))
-		model.clips[name] = Vector2i(rows, intervals)
-		rows += intervals + 1
-	# Leave one unused row at the end so the last pose never wraps to row zero.
-	var image := Image.create_empty(bind_bones.size() * 3, rows + 1, false, Image.FORMAT_RGBAH)
+		model.clips[name] = Vector2i(rows + 1, intervals)
+		rows += intervals + 3
+	var image := Image.create_empty(bind_bones.size() * 3, rows, false, Image.FORMAT_RGBAH)
 	for name: String in model.clips:
 		var span: Vector2i = model.clips[name]
 		var length := player.get_animation(name).length
@@ -171,8 +171,15 @@ func bake(source: Node3D, fps: int) -> Model:
 				for axis in 3:
 					image.set_pixel(bind * 3 + axis, span.x + frame, Color(
 						pose.basis.x[axis], pose.basis.y[axis], pose.basis.z[axis], pose.origin[axis]))
+		# Compatibility rounds MultiMesh custom data to half precision. Duplicate
+		# each endpoint so linear filtering there only sees poses from this clip.
+		var size := Vector2i(image.get_width(), 1)
+		var last := span.x + span.y
+		image.blit_rect(image, Rect2i(Vector2i(0, span.x), size), Vector2i(0, span.x - 1))
+		image.blit_rect(image, Rect2i(Vector2i(0, last), size), Vector2i(0, last + 1))
 	model.atlas = ImageTexture.create_from_image(image)
-	model.atlas_rows = rows
+	# The shader maps phase zero and one to the centers of the first and last rows.
+	model.atlas_rows = rows - 1
 	for action: String in CLIPS:
 		model.actions[action] = resolve_clip(model.clips, action, CLIPS[action])
 	return model
