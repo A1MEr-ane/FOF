@@ -1,0 +1,14 @@
+{
+  "note": "单局部署卡头像。每条 prompt 前面拼上 art/prompts/STYLE.txt 的全文（{STYLE}）。Claude 2026-12-01 编写。",
+  "shared": "FORMAT: square 1:1 (1024x1024), a single deployment-card portrait for a strategy game HUD. Head-and-shoulders to waist, three-quarter view, the figure fills the lower two thirds of the frame and is slightly right of centre. The TOP-LEFT quarter of the image must stay dark, empty ink-navy negative space (a cost badge will be placed there later). Background: plain deep ink-navy (#141a2a to #1c2438) with faint paper grain, no scenery, no frame, no border, no text. The silhouette must read clearly at 96x96 pixels: one strong, simple shape, high contrast between figure and background. Cyan-green soulfire (#55dac1) as the accent rim light from the right. These are undead soldiers of a drowned fleet: ragged faded navy sailor and marine clothing, torn purple cloth, rope and anchor details, small tarnished gold buttons.",
+  "units": [
+    {"id": "zombie", "file": "art/units/cards/zombie.png",
+     "prompt": "{STYLE}\n{SHARED}\nSUBJECT: 普通丧尸 — a drowned common sailor risen as a zombie. Ashen grey-green skin with water-wrinkled patches, sunken eyes glowing faint cyan-green, jaw slightly slack, wet stringy hair. Torn striped sailor shirt under a ragged navy jacket, a rusty boarding cutlass held low. Shoulders hunched forward as if about to lurch. Sad, not grotesque; no gore."},
+    {"id": "giant", "file": "art/units/cards/giant.png",
+     "prompt": "{STYLE}\n{SHARED}\nSUBJECT: 缝合巨人 — a huge stitched dockworker, so big that only his head, one massive shoulder and an arm fit in frame, the shoulder pushing against the right edge to show scale. Grey patched skin joined with thick dark stitches, mismatched sleeve scraps, a heavy ship's anchor on a rope resting over the shoulder. Small calm eyes glowing cyan-green, a gentle, tired face. Cyan-green light leaks from the stitches."},
+    {"id": "assassin", "file": "art/units/cards/assassin.png",
+     "prompt": "{STYLE}\n{SHARED}\nSUBJECT: 暗影刺客 — a lean shadow assassin, a drowned marine scout. Deep hood and a ragged purple scarf hiding the lower face, only two thin cyan-green eye glints visible. The body dissolves into wisps of dark ink-smoke at the edges (this smoke is its stealth). One curved dagger held reversed near the chest, its edge catching the cyan rim light. Mostly in deep shadow, the darkest of the four portraits."},
+    {"id": "lich", "file": "art/units/cards/lich.png",
+     "prompt": "{STYLE}\n{SHARED}\nSUBJECT: 巫妖 — a robed skeletal ship's chaplain turned caster. Bare skull under a tattered navy hood, cyan-green soulfire in the eye sockets, a few strands of a rotten purple stole. One bony hand raises a brass ship's lantern burning with cyan-green soulfire, which is the brightest point in the image and lights the skull from below. Torn parchment pages float nearby."}
+  ]
+}
