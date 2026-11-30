@@ -7,6 +7,7 @@ var assassin
 var pass_start := -1.0
 var pass_time := -1.0
 var peak_side := 0.0
+var march_direction := Vector3.FORWARD
 
 
 func build() -> void:
@@ -16,6 +17,7 @@ func build() -> void:
 
 
 func start_march(leader: Vector3, follower: Vector3, goal: Vector3) -> void:
+	march_direction = (goal - leader).normalized()
 	giant = add("giant", 0, leader, "coast")
 	assassin = add("assassin", 0, follower, "coast")
 	check(w.rally(goal), "夹具的行军集结点应可达")
@@ -24,8 +26,9 @@ func start_march(leader: Vector3, follower: Vector3, goal: Vector3) -> void:
 func observe() -> void:
 	if pass_start < 0 and assassin.pass_blocker == giant.id:
 		pass_start = w.time
-	peak_side = maxf(peak_side, absf(assassin.nav_pos.x - giant.nav_pos.x))
-	if pass_time < 0 and assassin.nav_pos.z + assassin.radius + giant.radius < giant.nav_pos.z:
+	var separation: Vector3 = assassin.nav_pos - giant.nav_pos
+	peak_side = maxf(peak_side, absf(separation.dot(march_direction.cross(Vector3.UP))))
+	if pass_time < 0 and separation.dot(march_direction) > assassin.radius + giant.radius:
 		pass_time = w.time
 
 

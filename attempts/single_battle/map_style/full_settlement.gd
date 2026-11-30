@@ -1,6 +1,7 @@
 extends "settlement.gd"
 
 const FullLand := preload("full_land.gd")
+const Dressing := preload("full_dressing.gd")
 
 const STONE_LILAC := Color("#a6aac2")
 const STONE_SHADOW := Color("#666982")
@@ -10,8 +11,8 @@ const INDIGO := Color("#505b91")
 const PAVING := Color("#9093a9")
 
 const WATCH_DECK := 0.76
-const ROOF_CLAY := Color("#b9514a")
-const ROOF_GOLD := Color("#cc934a")
+const ROOF_CLAY := Color("#c65853")
+const ROOF_GOLD := Color("#dda04e")
 const ROOF_WINE := Color("#893d57")
 
 var watch_position: Vector3
@@ -38,8 +39,10 @@ func install_map(parent: Node3D, map: Dictionary, breakable_walls: Array) -> voi
 		var rect := rect_from(entry)
 		if entry in map.gate_towers:
 			continue
-		if maxf(rect.size.x, rect.size.y) > 10.0:
+		if entry in map.outer_wall_rects:
 			_wall_with_openings(rect, openings)
+		elif entry in map.corner_towers:
+			_round_tower(rect, 2.15, INDIGO, false)
 		elif keep.encloses(rect):
 			if rect.size.x > rect.size.y:
 				_roofed_building(rect, ROOF_WINE, true)
@@ -50,6 +53,7 @@ func install_map(parent: Node3D, map: Dictionary, breakable_walls: Array) -> voi
 		else:
 			var barracks := rect.position.x > 35.0 or rect.position.x < 23.0 and rect.position.y < 22.0
 			_roofed_building(rect, ROOF_GOLD if barracks else ROOF_CLAY)
+	_water_gate(rect_from(map.water_gate))
 	_finish_batch(parent, "FortificationsAndRoofs")
 
 	_watch_rect = rect_from(map.archer_platform)
@@ -64,9 +68,11 @@ func install_map(parent: Node3D, map: Dictionary, breakable_walls: Array) -> voi
 
 	_passage(cell_center(map.cave_a), false)
 	_passage(cell_center(map.cave_b), true)
-	_plantings()
-	_finish_batch(parent, "GrovesAndSupplies")
 	_harbor_quay(map, parent)
+	var dressing := Dressing.new(_land, _material)
+	dressing.plant(map)
+	_add_supplies(dressing, map)
+	dressing.install(parent)
 
 
 func sync(world) -> void:
@@ -137,58 +143,139 @@ func _fortification(rect: Rect2, fractured: bool) -> void:
 	var yaw := 0.0 if along_x else -PI * 0.5
 	var at := _foot(rect.get_center())
 	var axes := Basis(Vector3.UP, yaw)
-	var stone := STONE_LILAC.darkened(0.11 if fractured else 0.0)
-	_box(at, Vector3(length, 0.31, 0.99), STONE_SHADOW, 0.078, yaw)
-	_box(at + Vector3.UP * 0.24, Vector3(length, 0.95, 0.94), stone, 0.095, yaw)
-	_box(at + Vector3.UP * 1.10, Vector3(length, 0.20, 1.0), PALE.lerp(stone, 0.57), 0.067, yaw)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(rect.position.x * 139 + rect.position.y * 271) + 111
+	var stone := STONE_LILAC.darkened(0.15 if fractured else 0.0)
+	_box(at, Vector3(length, 1.27, 0.86), STONE_SHADOW, 0.074, yaw)
+	for row in 3:
+		var x := -length * 0.5
+		while x < length * 0.5 - 0.025:
+			var width := minf(rng.randf_range(0.70, 1.18), length * 0.5 - x)
+			if length * 0.5 - x - width < 0.24:
+				width = length * 0.5 - x
+			var y := row * 0.41 + rng.randf_range(-0.018, 0.018)
+			var color := stone.lerp(Color("#c9c1c8"), rng.randf_range(0.02, 0.35))
+			_box(at + axes * Vector3(x + width * 0.5, y, rng.randf_range(-0.018, 0.018)),
+				Vector3(width - 0.017, rng.randf_range(0.40, 0.43), 0.98 if row == 0 else 0.96),
+				color, rng.randf_range(0.049, 0.069), yaw)
+			x += width
 	var count := maxi(1, roundi(length / 0.86))
 	var stride := length / count
 	for block in count:
 		var x := -length * 0.5 + stride * (block + 0.5)
-		var chip := block % 3 == 0 and fractured
+		var worn := fractured and block % 2 == 0
 		for side: float in [-1.0, 1.0]:
-			_box(at + axes * Vector3(x, 1.25, side * 0.27),
-				Vector3(stride * 0.62, 0.34 if not chip else 0.16, 0.44),
-				stone.lightened(0.05 + 0.045 * sin(block * 17.2)), 0.073, yaw)
-		_box(at + axes * Vector3(x, 0.38 + 0.29 * (block % 2), 0.467),
-			Vector3(stride * 0.52, 0.17, 0.065), stone.darkened(0.14), 0.028, yaw)
-		_land.shadow(at + axes * Vector3(x, 0, -0.43), Vector2(0.92, 1.03), 0.60)
+			var top := stone.lightened(rng.randf_range(0.06, 0.15))
+			_box(at + axes * Vector3(x + rng.randf_range(-0.041, 0.041), 1.22, side * 0.265),
+				Vector3(stride * 0.70, 0.22 if worn else rng.randf_range(0.35, 0.42), 0.46), top, 0.098, yaw)
+		_land.shadow(at + axes * Vector3(x, 0, -0.38), Vector2(0.88, 0.93), 0.64)
 	if fractured:
-		for x: float in [-0.19, 0.22]:
-			_beam(at + axes * Vector3(x - 0.10, 0.34, 0.51),
-				at + axes * Vector3(x + 0.11, 0.91, 0.51), 0.083, MORTAR)
+		var outside := 1.0 if along_x else -1.0
+		_beam(at + axes * Vector3(-0.14, 0.53, 0.51 * outside),
+			at + axes * Vector3(0.10, 0.95, 0.51 * outside), 0.057, MORTAR)
+
+
+func _round_tower(rect: Rect2, height: float, flag: Color, gate := false) -> void:
+	var at := _foot(rect.get_center())
+	var radius := rect.size.x * 0.54
+	var outline := _outline(16, 1.0, 0.05)
+	_form(at, outline, [radius * 0.99, radius * 1.04, radius * 0.94], [0.0, 0.14, 0.38],
+		[STONE_SHADOW, STONE_LILAC.darkened(0.13)], STONE_LILAC)
+	_form(at + Vector3.UP * 0.22, outline, [radius * 0.91, radius * 0.89],
+		[0.0, height - 0.37], [STONE_SHADOW], STONE_SHADOW)
+	var rows := roundi((height - 0.38) / 0.38)
+	var stride := (height - 0.37) / rows
+	for row in rows:
+		for k in 10:
+			var angle := TAU * (k + (row % 2) * 0.5) / 10.0
+			var direction := Vector3(cos(angle), 0, sin(angle))
+			var color := STONE_LILAC.lerp(Color("#c9c1cb"), 0.16 + 0.12 * sin(k * 7.2 + row * 4.1))
+			_box(at + direction * radius * 0.90 + Vector3.UP * (0.26 + stride * row),
+				Vector3(radius * 0.253, stride - 0.009, radius * 0.55), color, 0.058, -angle)
+	_form(at + Vector3.UP * (height - 0.18), outline, [radius * 0.98, radius * 1.06, radius * 1.02],
+		[0.0, 0.08, 0.21], [STONE_LILAC, STONE_LILAC.lightened(0.11)], Color("#bcbdd0"))
+	for k in 9:
+		var angle := TAU * (k + 0.3) / 9.0
+		var direction := Vector3(cos(angle), 0, sin(angle))
+		_box(at + direction * radius * 0.82 + Vector3.UP * height,
+			Vector3(0.40, 0.38, 0.45), STONE_LILAC.lightened(0.13), 0.091, -angle)
+	_land.shadow(at + Vector3(0.62, 0, -0.43), rect.size * 0.81, 0.77)
+	if gate:
+		_torch(at + Vector3(-0.025, 0.76, radius * 0.96), 1.0)
+	else:
+		_flag(at + Vector3(0.13, height, -0.21), 0.71, 0.95, flag)
+
+
+func _masonry_arch(at: Vector3, axes: Basis, half: float, spring: float, rise: float, depth: float, deck: float) -> void:
+	const COURSE := 11
+	for i in COURSE:
+		var a := PI * i / COURSE + 0.008
+		var b := PI * (i + 1) / COURSE - 0.008
+		var vertices: Array[Vector3] = []
+		for z in [-depth, depth]:
+			for point: Vector2 in [Vector2(cos(a), sin(a)), Vector2(cos(b), sin(b))]:
+				vertices.append(at + axes * Vector3(point.x * half, spring + point.y * rise, z))
+				vertices.append(at + axes * Vector3(point.x * (half + 0.37), spring + point.y * (rise + 0.37), z))
+		var color := STONE_LILAC.lerp(Color("#d4c9cb"), 0.31 + 0.19 * sin(i * 6.13))
+		_mesh.face([vertices[4], vertices[6], vertices[7], vertices[5]], axes.z, color)
+		_mesh.face([vertices[0], vertices[2], vertices[3], vertices[1]], -axes.z, color)
+		_mesh.face([vertices[0], vertices[2], vertices[6], vertices[4]], -axes.y, color.darkened(0.15))
+		_mesh.face([vertices[1], vertices[3], vertices[7], vertices[5]], axes.y, color.lightened(0.07))
+		for j in [1, 5]:
+			var left := vertices[j] - axes.z * signf(j - 3) * 0.055
+			var right := vertices[j + 2] - axes.z * signf(j - 3) * 0.055
+			var top_left := Vector3(left.x, at.y + deck, left.z)
+			var top_right := Vector3(right.x, at.y + deck, right.z)
+			_mesh.face([left, right, top_right, top_left], axes.z * signf(j - 3), color.darkened(0.08))
+
+
+func _water_gate(rect: Rect2) -> void:
+	var at := _foot(rect.get_center())
+	var axes := Basis(Vector3.UP, -PI * 0.5)
+	var width := rect.size.y
+	_masonry_arch(at, axes, width * 0.50, 0.68, 1.50, 0.56, 2.56)
+	_box(at + Vector3.UP * 2.48, Vector3(width + 0.94, 0.27, 1.09), STONE_LILAC, 0.084, -PI * 0.5)
+	for i in 8:
+		var z := (i - 3.5) * (width + 0.38) / 8.0
+		_box(at + Vector3(0.0, 2.71, z), Vector3(0.81, 0.35, 0.50), STONE_LILAC.lightened(0.12), 0.082)
+	for side: float in [-1.0, 1.0]:
+		_box(at + Vector3(0, -0.27, side * (width * 0.5 + 0.15)),
+			Vector3(1.12, 1.08, 0.60), STONE_LILAC, 0.13)
+
 
 func _main_gate(rect: Rect2, towers: Array, parent: Node3D) -> void:
 	var at := _foot(rect.get_center())
 	for entry: Array in towers:
-		_tower(rect_from(entry), 2.84, WINE)
-	var arch := 2.47
-	_box(at + Vector3(0, arch, -0.68), Vector3(5.02, 0.58, 2.66), STONE_LILAC, 0.17)
-	_box(at + Vector3(0, arch + 0.46, -0.69), Vector3(5.14, 0.19, 2.74), PALE, 0.08)
-	for i in 5:
-		_box(at + Vector3((i - 2) * 0.80, arch + 0.61, 0.01),
-			Vector3(0.51, 0.38, 0.37), STONE_LILAC, 0.06)
+		_round_tower(rect_from(entry), 3.05, WINE, true)
+	var half := (rect.size.x - 0.07) * 0.5
+	var spring := 1.46
+	var rise := 0.99
+	_masonry_arch(at, Basis.IDENTITY, half - 0.015, spring, rise, 0.54, 2.88)
+	_box(at + Vector3.UP * 2.72, Vector3(5.02, 0.26, 1.06), STONE_LILAC, 0.082)
+	for i in 6:
+		_box(at + Vector3((i - 2.5) * 0.79, 2.94, 0.05),
+			Vector3(0.56, 0.40, 0.83), STONE_LILAC.lightened(0.11), 0.092)
 	for side: float in [-1.0, 1.0]:
-		_box(at + Vector3(side * 2.24, arch - 0.34, -0.52), Vector3(0.66, 0.63, 2.26), STONE_LILAC, 0.12)
-		_torch(at + Vector3(side * 2.83, 0.44, -1.43), 0.93)
-		_banner(at + Vector3(side * 1.11, 2.10, 0.17), 0.65, 0.99, WINE)
-		_land.shadow(at + Vector3(side * 1.27, 0, -0.53), Vector2(1.66, 1.48), 0.68)
-	_shield(at + Vector3(0, 2.50, 0.22))
+		_box(at + Vector3(side * 2.09, 0.0, 0), Vector3(0.49, spring, 1.13), STONE_LILAC, 0.097)
+		_land.shadow(at + Vector3(side * 1.27, 0, -0.42), Vector2(1.65, 1.38), 0.65)
 	_finish_batch(parent, "GateMasonry")
 
-	var half := (rect.size.x - 0.07) * 0.5
 	for side: float in [-1.0, 1.0]:
-		var leaf := at + Vector3(side * half * 0.5, 0.035, 0.085)
-		var stride := half / 5.0
-		for plank in 5:
-			var x := (plank - 2) * stride
-			_box(leaf + Vector3(x, 0, 0), Vector3(stride - 0.022, arch + 0.02, 0.35),
-				Color("#ac6949").lightened(0.046 * (plank % 3)), 0.040)
-		for y: float in [0.42, 1.52, 2.12]:
-			_box(leaf + Vector3(0, y, 0.186), Vector3(half - 0.045, 0.17, 0.12), INK, 0.025)
-			for peg: float in [-0.31, 0.31]:
-				_box(leaf + Vector3(half * peg, y + 0.054, 0.26), Vector3(0.10, 0.067, 0.055), BRASS, 0.023)
-		_beam(leaf + Vector3(-side * 0.69, 0.57, 0.22), leaf + Vector3(side * 0.69, 1.56, 0.22), 0.13, WOOD_DARK)
+		var leaf := at + Vector3(side * half * 0.5, 0.03, 0.18)
+		var stride := half / 7.0
+		for plank in 7:
+			var x := (plank - 3) * stride
+			var arch_x := clampf(absf(x + side * half * 0.5) / half, 0, 1)
+			var top := spring + rise * sqrt(1.0 - arch_x * arch_x)
+			_box(leaf + Vector3(x, 0, 0), Vector3(stride - 0.014, top, 0.29),
+				Color("#ae7350").lightened(0.053 * (plank % 3)), 0.036)
+		for y: float in [0.46, 1.33]:
+			_box(leaf + Vector3(0, y, 0.172), Vector3(half - 0.045, 0.135, 0.10), INK, 0.025)
+			for peg: float in [-0.35, 0.35]:
+				_box(leaf + Vector3(half * peg, y + 0.047, 0.237), Vector3(0.081, 0.052, 0.052), BRASS, 0.018)
+		var latch := leaf + Vector3(-side * half * 0.30, 0.92, 0.184)
+		_box(latch, Vector3(0.13, 0.25, 0.085), INK, 0.034)
+		_box(latch + Vector3(0, 0.105, 0.056), Vector3(0.094, 0.091, 0.073), BRASS, 0.028)
 	_gate_leaves = _finish_batch(parent, "GateLeaves")
 	for side: float in [-1.0, 1.0]:
 		_box(at + Vector3(side * 1.46, 0.02, 0.39), Vector3(0.53, 0.18, 0.35), OAK, 0.044, side * 0.42)
@@ -281,15 +368,6 @@ func _bench(at: Vector3, length: float, yaw: float) -> void:
 	_box(at + Vector3.UP * 0.21, Vector3(length, 0.083, 0.23), OAK, 0.034, yaw)
 
 
-func _laundry(at: Vector3, accent: Color) -> void:
-	for side: float in [-1.0, 1.0]:
-		_box(at + Vector3(side * 0.79, 0, 0), Vector3(0.09, 1.01, 0.11), WOOD_DARK, 0.027)
-	var line := at + Vector3.UP * 0.99
-	_beam(line + Vector3(-0.8, 0.02, 0), line + Vector3(0.8, 0.02, 0), 0.045, OAK)
-	for tile in [[-0.47, 0.36, PALE], [-0.07, 0.26, accent], [0.29, 0.35, INDIGO.lightened(0.14)]]:
-		_box(line + Vector3(tile[0], -0.29, 0.018), Vector3(tile[1], 0.30, 0.06), tile[2], 0.019, -0.15)
-
-
 func _firepit(at: Vector3, scale: float) -> void:
 	_form(at, _outline(9, scale, 0.17), [0.42, 0.55, 0.47], [0, 0.12, 0.24],
 		[INK, STONE_SHADOW], STONE_LILAC, scale)
@@ -299,7 +377,6 @@ func _firepit(at: Vector3, scale: float) -> void:
 		[0.22, 0.30, 0.18, 0.02], [0, 0.18, 0.48, 0.82],
 		[Color("#e98058"), LIGHT, FLAME], FLAME, scale, true)
 	_box(at + Vector3(-0.06, 0.58, 0.006) * scale, Vector3(0.16, 0.25, 0.16) * scale, FLAME, 0.05, 0.0, true)
-	_land.lantern(at + Vector3(0.03, 0, 0.29), Vector2(1.75, 1.58) * scale, 0.83)
 
 
 func _watch_platform(rect: Rect2) -> Vector3:
@@ -322,10 +399,8 @@ func _watch_platform(rect: Rect2) -> Vector3:
 func _keep_court(rect: Rect2) -> void:
 	var center := rect.get_center()
 	for side: float in [-1.0, 1.0]:
-		_firepit(_foot(Vector2(center.x + side * 3.7, rect.position.y + 0.57)), 0.83)
 		_torch(_foot(Vector2(center.x + side * 4.04, rect.end.y - 0.56)) + Vector3.UP * 0.12, 0.72)
 		var at := _foot(Vector2(center.x + side * 3.96, center.y + 0.57))
-		_bench(at, 1.19, PI * 0.5)
 		_flag(at + Vector3(0, 0, -1.0), 0.71, 1.58, WINE)
 	var crest := _foot(Vector2(center.x, rect.position.y + 1.05))
 	_box(crest + Vector3.UP * 0.04, Vector3(1.24, 0.021, 1.24), COPPER, 0.009, PI * 0.25)
@@ -347,108 +422,36 @@ func _passage(point: Vector2, inside: bool) -> void:
 	_land.shadow(at, Vector2(1.07, 0.90), 0.59)
 
 
-func _plantings() -> void:
-	var grove_centers := [
-		Vector2(4.42, 20.1), Vector2(4.55, 25.65), Vector2(10.30, 18.90), Vector2(12.8, 20.25),
-		Vector2(4.47, 37.0), Vector2(4.31, 43.5), Vector2(9.7, 45.37), Vector2(16.28, 44.94),
-		Vector2(21.9, 45.04), Vector2(34.7, 45.09), Vector2(42.3, 44.85), Vector2(50.4, 44.19),
-		Vector2(51.49, 38.2), Vector2(46.76, 36.62), Vector2(39.6, 36.48), Vector2(35.19, 40.42),
-		Vector2(20.6, 36.97), Vector2(15.8, 37.68), Vector2(17.1, 41.0), Vector2(24.64, 37.82),
-		Vector2(17.39, 14.46), Vector2(23.1, 14.6), Vector2(24.8, 17.0), Vector2(25.58, 5.1),
-		Vector2(39.6, 4.62), Vector2(39.49, 11.7), Vector2(46.41, 14.66), Vector2(47.31, 24.54),
-		Vector2(44.2, 27.0), Vector2(39.28, 27.25), Vector2(19.55, 27.43), Vector2(23.25, 24.23),
-	]
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 100
-	for index in grove_centers.size():
-		var at := _foot(grove_centers[index])
-		var frame := index < 19 or index in [20, 21, 23, 24, 26, 27]
-		var scale := rng.randf_range(0.51, 0.82) if frame else rng.randf_range(0.36, 0.53)
-		_grove_tree(at, scale, index, frame)
-		for j in 3:
-			var angle := index * 1.51 + j * 2.05
-			var spread := rng.randf_range(0.45, 0.78)
-			var nearby := at + Vector3(cos(angle), 0, sin(angle)) * spread
-			if j == 0 and frame:
-				_grove_tree(nearby, scale * 0.61, index + 105, true)
-			elif j == 1:
-				_rock(nearby, Vector3(0.50, 0.37, 0.39) * (scale + 0.49), index, Color("#a1a6b0"))
-			else:
-				_bush(nearby, index, scale + 0.48)
+func _add_supplies(dressing: Dressing, map: Dictionary) -> void:
+	var architecture := _mesh
+	_mesh = dressing.palette()
+	_crate(Vector3.ZERO, 1.0, 0.0)
+	dressing.register("Crate", _mesh)
+	_mesh = dressing.palette()
+	_barrel(Vector3.ZERO, 1.0)
+	dressing.register("Barrel", _mesh)
+	_mesh = dressing.palette()
+	_firepit(Vector3.ZERO, 1.0)
+	dressing.register("Brazier", _mesh)
+	_mesh = dressing.palette()
+	_bench(Vector3.ZERO, 1.19, 0.0)
+	dressing.register("Bench", _mesh)
+	_mesh = architecture
 
-	for point: Vector2 in [Vector2(13.4, 41.9), Vector2(18.8, 39.4), Vector2(21.5, 42.8),
-			Vector2(25.1, 42.3), Vector2(33.8, 41.8), Vector2(41.9, 40.4), Vector2(46.1, 42.5),
-			Vector2(8.5, 37.38), Vector2(11.0, 29.6), Vector2(12.9, 31.0), Vector2(12.9, 34.6),
-			Vector2(6.06, 23.27), Vector2(11.37, 24.42), Vector2(37.14, 21.88), Vector2(41.28, 23.4),
-			Vector2(42.9, 17.54), Vector2(17.05, 21.16), Vector2(22.74, 17.67), Vector2(25.72, 11.12)]:
-		for n in 5:
-			var scattered := point + Vector2.from_angle(n * 2.4) * rng.randf_range(0.20, 0.91)
-			_grass_tuft(_foot(scattered), rng.randi_range(0, 120), n == 2)
-
-	_laundry(_foot(Vector2(7.06, 41.58)), CLAY_EDGE)
-	_fence(_foot(Vector2(5.23, 42.43)), _foot(Vector2(6.77, 42.71)), 2)
-	_fence(_foot(Vector2(20.12, 26.94)), _foot(Vector2(21.14, 27.12)), 2)
-	_fence(_foot(Vector2(41.23, 26.43)), _foot(Vector2(42.65, 26.65)), 2)
-	_fence(_foot(Vector2(16.10, 17.31)), _foot(Vector2(16.31, 15.54)), 2)
-	_laundry(_foot(Vector2(18.89, 23.64)), WINE)
-	for point: Vector2 in [Vector2(6.16, 38.62), Vector2(20.67, 26.94), Vector2(38.33, 24.14),
-			Vector2(36.94, 16.87), Vector2(40.51, 26.22), Vector2(44.67, 19.14)]:
-		var at := _foot(point)
-		_crate(at, 0.49, rng.randf_range(-0.4, 0.4))
-		_barrel(at + Vector3(0.43, 0, 0.15), 0.49)
-	for point: Vector2 in [Vector2(5.76, 41.12), Vector2(39.62, 23.89), Vector2(19.34, 17.58)]:
-		_hay(_foot(point))
-	for point: Vector2 in [Vector2(5.09, 38.2), Vector2(10.75, 27.9), Vector2(24.07, 28.02),
-			Vector2(34.23, 27.62), Vector2(26.38, 22.8), Vector2(34.35, 18.18), Vector2(36.28, 22.73),
-			Vector2(40.47, 17.61), Vector2(23.52, 20.20), Vector2(43.88, 23.51)]:
-		_firepit(_foot(point), rng.randf_range(0.55, 0.84))
-
-
-func _grove_tree(at: Vector3, scale: float, seed: int, frame: bool) -> void:
-	var axes := Basis(Vector3.UP, seed * 0.72)
-	var pigment := Color("#365f50") if frame else Color("#42735b")
-	var bark := Color("#826b59")
-	var fork := at + axes * Vector3(-0.22, 2.35, -0.06) * scale
-	_beam(at + Vector3.UP * 0.035, fork, 0.33 * scale, bark)
-	_beam(at + Vector3.UP * 1.12 * scale, at + axes * Vector3(0.67, 2.12, -0.36) * scale,
-		0.20 * scale, bark)
-	_crown(fork - Vector3.UP * 0.38 * scale, Vector3(0.98, 1.66, 0.95) * scale, pigment, seed)
-	_crown(at + axes * Vector3(0.60, 1.83, -0.31) * scale, Vector3(0.69, 1.34, 0.72) * scale,
-		pigment.lightened(0.08), seed + 2)
-	_crown(at + axes * Vector3(-0.63, 1.76, 0.15) * scale, Vector3(0.69, 1.32, 0.67) * scale,
-		pigment.darkened(0.10), seed + 4)
-	_land.shadow(at + Vector3(0.52, 0, -0.42) * scale, Vector2(1.84, 1.38) * scale, 0.68)
-
-
-func _bush(at: Vector3, seed: int, scale: float) -> void:
-	var color := Color("#4d7461")
-	_crown(at, Vector3(0.46, 0.36, 0.45) * scale, color, seed)
-	_crown(at + Vector3(0.22, 0, -0.13) * scale, Vector3(0.37, 0.25, 0.34) * scale,
-		color.lightened(0.08), seed + 2)
-	_land.shadow(at, Vector2(0.54, 0.40) * scale, 0.40)
-
-
-func _hay(at: Vector3) -> void:
-	var straw := Color("#be8958")
-	_box(at, Vector3(0.91, 0.44, 0.63), straw, 0.12, 0.10)
-	_box(at + Vector3(-0.17, 0.43, -0.025), Vector3(0.65, 0.32, 0.54), straw.lightened(0.13), 0.105, -0.19)
-	for side: float in [-1.0, 1.0]:
-		_box(at + Vector3(side * 0.29, 0.41, 0.036), Vector3(0.075, 0.056, 0.60), WOOD_DARK, 0.026, 0.10)
-	_land.shadow(at, Vector2(0.58, 0.45), 0.48)
-
-
-func _grass_tuft(at: Vector3, seed: int, flowering: bool) -> void:
-	for i in 4:
-		var angle := (i + seed * 0.38) * TAU / 4.0
-		var lean := Vector3(cos(angle), 0, sin(angle))
-		var tangent := lean.cross(Vector3.UP) * 0.044
-		var foot := at + lean * (0.08 + 0.022 * i)
-		var tip := foot + lean * 0.10 + Vector3.UP * (0.17 + 0.065 * sin(seed + i * 7.1))
-		var tint := Color("#405a75").lerp(Color("#7794a8"), i * 0.24)
-		_mesh.face([foot - tangent, foot + tangent, tip], lean, tint)
-		_mesh.face([foot - tangent, foot + tangent, tip], -lean, tint)
-		if flowering and i % 2 == 0:
-			_box(tip, Vector3(0.10, 0.065, 0.09), Color("#b792ad") if i == 0 else Color("#9d91b4"), 0.027)
+	var court := rect_from(map.keep_courtyard)
+	for side in [-1.0, 1.0]:
+		dressing.place("Bench", court.get_center() + Vector2(side * 3.96, 0.57), 1.0)
+	var quay := cell_center(map.port) + Vector2(1.52, 0.84)
+	for point in [Vector2(5.7, 39.4), Vector2(19.1, 27.14), Vector2(36.52, 23.47),
+			Vector2(41.16, 18.65), Vector2(25.57, 10.3), Vector2(37.2, 12.69), Vector2(34.12, 22.93), quay]:
+		dressing.place("Crate", point, 0.48)
+		dressing.place("Barrel", point + Vector2(0.43, 0.14), 0.54)
+		_land.shadow(_foot(point), Vector2(0.72, 0.54), 0.42)
+	for point in [Vector2(5.1, 39.06), Vector2(10.75, 27.9), Vector2(25.94, 22.56),
+			Vector2(34.65, 18.65), Vector2(40.12, 18.17),
+			Vector2(28.45, 8.60), Vector2(36.55, 8.60)]:
+		dressing.place("Brazier", point, 0.71)
+		_land.lantern(_foot(point + Vector2(0.03, 0.23)), Vector2(1.29, 1.10), 0.85)
 
 
 func _harbor_quay(map: Dictionary, parent: Node3D) -> void:
@@ -461,7 +464,6 @@ func _harbor_quay(map: Dictionary, parent: Node3D) -> void:
 			_box(cap, Vector3(0.65, 0.19, 0.29), STONE_LILAC.lightened(0.04 * (block % 3)), 0.045)
 		_box(at + Vector3(1.44, 0.12, side * 0.80), Vector3(0.23, 0.39, 0.24), WOOD_DARK, 0.053)
 	_torch(at + Vector3(-0.81, 0.11, -0.78), 0.63)
-	_crate(at + Vector3(0.08, 0.14, 0.84), 0.43, 0.08)
 	_finish_batch(parent, "GarrisonQuay")
 	var anchor := cell_center(map.boat) + Vector2(1.16, 0)
 	_skiff(anchor, 0.42, INDIGO)
