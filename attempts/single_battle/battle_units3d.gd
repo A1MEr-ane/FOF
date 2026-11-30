@@ -24,12 +24,8 @@ const CLIPS := {
 	"retreat": ["retreat_run", "walk"],
 	"charge": ["walk"],
 	"charge_impact": ["attack", "hit"],
-	"fall": ["death"],
-	"down": ["sit", "death"],
-	"rise": ["death"],
-	"launch": ["ragdoll", "death"],
-	"bone_pile": ["downed", "death"],
-	"reassemble": ["rise_again", "rise", "death"],
+	"down": ["sit", "downed"],
+	"reassemble": ["rise_again", "rise"],
 }
 const ACTION_LENGTHS := {
 	"shoot": 0.65, "cast": 0.75, "sweep": 0.7, "slam": 0.8, "backstab": 0.5,
@@ -68,16 +64,25 @@ class Model extends RefCounted:
 	var actions := {}
 	var atlas: ImageTexture
 	var mesh: ArrayMesh
+	var corpse_mesh: ArrayMesh
+	var corpse_material: ShaderMaterial
 	var body: Batch
 	var stealth: Batch
 	var shadow: Batch
 	var airborne_shadow: Batch
 	var scale_factor := 1.0
 	var atlas_rows := 0
+	var root_up := PackedVector3Array()
+
+	func pose_row(name: String, phase: float) -> float:
+		var span: Vector2i = clips.get(name, clips.idle)
+		return (span.x + clampf(phase, 0.0, 1.0) * span.y) / float(atlas_rows)
 
 var models: Dictionary[String, Model] = {}
 var visible_count := 0
 var unit_count := -1
+var sample_tilt := false
+var frame_max_tilt := 0.0
 
 
 func setup(heights: Dictionary, hurt_color: Color) -> void:
@@ -106,6 +111,9 @@ func setup(heights: Dictionary, hurt_color: Color) -> void:
 		outline.shader = OUTLINE
 		outline.set_shader_parameter("ink_color", Color("#24191e"))
 		body_material.next_pass = outline
+		# The corpse mesh already contains its final pose, so neither pass
+		# needs to skin these stationary instances on the GPU.
+		model.corpse_material = body_material.duplicate()
 		for material: ShaderMaterial in [body_material, outline]:
 			# The showcase shader accepts a per-instance phase. Without travel or a
 			# running clock, use that phase to address any row in the pose atlas.
@@ -113,6 +121,8 @@ func setup(heights: Dictionary, hurt_color: Color) -> void:
 			material.set_shader_parameter("leg_time", 0.5)
 			material.set_shader_parameter("walk_distance", 0.0)
 			material.set_shader_parameter("bone_atlas", model.atlas)
+		model.corpse_material.next_pass = outline.duplicate()
+		model.corpse_material.next_pass.set_shader_parameter("crowd", false)
 		model.body = Batch.new(self, model.mesh, body_material, true)
 		if kind == "assassin":
 			model.stealth = Batch.new(self, model.mesh, body_material, true, 0.47)
@@ -159,13 +169,26 @@ func bake(source: Node3D, fps: int) -> Model:
 		model.clips[name] = Vector2i(rows + 1, intervals)
 		rows += intervals + 3
 	var image := Image.create_empty(bind_bones.size() * 3, rows, false, Image.FORMAT_RGBAH)
+	var root := rig.find_bone("root")
+	var spine := rig.find_bone("spine")
+	model.root_up.resize(rows)
 	for name: String in model.clips:
 		var span: Vector2i = model.clips[name]
 		var length := player.get_animation(name).length
+		player.stop()
 		player.play(name)
+		# Commit the selected clip before sampling, including tracks it omits.
+		# Otherwise the preceding death clip can leave its root tilt on live poses.
+		player.advance(0.0)
 		for frame in range(span.y + 1):
 			player.seek(frame * length / span.y, true)
+			if name in ["hit", "hit_light", "hurt"] and spine >= 0:
+				# Keep stagger limb motion and the recoil step, with the torso upright.
+				var rest := rig.get_bone_rest(spine).basis.get_rotation_quaternion()
+				rig.set_bone_pose_rotation(spine, rest)
 			rig.force_update_all_bone_transforms()
+			model.root_up[span.x + frame] = (rig.get_bone_global_pose(root).basis
+				* rig.get_bone_global_rest(root).basis.inverse()).y.normalized() if root >= 0 else Vector3.UP
 			for bind in bind_bones.size():
 				var pose := rig.get_bone_global_pose(bind_bones[bind]) * skin.get_bind_pose(bind)
 				for axis in 3:
@@ -177,12 +200,51 @@ func bake(source: Node3D, fps: int) -> Model:
 		var last := span.x + span.y
 		image.blit_rect(image, Rect2i(Vector2i(0, span.x), size), Vector2i(0, span.x - 1))
 		image.blit_rect(image, Rect2i(Vector2i(0, last), size), Vector2i(0, last + 1))
+		model.root_up[span.x - 1] = model.root_up[span.x]
+		model.root_up[last + 1] = model.root_up[last]
 	model.atlas = ImageTexture.create_from_image(image)
 	# The shader maps phase zero and one to the centers of the first and last rows.
 	model.atlas_rows = rows - 1
 	for action: String in CLIPS:
 		model.actions[action] = resolve_clip(model.clips, action, CLIPS[action])
+	var corpse_span: Vector2i = model.clips.get("death", model.clips.idle)
+	model.corpse_mesh = bake_corpse_mesh(figure.mesh, image, corpse_span.x + corpse_span.y)
 	return model
+
+
+static func bake_corpse_mesh(source: ArrayMesh, atlas: Image, row: int) -> ArrayMesh:
+	var poses: Array[Transform3D] = []
+	for i in atlas.get_width() / 3:
+		var x := atlas.get_pixel(i * 3, row)
+		var y := atlas.get_pixel(i * 3 + 1, row)
+		var z := atlas.get_pixel(i * 3 + 2, row)
+		poses.append(Transform3D(Basis(Vector3(x.r, y.r, z.r), Vector3(x.g, y.g, z.g),
+			Vector3(x.b, y.b, z.b)), Vector3(x.a, y.a, z.a)))
+	var arrays := source.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+	for i in vertices.size():
+		var offset := i * 4
+		var point := Vector3.ZERO
+		var normal := Vector3.ZERO
+		for j in 3:
+			var weight := weights[offset + j]
+			if weight <= 0.0001:
+				continue
+			var pose := poses[bones[offset + j]]
+			point += (pose * vertices[i]) * weight
+			normal += (pose.basis * normals[i]) * weight
+		vertices[i] = point
+		normals[i] = normal.normalized()
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_BONES] = null
+	arrays[Mesh.ARRAY_WEIGHTS] = null
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 static func resolve_clip(clips: Dictionary, action: String, alternatives: Array) -> String:
@@ -230,6 +292,7 @@ static func instanced_mesh(source: ArrayMesh) -> ArrayMesh:
 
 func begin_frame(units: Array) -> void:
 	visible_count = 0
+	frame_max_tilt = 0.0
 	if unit_count != units.size():
 		allocate_for(units)
 		unit_count = units.size()
@@ -267,7 +330,7 @@ func end_frame() -> void:
 
 
 func push(unit: Soldier, action: String, phase: float, position: Vector3, ground: Vector3,
-		height: float, stealth: bool, flash := 0.0) -> void:
+		height: float, stealth: bool, flash: float, squash: float, lean: float) -> void:
 	var model := models[unit.kind]
 	var name: String = model.actions.get(action, action)
 	var scale := Vector3.ONE * model.scale_factor
@@ -281,17 +344,27 @@ func push(unit: Soldier, action: String, phase: float, position: Vector3, ground
 			basis *= Basis(Vector3.BACK, (unit.id % 3 - 1) * sin(PI * phase) * 0.13)
 		name = "idle"
 		phase = 0.0
-	elif name == "death":
-		match action:
-			"down", "bone_pile": phase = 1.0
-			"reassemble", "rise": phase = 1.0 - phase
-			"launch": phase *= 0.82
+	elif action == "launch" or action == "land":
+		name = "idle"
+		phase = 0.0
+		basis *= Basis(Vector3.RIGHT, -lean)
+	if action in ["fall", "down", "rise", "reassemble"] and not model.clips.has(name):
+		name = "idle"
+	if action in ["fall", "down", "rise", "reassemble"] and name == "idle":
+		phase = 0.0
 	if not model.clips.has(name):
 		name = "idle"
-	var span: Vector2i = model.clips[name]
-	var row := span.x + clampf(phase, 0.0, 1.0) * span.y
+	# Use authored down/rise frames when available, otherwise compress the model.
+	if not action in ["fall", "down", "rise", "reassemble"] or name == "idle":
+		var width := 1.0 + (1.0 - squash) * 0.36
+		scale *= Vector3(width, squash, width)
+	var pose := model.pose_row(name, phase)
+	if sample_tilt and unit.alive:
+		var row := pose * model.atlas_rows
+		var root_up := model.root_up[floori(row)].lerp(model.root_up[ceili(row)], fposmod(row, 1.0))
+		frame_max_tilt = maxf(frame_max_tilt, rad_to_deg((basis * root_up).angle_to(Vector3.UP)))
 	var batch := model.stealth if stealth and model.stealth != null else model.body
-	batch.push(Transform3D(basis.scaled_local(scale), position), row / float(model.atlas_rows), flash)
+	batch.push(Transform3D(basis.scaled_local(scale), position), pose, flash)
 	if ground.is_finite():
 		var mark := model.airborne_shadow if position.y - ground.y > 0.25 else model.shadow
 		var shrink := smoothstep(-height * 0.75, -0.02, position.y - ground.y)

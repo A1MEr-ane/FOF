@@ -393,6 +393,8 @@ func check_map_labels(view: View, world) -> void:
 		if zone.id == "plaza":
 			var original: Array = zone.center
 			zone.center = world.params.map.zones[-1].center
+			# 主堡标签放到画面中央，避开 HUD 占用区，只检验区域标签之间的优先级。
+			camera.set_pose(world.zone_point("keep"), camera.size)
 			view.refresh_world_markers()
 			check(view.zone_markers.keep.visible and not view.zone_markers.plaza.visible,
 				"the main keep label wins when projected zones overlap")
