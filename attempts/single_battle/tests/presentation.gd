@@ -6,6 +6,7 @@ const View := preload("res://attempts/single_battle/siege_view.gd")
 const Map := preload("res://attempts/single_battle/siege_map.gd")
 const Assets := preload("res://attempts/single_battle/battle_assets.gd")
 const Sprites := preload("res://attempts/single_battle/battle_sprites.gd")
+const Units := preload("res://attempts/single_battle/battle_units3d.gd")
 const Scenario := preload("res://attempts/single_battle/tests/behavior_scenario.gd")
 const EntranceScenario := preload("res://attempts/single_battle/tests/scenarios/u05_entrance.gd")
 const ELEVATION_FIXTURE := "res://attempts/single_battle/tests/fixtures/elevation_test.json"
@@ -103,6 +104,80 @@ func check_unit_models(view: View, world) -> void:
 		for model in view.units3d.models.values():
 			check(model.atlas != null and model.atlas.get_height() > 1
 				and model.clips.has("idle") and model.clips.has("walk"), "model has distinct sampled pose rows")
+			check_atlas_boundaries(model)
+		if view.units3d.models.has("assassin"):
+			check_assassin_batches(view, world, world.terrain.nearest_deploy_point(point, "assassin"))
+
+func check_atlas_boundaries(model: Units.Model) -> void:
+	var image := model.atlas.get_image()
+	check(model.atlas_rows == image.get_height() - 1, "normalized poses address the first and last texel centers")
+	var half := PackedByteArray([0, 0])
+	for span: Vector2i in model.clips.values():
+		var last := span.x + span.y
+		# Quantize as Compatibility does, then map back to a linear-filter tap position.
+		for phase: float in [0.0, 0.001, 0.5, 0.999, 1.0]:
+			half.encode_half(0, (span.x + phase * span.y) / float(model.atlas_rows))
+			var sample_row := half.decode_half(0) * model.atlas_rows
+			check(floori(sample_row) >= span.x - 1 and ceili(sample_row) <= last + 1,
+				"quantized pose taps stay within the padded action")
+		var padding_matches := true
+		for x in image.get_width():
+			padding_matches = padding_matches and image.get_pixel(x, span.x - 1) == image.get_pixel(x, span.x)
+			padding_matches = padding_matches and image.get_pixel(x, last + 1) == image.get_pixel(x, last)
+		check(padding_matches, "padding duplicates both endpoint poses")
+
+func check_assassin_batches(view: View, world, point: Vector3) -> void:
+	var model: Units.Model = view.units3d.models.assassin
+	var body_count := model.body.count
+	var stealth_count := model.stealth.count
+	var assassin = world.spawn("assassin", 0, point, "coast")
+	var original_time: float = world.time
+	view.refresh_units(1.0)
+	check(model.stealth.count == stealth_count + 1 and model.body.count == body_count,
+		"a hidden assassin occupies the stealth batch in its first frame")
+	assassin.detected = true
+	view.refresh_units(1.0)
+	check(model.stealth.count == stealth_count and model.body.count == body_count + 1,
+		"detection moves the assassin to the body batch in the same frame")
+
+	var duration := float(world.params.combat.animation_lengths.hurt)
+	assassin.hurt_until = world.time + duration
+	world.time += 0.067
+	view.refresh_units(1.0)
+	var actor: Dictionary = view.actors[assassin.id]
+	check(is_equal_approx(actor.get("hurt_started", -INF), original_time), "the first hit sets the displayed reaction start")
+	world.time += 0.033
+	assassin.hurt_until = world.time + duration
+	view.refresh_units(1.0)
+	check(is_equal_approx(actor.get("hurt_started", -INF), original_time),
+		"a second hit during the displayed reaction does not rewind the atlas pose")
+	world.time = assassin.hurt_until + 0.01
+	view.refresh_units(1.0)
+	assassin.hurt_until = world.time + duration
+	view.refresh_units(1.0)
+	check(is_equal_approx(actor.get("hurt_started", -INF), world.time),
+		"a new reaction after recovery starts at the first pose")
+
+	assassin.detected = false
+	view.refresh_units(1.0)
+	assassin.die(null)
+	view.refresh_units(1.0)
+	check(model.stealth.count == stealth_count and model.body.count == body_count + 1,
+		"death moves a hidden assassin directly to the body batch")
+	world.time += view.action_seconds(assassin, "death", true) * 0.95
+	view.refresh_units(1.0)
+	check(model.body.count == body_count + 1, "the death pose stays visible through the sink animation")
+	world.time += 0.08
+	view.refresh_units(1.0)
+	check(model.body.count == body_count, "the body batch drops the finished death pose")
+
+	var capacity := model.stealth.instances.instance_count
+	for i in capacity + 1:
+		world.spawn("assassin", 0, point + Vector3(i * 0.31, 0, 0), "coast")
+	view.refresh_units(1.0)
+	check(model.stealth.instances.instance_count > capacity and model.stealth.count == stealth_count + capacity + 1,
+		"growth publishes every stealth instance in the frame that reallocates")
+	world.time = original_time
 
 func check_flat_map(view: View, world) -> void:
 	var field = view.field

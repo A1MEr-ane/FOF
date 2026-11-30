@@ -5,10 +5,8 @@ render_mode unshaded, cull_front, shadows_disabled, fog_disabled;
 
 uniform vec4 ink_color : source_color = vec4(0.141, 0.098, 0.118, 1.0);
 uniform float width_px : hint_range(1.5, 2.0, 0.05) = 2.0;
-varying flat float hurt_flash;
 
 void vertex() {
-	hurt_flash = INSTANCE_CUSTOM.z;
 	// UV.x is constant per face. Collapse detail triangles before skinning and rasterization.
 	if (UV.x > 0.5) {
 		POSITION = vec4(0.0, 0.0, 0.0, 1.0);
@@ -29,5 +27,5 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = mix(ink_color.rgb, vec3(1.0), hurt_flash * 0.62);
+	ALBEDO = ink_color.rgb;
 }

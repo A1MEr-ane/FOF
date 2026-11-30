@@ -4,6 +4,7 @@ render_mode unshaded, cull_back, shadows_disabled, fog_disabled;
 #include "bone_atlas.gdshaderinc"
 
 uniform vec4 rim_color : source_color = vec4(0.30, 0.86, 0.75, 1.0);
+uniform vec4 hurt_color : source_color = vec4(1.0, 0.945, 0.839, 1.0);
 uniform float rim_strength : hint_range(0.0, 1.0) = 0.84;
 uniform vec3 moon_direction = vec3(-0.58, 0.80, 0.18);
 uniform vec3 moon_white = vec3(0.96, 1.05, 1.29);
@@ -45,5 +46,5 @@ void fragment() {
 	float backlight = smoothstep(-0.45, 0.32, -light);
 	float rim_mask = (1.0 - step(0.5, UV.x)) * (1.0 - emissive);
 	vec3 color = mix(base, rim_color.rgb, rim_mask * edge * backlight * rim_strength);
-	ALBEDO = mix(color, vec3(1.0), hurt_flash * 0.9);
+	ALBEDO = mix(color, hurt_color.rgb, hurt_flash);
 }

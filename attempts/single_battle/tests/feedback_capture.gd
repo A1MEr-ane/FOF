@@ -1,8 +1,10 @@
 extends Node
 
 const Gate := preload("scenarios/w01_gate_priority.gd")
+const Melee := preload("feedback_scenarios.gd")
 const View := preload("../siege_view.gd")
 const Field := preload("../painted_field.gd")
+const MELEE_FRAMES := 12
 
 var scenario
 var view: View
@@ -19,6 +21,9 @@ func start(args: Dictionary) -> void:
 	var replay_args := args.duplicate()
 	replay_args["watch"] = true
 	get_window().size = Vector2i(1440, 900)
+	if preset == "t109":
+		await capture_melee(replay_args)
+		return
 	scenario = Gate.new()
 	scenario.configure(preset.to_upper(), "巨人攻门", 17.0, replay_args)
 	scenario.build()
@@ -74,6 +79,42 @@ func start(args: Dictionary) -> void:
 		tick(delta)
 	if await save_shot("04-souls.png"):
 		get_tree().quit()
+
+
+func capture_melee(args: Dictionary) -> void:
+	scenario = Melee.new()
+	scenario.configure("T109", "城门外混战", Melee.MELEE_SECONDS, args)
+	scenario.build_melee()
+	var world = scenario.w
+	if args.has("no-hurt-flash"):
+		world.params.feedback.hurt_seconds = 0.0
+	view = View.new()
+	add_child(view)
+	view.setup(world)
+	if view.feedback == null or view.units3d == null:
+		fail_capture("混战取景需要反馈和 3D 模型")
+		return
+	view.camera.set_pose(view.ground(Melee.MELEE_FOCUS), view.camera.closest_size)
+	var delta := float(world.params.simulation.step)
+	var recent: Array[int] = []
+	while world.time < scenario.max_time and not world.finished:
+		var before: int = world.hooks.counts.get("hurt", 0)
+		tick(delta)
+		var hits: int = world.hooks.counts.get("hurt", 0) - before
+		recent.append(hits)
+		if recent.size() > 6:
+			recent.pop_front()
+		if hits > 0 and recent.reduce(func(sum, count): return sum + count, 0) >= 4:
+			break
+	if world.time >= scenario.max_time or world.finished:
+		fail_capture("回放未达到混战取景条件")
+		return
+	for i in MELEE_FRAMES:
+		if i > 0:
+			tick(delta)
+		if not await save_shot("%02d-melee.png" % (i + 1)):
+			return
+	get_tree().quit()
 
 
 func tick(delta: float) -> void:

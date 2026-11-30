@@ -38,6 +38,7 @@ var observer := Observer.new()
 var sprites := Sprites.new()
 var units3d: Units3D
 var feedback: FeedbackFx
+var hurt_color: Color
 var breach_banner: Label
 var banner_started := 0.0
 var banner_scale := 1.0
@@ -92,7 +93,7 @@ var combat_focus := Vector3.ZERO
 
 func setup(world) -> void:
 	main = world
-	if main.capture_mode and main.args.get("capture") in ["t107", "t108"]:
+	if main.capture_mode and main.args.get("capture") in ["t107", "t108", "t109"]:
 		main.set_process(false)
 		var capture = load("res://attempts/single_battle/tests/feedback_capture.gd").new()
 		add_child(capture)
@@ -117,10 +118,11 @@ func setup(world) -> void:
 		if not deployment_outline_points.has(area):
 			deployment_outline_points[area] = build_deployment_outline(area.edges)
 	sprites.setup()
+	hurt_color = Color(main.params.feedback.hurt_color)
 	if not main.args.has("sprites"):
 		units3d = Units3D.new()
 		add_child(units3d)
-		units3d.setup(main.params.view.sprite_heights)
+		units3d.setup(main.params.view.sprite_heights, hurt_color)
 	if ResourceLoader.exists(ENTRANCE_FX, "GDScript"):
 		entrance_fx = load(ENTRANCE_FX)
 	preview = ring(FIRE, 1.0)
@@ -684,7 +686,6 @@ func place_zone_label(id: String, zoom: float, opacity: float, occupied: Array[R
 	place_map_label(marker, ground(main.zone_point(id)) + Vector3.UP * 2.7, opacity, occupied)
 
 func refresh_units(alpha: float) -> void:
-	var flashing := feedback != null and not feedback.hits.is_empty()
 	if units3d != null:
 		units3d.begin_frame(main.units)
 	for u: Soldier in main.units:
@@ -728,7 +729,13 @@ func refresh_units(alpha: float) -> void:
 			action = pose_for(u, modeled)
 			clock = main.time + float(u.id) * 0.13 if action in ["idle", "walk", "retreat", "stealth"] else u.anim_t
 			if action == "hurt":
-				clock = float(main.params.combat.animation_lengths.hurt) - (u.hurt_until - main.time)
+				var started := u.hurt_until - float(main.params.combat.animation_lengths.hurt)
+				if modeled:
+					# Overlapping hits extend the reaction without rewinding its pose.
+					started = actor.get_or_add("hurt_started", started)
+				clock = main.time - started
+		if action != "hurt" and actor.has("hurt_started"):
+			actor.erase("hurt_started")
 		var root: Node3D = actor.root
 		var point := u.previous_pos.lerp(u.nav_pos, alpha)
 		var position: Vector3 = field.display_position(point)
@@ -739,7 +746,7 @@ func refresh_units(alpha: float) -> void:
 		actor.stun.visible = u.targetable() and (u.fall_stun_until > main.time
 			or (u.faction == 1 and u.stun_until > main.time and u.spell_stun_until > main.time))
 		actor.stun.position.y = height * 0.88
-		var flash := feedback.flash_strength(u.id) if flashing else 0.0
+		var flash := feedback.unit_flash(u) if feedback != null else 0.0
 		if modeled:
 			var surface := Vector3.INF
 			if main.terrain.is_land_at(point):
@@ -800,7 +807,7 @@ func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, 
 		tint = tint.lerp(effect_color("weakness"), 0.35)
 	if dead and u.bones_until < 0.0:
 		tint.a *= 1.0 - smoothstep(death_length * 0.72, death_length, clock)
-	sprite.modulate = tint.lerp(Color(1.8, 1.8, 1.8, tint.a), flash)
+	sprite.modulate = tint.lerp(Color(hurt_color, tint.a), flash)
 
 func model_phase(u: Soldier, action: String, clock: float, height: float) -> float:
 	match action:

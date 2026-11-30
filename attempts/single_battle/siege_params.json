@@ -698,7 +698,11 @@
   },
   "feedback": {
     "hurt_seconds": 0.08,
-    "hurt_interval": 0.15,
+    "hurt_interval": 0.5,
+    "hurt_strength": 0.30,
+    "hurt_color": "#fff1d6",
+    "hurt_damage_fraction": 0.15,
+    "hurt_low_hp_fraction": 0.30,
     "soul_seconds": 0.9,
     "soul_size_scale": 2.0,
     "soul_rise_scale": 1.5,
