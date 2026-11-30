@@ -2,6 +2,7 @@ extends RefCounted
 ## 固定周期感知 → 预留兵员 → 延迟出发 → 实际行军；不补伤亡、不修墙。
 
 const Map = preload("res://attempts/single_battle/siege_map.gd")
+const Soldier := preload("siege_unit.gd")
 var travel_map = Map.new()
 var history: Array = []
 var main
@@ -11,9 +12,12 @@ var threats := {}
 var decisions: Array = []
 var dispatches := 0
 var reinforcements_arrived := false
+var city_response := false
+var outpost_last_contact := {}
 
 func setup(world) -> void:
 	main = world
+	city_response = main.params.map.has("keep_passage")
 	travel_map.setup(main.params)
 	if main.params.structures.gate_auto_open:
 		travel_map.change(main.params.map.gate_rect, true, 0, "estimate_gate_access")
@@ -79,6 +83,8 @@ func tick() -> void:
 	for ghost in main.sides[0].units:
 		if ghost.alive and ghost.cave_until < 0 and perceived(ghost):
 			visible.append(ghost)
+	if city_response:
+		respond_to_city(visible)
 	var responding := {}
 	for z in main.params.map.zones:
 		var threat := 0.0
@@ -122,7 +128,7 @@ func tick() -> void:
 					count += 1
 			available[source.id] = maxi(0, count - int(source.min_garrison))
 		for u in main.sides[1].units:
-			if not main.effective_defender(u) or u.kind == "archer" or u.cave_until >= 0 or u.assigned == z.id or not u.dispatch_to.is_empty() or u.marching or main.time < u.mission_lock_until:
+			if not main.effective_defender(u) or u.kind == "archer" or not u.outpost.is_empty() or u.cave_until >= 0 or u.assigned == z.id or not u.dispatch_to.is_empty() or u.marching or main.time < u.mission_lock_until:
 				continue
 			if main.terrain.zone_at(u.nav_pos) != u.assigned:
 				continue
@@ -167,6 +173,97 @@ func tick() -> void:
 			record({"event": "ordered", "to": z.id, "units": selected, "members": members, "reason": "retake_perceived_zone" if main.zones[z.id].owner == "ghost" else "perceived_threat", "threat": snappedf(threats[z.id], 0.01), "depart_at": snappedf(main.time + float(cfg.dispatch_delay), 0.001)})
 
 
+func respond_to_city(visible: Array) -> void:
+	var terrain: Map = main.terrain
+	var interior_threats := {}
+	var attacked := {}
+	for ghost in visible:
+		if terrain.inside_city(ghost.nav_pos):
+			var zone := terrain.zone_at(ghost.nav_pos)
+			if not interior_threats.has(zone):
+				interior_threats[zone] = ghost.nav_pos
+		if ghost.structure_attack and main.phase_b.structure_rects.has(ghost.objective):
+			attacked[ghost.objective] = true
+
+	var gate_occupied := false
+	var gate_entry: Array = main.passage("main")
+	for ghost in main.nearby(gate_entry[0], float(main.params.structures.gate_safe_radius), 0):
+		if main.phase_b.visible(ghost):
+			gate_occupied = true
+			break
+	# A position just outside the gate provides a path for approaching from the flank.
+	var flank: Vector3 = gate_entry[0] + (gate_entry[0] - gate_entry[1]).normalized() * 0.65
+	var inside_alive := false
+	var guards: Array = main.sides[1].units
+	for u in guards:
+		if not main.effective_defender(u) or not u.targetable():
+			continue
+		inside_alive = inside_alive or terrain.inside_city(u.nav_pos)
+		if not u.outpost.is_empty() and sees_local_enemy(u):
+			outpost_last_contact[u.outpost] = main.time
+
+	var interior_positions: Array = interior_threats.values()
+	var support_positions := interior_positions.duplicate()
+	for id in attacked:
+		var rect: Array = main.phase_b.structure_rects[id]
+		if id == "gate" or id == "weak":
+			support_positions.append(main.passage("main" if id == "gate" else "side")[1])
+		else:
+			var center := Map.vec([int(rect[0]) + int(rect[2]) / 2, int(rect[1]) + int(rect[3]) / 2])
+			support_positions.append(terrain.nearest(center.move_toward(main.zone_point("keep"), 2.0)))
+
+	for u in guards:
+		if not main.effective_defender(u) or not u.targetable() or u.speed <= 0.0 or u.marching or not u.dispatch_to.is_empty() or main.time < u.mission_lock_until:
+			continue
+		var inside := terrain.inside_city(u.nav_pos)
+		var outpost: bool = not inside and not u.outpost.is_empty()
+		if not outpost and (not inside or support_positions.is_empty()):
+			continue
+		var points := support_positions
+		var reason := "reinforce_city"
+		if outpost:
+			var clear_for: float = main.time - float(outpost_last_contact.get(u.outpost, 0.0))
+			if inside_alive and (interior_positions.is_empty() or clear_for < float(main.params.director.outpost_clear_seconds)):
+				continue
+			if gate_occupied:
+				points = [flank]
+				reason = "flank_gate"
+			else:
+				points = interior_positions if not interior_positions.is_empty() else [gate_entry[1]]
+				reason = "outpost_relief"
+		elif sees_local_enemy(u):
+			continue
+		var point := Vector3.INF
+		var best := float(main.params.map.flow_infinity)
+		for candidate: Vector3 in points:
+			var distance := terrain.distance(u.nav_pos, candidate, false, u.kind == "cavalry")
+			if outpost and reason == "outpost_relief":
+				# The travel estimate includes a closed but safe gate that the relief can open.
+				distance = minf(distance, travel_map.distance(u.nav_pos, candidate, false, u.kind == "cavalry"))
+			if distance < best:
+				best = distance
+				point = candidate
+		if not point.is_finite() or u.distance_to(point) <= float(main.params.director.arrival_radius) or not u.change_behavior():
+			continue
+		u.marching = true
+		u.relief_point = point
+		u.anchor = point
+		u.slot = point
+		u.mission_from = u.assigned
+		u.assigned = terrain.zone_at(point)
+		u.departed_at = main.time
+		u.expected_arrival = main.time + best / u.speed
+		u.reserve = false
+		dispatches += 1
+		record({"event": "depart", "reason": reason, "unit": u.id, "kind": u.kind,
+			"from": u.mission_from, "to": u.assigned, "estimated_arrival_at": snappedf(u.expected_arrival, 0.001)})
+
+func sees_local_enemy(u: Soldier) -> bool:
+	for enemy in main.nearby(u.nav_pos, u.sight_range, 0):
+		if u.can_see_enemy(enemy):
+			return true
+	return false
+
 func unit_order(u) -> void:
 	if main.retreat_started:
 		u.retreating = true
@@ -174,7 +271,11 @@ func unit_order(u) -> void:
 		u.dispatch_at = -1
 		u.slot = main.terrain.vec(main.params.map.port)
 		return
-	if u.marching and Vector2(u.nav_pos.x - u.anchor.x, u.nav_pos.z - u.anchor.z).length() < float(main.params.director.arrival_radius):
+	var radius: float = float(main.params.director.arrival_radius)
+	if u.relief_point.is_finite() and main.terrain.inside_city(u.relief_point) != main.terrain.inside_city(u.nav_pos):
+		radius = u.arrival_radius
+	if u.marching and u.distance_to(u.anchor) < radius:
+		u.relief_point = Vector3.INF
 		u.marching = false
 		u.mission_lock_until = main.time + float(main.params.director.mission_lock_seconds)
 		u.anchor = main.terrain.nearest(u.anchor + main.formation_offset(u.id % int(main.params.director.formation_columns)))

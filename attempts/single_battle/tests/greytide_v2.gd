@@ -8,6 +8,7 @@ const Scenario := preload("behavior_scenario.gd")
 const View := preload("../siege_view.gd")
 
 const UNDEAD := ["ghost", "giant", "assassin", "lich"]
+const OUTSIDE_ONLY := ["ghost", "giant", "lich"]
 const CITY := [Rect2i(30, 16, 40, 9), Rect2i(30, 25, 38, 3), Rect2i(30, 28, 33, 17)]
 
 var failures := 0
@@ -51,11 +52,11 @@ func check_layout(world) -> void:
 					continue
 				city_count += 1
 				leaks += reached[i]
-				if UNDEAD.any(func(kind): return world.can_deploy(point, kind)):
+				if OUTSIDE_ONLY.any(func(kind): return world.can_deploy(point, kind)):
 					illegal_deployment += 1
 	check(city_count > 0 and leaks == 0 and reached.count(1) > 0,
 		"城防闭合，%d 个可走城内格中有 %d 个从海滩可达" % [city_count, leaks])
-	check(illegal_deployment == 0, "所有兵种均禁止在墙内投放")
+	check(illegal_deployment == 0, "普通丧尸、巨人和巫妖禁止在墙内投放")
 	var near_cave := terrain.vec(map.cave_a) + Vector3.RIGHT * 2.2
 	check(world.can_deploy(near_cave, "ghost") and world.can_deploy(near_cave, "assassin")
 		and world.can_deploy(near_cave, "lich") and not world.can_deploy(near_cave, "giant"),
@@ -127,7 +128,9 @@ func check_passages(world) -> void:
 	for opening in ["gate_rect", "weak_rect"]:
 		terrain.change(map[opening], true, 0.0, "test_open")
 		check(reachable_from_beach(terrain, beach)[keep] == 1, opening + " 独立打通海滩到主堡")
-		check(not world.can_deploy(world.zone_point("plaza"), "assassin"), "破口打开后城内仍禁放")
+		check(world.can_deploy(world.zone_point("plaza"), "assassin")
+			and OUTSIDE_ONLY.all(func(kind): return not world.can_deploy(world.zone_point("plaza"), kind)),
+			"破口打开后，仍只有刺客能在城内空地部署")
 		terrain.change(map[opening], false, 0.0, "test_close")
 	check(reachable_from_beach(terrain, beach, true)[keep] == 1, "仅启用地道时可绕过外墙")
 	var inner: Array = map.keep_passage

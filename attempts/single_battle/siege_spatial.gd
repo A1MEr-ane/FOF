@@ -112,7 +112,7 @@ func blocks_movement(u: Soldier, terrain: Map, slack: float) -> bool:
 	return false
 
 func blocks(u: Soldier, friend: Soldier, terrain: Map, ahead: Vector3, slack: float, low: Vector2i, high: Vector2i) -> bool:
-	if u.kind == "giant" and u.mass > friend.mass and (u.breach_heading != Vector3.ZERO or (u.enemy_visible and u.enemy_dist <= u.chase_radius)):
+	if u.kind == "giant" and u.mass > friend.mass and (u.breach_heading != Vector3.ZERO or u.crossing_passage or (u.enemy_visible and u.enemy_dist <= u.chase_radius)):
 		return false
 	var p := u.nav_pos
 	var q := friend.nav_pos
