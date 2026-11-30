@@ -35,6 +35,7 @@ const W04 = preload("res://attempts/single_battle/tests/scenarios/w04_crowd_boun
 const W05 = preload("res://attempts/single_battle/tests/scenarios/w05_shield_line.gd")
 const PATHING = preload("res://attempts/single_battle/tests/pathing_scenarios.gd")
 const WATCH_DRIVER = preload("res://attempts/single_battle/tests/watch_driver.gd")
+const SIEGE_FIXES = preload("siege_fixes_scenarios.gd")
 const FEEDBACK = preload("res://attempts/single_battle/tests/feedback_scenarios.gd")
 const ELEVATION_FIXTURE := "res://attempts/single_battle/tests/fixtures/elevation_test.json"
 const ELEVATION_CASES := ["B05", "E01", "E02", "E03", "E04", "E05", "E06"]
@@ -77,6 +78,12 @@ const TABLE := {
 	"P01": {"script": PATHING, "title": "20 名丧尸由海滩向城门推进，开阔地横向散开至少 6 格", "seconds": 10.0},
 	"P02": {"script": PATHING, "title": "守军沿墙行军，距墙不到 0.5 格的单位帧占比至多 10%", "seconds": 4.0},
 	"P03": {"script": PATHING, "title": "开阔地斜向行军，平均每秒转角低于基线的一半", "seconds": 4.0},
+	"G01": {"script": SIEGE_FIXES, "title": "海滩攻门、破口通行", "seconds": 40.0},
+	"G02": {"script": SIEGE_FIXES, "title": "偏好索敌与巨人受围", "seconds": 1.0},
+	"G03": {"script": SIEGE_FIXES, "title": "视野内就近攻击", "seconds": 0.5},
+	"G04": {"script": SIEGE_FIXES, "title": "外岗回援与门外夹击", "seconds": 10.0},
+	"G05": {"script": SIEGE_FIXES, "title": "城内空地仅允许刺客部署", "seconds": 0.0},
+	"G06": {"script": SIEGE_FIXES, "title": "三组种子的倍速结果一致", "seconds": 0.0},
 }
 
 var args := {}
@@ -151,6 +158,10 @@ func run_headless() -> void:
 
 func start_watch(id: String) -> void:
 	var info: Dictionary = TABLE[id]
+	if id in ["G02", "G03", "G04", "G05", "G06"]:
+		printerr("G02–G06 为无头场景，窗口取证使用 --capture=t114")
+		quit(2)
+		return
 	if info.script == FEEDBACK:
 		printerr("F01–F05 为无头场景，窗口预设使用 --capture=t107 或 --capture=t109")
 		quit(2)
@@ -172,4 +183,4 @@ func start_watch(id: String) -> void:
 func fixture_for(id: String) -> String:
 	if id in ELEVATION_CASES:
 		return ELEVATION_FIXTURE
-	return PATHING.MAP_FIXTURE if TABLE[id].script == PATHING else ""
+	return PATHING.MAP_FIXTURE if TABLE[id].script in [PATHING, SIEGE_FIXES] else ""

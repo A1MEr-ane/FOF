@@ -2,6 +2,7 @@
   "simulation": {
     "step": 0.03333333333333333,
     "night_seconds": 300,
+    "simulation_speed": 1.0,
     "headless_steps_per_frame": 180,
     "max_frame_steps": 240,
     "max_frame_delta": 0.25
@@ -322,6 +323,7 @@
   },
   "units": {
     "ghost": {
+      "targeting": {"vision": 6, "preference_range": 0, "preferences": []},
       "entrance_seconds": 0.4,
       "deploy_profile": {"allow_city": false, "buffer_scale": 1.0, "allow_water": false},
       "hp": 1.0,
@@ -336,6 +338,7 @@
       "reassemble_hp_fraction": 1.0
     },
     "shield": {
+      "targeting": {"vision": 6, "preference_range": 8, "preferences": ["structure_attacker"]},
       "hp": 1.0,
       "mass": 1.6,
       "speed": 1.6,
@@ -346,6 +349,7 @@
       "front_damage_scale": 0.55
     },
     "archer": {
+      "targeting": {"vision": 9, "preference_range": 10, "preferences": ["lich", "ghost"]},
       "hp": 0.6,
       "speed": 1.5,
       "damage": 0.65,
@@ -358,6 +362,7 @@
       "melee_damage": 0.5
     },
     "cavalry": {
+      "targeting": {"vision": 7, "preference_range": 10, "preferences": ["assassin", "lich"]},
       "hp": 1.3,
       "speed": 2.5,
       "damage": 1.3,
@@ -375,6 +380,7 @@
       "charge_max_seconds": 1.7
     },
     "assassin": {
+      "targeting": {"vision": 5, "preference_range": 12, "preferences": ["archer"]},
       "entrance_seconds": 0.3,
       "deploy_profile": {"allow_city": true, "buffer_scale": 1.0, "allow_water": false},
       "cost": 17.5,
@@ -391,6 +397,7 @@
       "mass": 0.8
     },
     "giant": {
+      "targeting": {"vision": 4, "preference_range": 12, "preferences": ["structure"]},
       "entrance_seconds": 1.0,
       "deploy_profile": {"allow_city": false, "buffer_scale": 2.5, "allow_water": false},
       "cost": 30,
@@ -414,6 +421,7 @@
       "mass": 4.0
     },
     "lich": {
+      "targeting": {"vision": 7, "preference_range": 8, "preferences": ["cavalry"]},
       "entrance_seconds": 0.6,
       "deploy_profile": {"allow_city": false, "buffer_scale": 1.0, "allow_water": false},
       "cost": 22.5,
@@ -581,6 +589,7 @@
     "formation_columns": 3,
     "global_perception": false,
     "perception_radius": 12.0,
+    "outpost_clear_seconds": 8.0,
     "mission_lock_seconds": 12.0
   },
   "garrisons": [
