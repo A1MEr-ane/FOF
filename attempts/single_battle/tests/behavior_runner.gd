@@ -38,6 +38,7 @@ const WATCH_DRIVER = preload("res://attempts/single_battle/tests/watch_driver.gd
 const SIEGE_FIXES = preload("siege_fixes_scenarios.gd")
 const FEEDBACK = preload("res://attempts/single_battle/tests/feedback_scenarios.gd")
 const JITTER = preload("jitter_scenarios.gd")
+const STROBE = preload("strobe_scenarios.gd")
 const ELEVATION_FIXTURE := "res://attempts/single_battle/tests/fixtures/elevation_test.json"
 const ELEVATION_CASES := ["B05", "E01", "E02", "E03", "E04", "E05", "E06"]
 
@@ -74,8 +75,8 @@ const TABLE := {
 	"F01": {"script": FEEDBACK, "title": "反馈开关不改变三个种子的完整战斗结果", "seconds": 0.0},
 	"F02": {"script": FEEDBACK, "title": "同一步 200 次死亡时粒子池遵守上限并全部回收", "seconds": 0.0},
 	"F03": {"script": FEEDBACK, "title": "城门与可破墙分级，破口震动不影响逻辑镜头", "seconds": 0.0},
-	"F04": {"script": FEEDBACK, "title": "普通小伤不闪白，重击、低血量、倒地和击飞共用 0.5 秒节流", "seconds": 0.0},
-	"F05": {"script": FEEDBACK, "title": "固定种子混战中一秒闪白至少三次的单位占比不超过 5%", "seconds": 0.0},
+	"F04": {"script": FEEDBACK, "title": "普通小伤不变色，重击、低血量、倒地和击飞共用 0.5 秒节流", "seconds": 0.0},
+	"F05": {"script": FEEDBACK, "title": "固定种子混战中一秒变色至少三次的单位占比不超过 5%", "seconds": 0.0},
 	"P01": {"script": PATHING, "title": "20 名丧尸由海滩向城门推进，开阔地横向散开至少 6 格", "seconds": 10.0},
 	"P02": {"script": PATHING, "title": "守军沿墙行军，距墙不到 0.5 格的单位帧占比至多 10%", "seconds": 4.0},
 	"P03": {"script": PATHING, "title": "开阔地斜向行军，平均每秒转角低于基线的一半", "seconds": 4.0},
@@ -93,6 +94,10 @@ const TABLE := {
 	"J03": {"script": JITTER, "title": "城门前模型转身，半秒内同目标无大角度折返", "seconds": 10.0},
 	"J04": {"script": JITTER, "title": "100 单位走坡道、台阶与桥面，逐帧足底离地误差", "seconds": 10.0},
 	"J05": {"script": JITTER, "title": "两列各 20 人在开阔地接敌，五秒后混战宽度与参与率", "seconds": 18.0},
+	"K01": {"script": STROBE, "title": "200 单位混战十秒逐帧取样，屏幕平均亮度跳变率 ≤ 0.5 次/秒", "seconds": 10.0},
+	"K02": {"script": STROBE, "title": "同帧受击变色至多 24 个单位，变色不提亮", "seconds": 0.0},
+	"K03": {"script": STROBE, "title": "开战 0、1、5、20 秒，冥火足够的四张卡完整显示", "seconds": 20.0},
+	"K04": {"script": STROBE, "title": "部署卡消耗四舍五入为整数，实际消耗保持原值", "seconds": 0.0},
 }
 
 var args := {}
@@ -136,6 +141,19 @@ func run() -> void:
 			printerr("未知场景: " + id)
 			quit(2)
 			return
+	if args.has("render-k01"):
+		if DisplayServer.get_name() == "headless" or selected != ["K01"]:
+			printerr("--render-k01 需要窗口渲染，并且只运行 --scenario=K01")
+			quit(2)
+			return
+		var scenario := STROBE.new()
+		scenario.configure("K01", TABLE.K01.title, TABLE.K01.seconds, args)
+		await scenario.run_rendered(root)
+		scenario.print_result()
+		var passed := scenario.failures.is_empty()
+		scenario.dispose()
+		quit(0 if passed else 1)
+		return
 	if args.has("watch"):
 		if selected.size() != 1:
 			printerr("--watch 一次只能回放一个场景，请用 --scenario=Bxx。")
@@ -173,6 +191,10 @@ func start_watch(id: String) -> void:
 		return
 	if info.script == FEEDBACK:
 		printerr("F01–F05 为无头场景，窗口预设使用 --capture=t107 或 --capture=t109")
+		quit(2)
+		return
+	if info.script == STROBE:
+		printerr("K01–K04 的窗口取证使用 --capture=t117，亮度检查使用 --scenario=K01 --render-k01")
 		quit(2)
 		return
 	var scenario = info.script.new()

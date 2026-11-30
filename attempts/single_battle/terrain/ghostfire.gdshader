@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, cull_disabled, blend_add, depth_draw_never;
+render_mode unshaded, cull_disabled, blend_mix, depth_draw_never;
 
 uniform float daylight = 0.0;
 
@@ -19,7 +19,7 @@ void fragment() {
 	vec2 ember = p - vec2(0.19, -0.48);
 	float spark = 1.0 - smoothstep(0.025, 0.074, abs(ember.x) + abs(ember.y));
 	float strength = halo + flame * 0.66 + spark * 0.54;
-	vec3 cyan = mix(vec3(0.055, 0.88, 0.63), vec3(0.60, 1.0, 0.82), heart);
+	vec3 cyan = mix(vec3(0.055, 0.78, 0.56), vec3(0.48, 0.83, 0.69), heart);
 	ALBEDO = OUTPUT_IS_SRGB ? cyan : pow(cyan, vec3(2.2));
-	ALPHA = strength * mix(1.0, 0.68, daylight);
+	ALPHA = clamp(strength * mix(1.0, 0.68, daylight), 0.0, 1.0);
 }

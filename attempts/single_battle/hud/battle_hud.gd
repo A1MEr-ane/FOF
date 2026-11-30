@@ -127,11 +127,10 @@ func setup(motion: Dictionary, roster: Array, prices: Dictionary, toggle_speed: 
 		var image := Image.load_from_file(path)
 		var card := Card.new()
 		card_row.add_child(card)
-		card.setup(entry[1], String.num(prices[kind], 2), image, theme.default_font, bold, settings)
+		card.setup(entry[1], str(roundi(float(prices[kind]))), image, theme.default_font, bold, settings)
 		card.name = id.capitalize()
 		card.tooltip_text = "%s · %s  [%d]" % [entry[1], entry[2], i + 1]
 		card.position.x = i * (float(settings.card_size[0]) + CARD_GAP)
-		card.enter(i * float(settings.stagger_seconds))
 		cards[kind] = card
 
 	speed_button = Button.new()

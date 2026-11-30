@@ -5,6 +5,7 @@ const Camera := preload("../camera/battle_camera.gd")
 const Field := preload("../painted_field.gd")
 const Fx := preload("../units3d/feedback_fx.gd")
 const Sprites := preload("../battle_sprites.gd")
+const View := preload("../siege_view.gd")
 const MELEE_SEED := 7
 const MELEE_SECONDS := 10.0
 const MELEE_FOCUS := Vector3(29.5, 0.0, 31.8)
@@ -28,13 +29,14 @@ func run_headless() -> Array:
 func attach_feedback() -> void:
 	# The production view skips FX on headless. Exercise the same subscribers and
 	# pool explicitly here, with dummy rendering and no viewport readback.
+	var view_params := View.load_view_params(w.params)
 	field = Field.new()
 	w.add_child(field)
 	field.world = w
-	field.setup_damage()
+	field.setup_damage(view_params.feedback)
 	fx = Fx.new()
 	w.add_child(fx)
-	fx.setup(w, sprites.sample_tiles, field.display_position)
+	fx.setup(w, sprites.sample_tiles, field.display_position, view_params)
 	field.structure_hit.connect(fx.structure_hit)
 	field.structure_breached.connect(fx.structure_breached)
 
@@ -165,42 +167,42 @@ func check_hits() -> void:
 	heavy.damage = 0.15 * max_hp
 	giant.deal_damage(chip)
 	check(w.hooks.counts.get("hurt", 0) == 1 and not fx.hits.has(giant.id) and fx.unit_flash(giant) == 0.0,
-		"普通小伤触发受击事件，但不闪白也不开始节流")
+		"普通小伤触发受击事件，但不变色也不开始节流")
 	giant.deal_damage(heavy)
 	var peak := fx.unit_flash(giant)
-	check(is_equal_approx(peak, 0.30), "15% 最大血量的命中必须立即达到 0.30 强度")
+	check(is_equal_approx(peak, 0.25), "15% 最大血量的命中必须立即达到 0.25 强度")
 	fx.advance(0.02)
 	var first_decay := fx.unit_flash(giant)
 	fx.advance(0.02)
 	check(peak > first_decay and first_decay > fx.unit_flash(giant) and fx.unit_flash(giant) > 0.0,
-		"闪白从命中瞬间开始连续衰减")
+		"变色从命中瞬间开始连续衰减")
 	giant.deal_damage(heavy)
 	fx.advance(0.45)
 	giant.deal_damage(heavy)
 	check(w.hooks.counts.get("hurt", 0) == 4 and fx.hits.get(giant.id) == 0.0 and fx.unit_flash(giant) == 0.0,
-		"0.5 秒内三次重击只允许首次闪白")
+		"0.5 秒内三次重击只允许首次变色")
 	fx.advance(0.01)
 	giant.deal_damage(heavy)
-	check(is_equal_approx(fx.unit_flash(giant), peak), "满 0.5 秒后重击可再次闪白")
+	check(is_equal_approx(fx.unit_flash(giant), peak), "满 0.5 秒后重击可再次变色")
 
 	var wounded = add("giant", 0, Vector3(30.5, 0, 30.5), "coast")
 	wounded.hp = max_hp * 0.30 + 0.005
 	wounded.deal_damage(chip)
-	check(is_equal_approx(fx.unit_flash(wounded), peak), "小伤使剩余血量低于 30% 时也闪白")
+	check(is_equal_approx(fx.unit_flash(wounded), peak), "小伤使剩余血量低于 30% 时也变色")
 	var toppled = add("giant", 0, Vector3(32.5, 0, 30.5), "coast")
 	var knockdown := chip.duplicate()
 	knockdown.stun = 20.0
 	toppled.deal_damage(knockdown)
-	check(toppled.down_until > w.time and is_equal_approx(fx.unit_flash(toppled), peak), "小伤造成倒地时也闪白")
+	check(toppled.down_until > w.time and is_equal_approx(fx.unit_flash(toppled), peak), "小伤造成倒地时也变色")
 	var launched = add("giant", 0, Vector3(34.5, 0, 30.5), "coast")
 	launched.deal_damage(chip)
 	launched.begin_fall(Vector3.ZERO)
-	check(is_equal_approx(fx.unit_flash(launched), peak), "没有新受击事件的击飞也会闪白")
+	check(is_equal_approx(fx.unit_flash(launched), peak), "没有新受击事件的击飞也会变色")
 	fx.advance(0.6)
-	check(fx.unit_flash(launched) == 0.0, "同一次击飞只闪一次")
+	check(fx.unit_flash(launched) == 0.0, "同一次击飞只变色一次")
 	fx.config.hurt_seconds = 0.0
 	giant.deal_damage(heavy)
-	check(fx.unit_flash(giant) == 0.0 and fx.hits.is_empty(), "时长为零时关闭闪白")
+	check(fx.unit_flash(giant) == 0.0 and fx.hits.is_empty(), "时长为零时关闭变色")
 
 
 func build_melee() -> void:
@@ -249,7 +251,7 @@ func check_melee_flash_rate() -> void:
 				starts.pop_front()
 	var hurt_count: int = w.hooks.counts.get("hurt", 0)
 	var fraction: float = float(excessive.size()) / w.units.size()
-	check(hurt_count >= 20 and flashing_factions.size() == 2, "混战必须覆盖至少 20 次真实受击和双方闪白")
-	check(fraction <= 0.05, "任意一秒内闪白 ≥ 3 次的单位占比须 ≤ 5%")
-	note("seed %d · %d 单位，%d 次受击，%d 次闪白；一秒内 ≥ 3 次 %d/%d (%.2f%%)" % [
+	check(hurt_count >= 20 and flashing_factions.size() == 2, "混战必须覆盖至少 20 次真实受击和双方变色")
+	check(fraction <= 0.05, "任意一秒内变色 ≥ 3 次的单位占比须 ≤ 5%")
+	note("seed %d · %d 单位，%d 次受击，%d 次变色；一秒内 ≥ 3 次 %d/%d (%.2f%%)" % [
 		MELEE_SEED, w.units.size(), hurt_count, total_flashes, excessive.size(), w.units.size(), fraction * 100.0])
