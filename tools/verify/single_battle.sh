@@ -24,6 +24,7 @@ import tempfile
 
 root, godot, runner = sys.argv[1:]
 scene = 'res://attempts/single_battle/main.tscn'
+legacy = '--terrain=res://attempts/single_battle/map_style/grey_tide.json'
 prefix = b'SINGLE_BATTLE '
 
 
@@ -55,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
     if b'T86 SUMMARY: 37 passed, 0 failed, 37 total' not in behavior:
         sys.exit('SINGLE BATTLE FAIL: behavior summary missing or incomplete')
 
-    presentation = run(logs, 'presentation', '--script', 'res://attempts/single_battle/tests/presentation.gd')
+    presentation = run(logs, 'presentation', '--script', 'res://attempts/single_battle/tests/presentation.gd', '--', legacy)
     summary_sign = b'T90 PRESENTATION: 0 failures'
     summary = [line for line in presentation if line.startswith(summary_sign)]
     if len(summary) != 1:
@@ -67,10 +68,17 @@ with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
     print(map_checks[0].decode())
 
     water = run(logs, 'water-profile', '--script', 'res://attempts/single_battle/tests/presentation.gd',
-                '--', '--test-water-deploy', '--params=res://attempts/single_battle/tests/water_deploy_profile.json')
+                '--', legacy, '--test-water-deploy', '--params=res://attempts/single_battle/tests/water_deploy_profile.json')
     if b'T98 WATER PROFILE: 0 failures' not in water:
         sys.exit('SINGLE BATTLE FAIL: water profile summary missing')
     print('T98 WATER PROFILE: 0 failures')
+
+    greytide = run(logs, 'greytide-v2', '--script', 'res://attempts/single_battle/tests/greytide_v2.gd')
+    if b'T113 GREY TIDE: 0 failures' not in greytide or sum(line.startswith(b'T113 TIME ') for line in greytide) != 7:
+        sys.exit('SINGLE BATTLE FAIL: Grey Tide v2 closure or timing results missing')
+    for line in greytide:
+        if line.startswith(b'T113 '):
+            print(line.decode())
 
     replay_args = ('--', '--strategy=mixed', '--seed=7')
     outputs = [

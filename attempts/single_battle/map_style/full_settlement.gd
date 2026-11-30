@@ -23,6 +23,8 @@ var _breakables := {}
 var _boat: Node3D
 var _mooring: Vector3
 var _material := StandardMaterial3D.new()
+var _wall_decks: Array[Rect2] = []
+var _harbor_deck := Rect2()
 
 
 func install_map(parent: Node3D, map: Dictionary, breakable_walls: Array) -> void:
@@ -43,6 +45,8 @@ func install_map(parent: Node3D, map: Dictionary, breakable_walls: Array) -> voi
 			_wall_with_openings(rect, openings)
 		elif entry in map.corner_towers:
 			_round_tower(rect, 2.15, INDIGO, false)
+		elif entry in map.get("inner_wall_rects", []):
+			_box(_foot(rect.get_center()), Vector3(rect.size.x, 0.72, rect.size.y), STONE_LILAC, 0.12)
 		elif keep.encloses(rect):
 			if rect.size.x > rect.size.y:
 				_roofed_building(rect, ROOF_WINE, true)
@@ -51,13 +55,30 @@ func install_map(parent: Node3D, map: Dictionary, breakable_walls: Array) -> voi
 		elif rect.size == Vector2(3, 2) and rect.position.x < 14.0 and rect.position.y < 30.0:
 			_tower(rect, 1.36, INDIGO)
 		else:
-			var barracks := rect.position.x > 35.0 or rect.position.x < 23.0 and rect.position.y < 22.0
+			var barracks: bool = (entry == map.barracks_rect or entry in map.warehouse_rects) if map.has("barracks_rect") else (
+				rect.position.x > 35.0 or rect.position.x < 23.0 and rect.position.y < 22.0)
 			_roofed_building(rect, ROOF_GOLD if barracks else ROOF_CLAY)
-	_water_gate(rect_from(map.water_gate))
+	if map.has("water_gate"):
+		_water_gate(rect_from(map.water_gate))
 	_finish_batch(parent, "FortificationsAndRoofs")
 
 	_watch_rect = rect_from(map.archer_platform)
 	watch_position = _watch_platform(_watch_rect)
+	if map.has("bridge_rect"):
+		_bridge(rect_from(map.bridge_rect))
+		_harbor_deck = rect_from(map.harbor_tower)
+		var tower := _foot(_harbor_deck.get_center())
+		var span := _harbor_deck.size
+		_box(tower, Vector3(span.x, 1.85, span.y), STONE_SHADOW, 0.14)
+		_box(tower + Vector3.UP * 1.72, Vector3(span.x + 0.18, 0.25, span.y + 0.18), STONE_LILAC, 0.09)
+		_parapet(tower + Vector3.UP * 1.89, span, true)
+		_flag(tower + Vector3.UP * 1.93, 0.75, 1.15, INDIGO)
+		for entry: Array in map.wall_archer_platforms:
+			var deck := rect_from(entry)
+			_wall_decks.append(deck)
+			var foot := _foot(deck.get_center())
+			_box(foot, Vector3(deck.size.x, 1.22, deck.size.y), STONE_SHADOW, 0.11)
+			_box(foot + Vector3.UP * 1.20, Vector3(deck.size.x, 0.08, deck.size.y), PAVING, 0.053)
 	_keep_court(rect_from(map.keep_courtyard))
 	_finish_batch(parent, "OpenBattlePositions")
 
@@ -80,7 +101,8 @@ func sync(world) -> void:
 	_gate_ruins.visible = world.terrain.gate_broken
 	_breakables.weak_wall.visible = not world.terrain.weak_broken
 	for id in world.phase_b.walls:
-		_breakables[id].visible = not world.phase_b.walls[id].broken
+		if _breakables.has(id):
+			_breakables[id].visible = not world.phase_b.walls[id].broken
 	if world.retreat_started:
 		var duration := float(world.params.retreat.boat_sail_seconds)
 		var sailing := clampf(world.time - world.boat_depart_at, 0.0, duration)
@@ -88,6 +110,12 @@ func sync(world) -> void:
 
 
 func deck_lift(point: Vector3) -> float:
+	var foot := Vector2(point.x, point.z)
+	if _harbor_deck.has_point(foot):
+		return 1.97
+	for deck in _wall_decks:
+		if deck.has_point(foot):
+			return 1.28
 	var rect := _watch_rect
 	if point.x < rect.position.x or point.x >= rect.end.x or point.z < rect.position.y:
 		return 0.0
@@ -140,13 +168,14 @@ func _wall_with_openings(rect: Rect2, openings: Array) -> void:
 func _fortification(rect: Rect2, fractured: bool) -> void:
 	var along_x := rect.size.x >= rect.size.y
 	var length := maxf(rect.size.x, rect.size.y)
+	var thickness := minf(rect.size.x, rect.size.y)
 	var yaw := 0.0 if along_x else -PI * 0.5
 	var at := _foot(rect.get_center())
 	var axes := Basis(Vector3.UP, yaw)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(rect.position.x * 139 + rect.position.y * 271) + 111
 	var stone := STONE_LILAC.darkened(0.15 if fractured else 0.0)
-	_box(at, Vector3(length, 1.27, 0.86), STONE_SHADOW, 0.074, yaw)
+	_box(at, Vector3(length, 1.27, thickness - 0.14), STONE_SHADOW, 0.074, yaw)
 	for row in 3:
 		var x := -length * 0.5
 		while x < length * 0.5 - 0.025:
@@ -156,7 +185,7 @@ func _fortification(rect: Rect2, fractured: bool) -> void:
 			var y := row * 0.41 + rng.randf_range(-0.018, 0.018)
 			var color := stone.lerp(Color("#c9c1c8"), rng.randf_range(0.02, 0.35))
 			_box(at + axes * Vector3(x + width * 0.5, y, rng.randf_range(-0.018, 0.018)),
-				Vector3(width - 0.017, rng.randf_range(0.40, 0.43), 0.98 if row == 0 else 0.96),
+				Vector3(width - 0.017, rng.randf_range(0.40, 0.43), thickness - (0.02 if row == 0 else 0.04)),
 				color, rng.randf_range(0.049, 0.069), yaw)
 			x += width
 	var count := maxi(1, roundi(length / 0.86))
@@ -166,7 +195,7 @@ func _fortification(rect: Rect2, fractured: bool) -> void:
 		var worn := fractured and block % 2 == 0
 		for side: float in [-1.0, 1.0]:
 			var top := stone.lightened(rng.randf_range(0.06, 0.15))
-			_box(at + axes * Vector3(x + rng.randf_range(-0.041, 0.041), 1.22, side * 0.265),
+			_box(at + axes * Vector3(x + rng.randf_range(-0.041, 0.041), 1.22, side * (thickness * 0.5 - 0.235)),
 				Vector3(stride * 0.70, 0.22 if worn else rng.randf_range(0.35, 0.42), 0.46), top, 0.098, yaw)
 		_land.shadow(at + axes * Vector3(x, 0, -0.38), Vector2(0.88, 0.93), 0.64)
 	if fractured:
@@ -441,6 +470,14 @@ func _add_supplies(dressing: Dressing, map: Dictionary) -> void:
 	var court := rect_from(map.keep_courtyard)
 	for side in [-1.0, 1.0]:
 		dressing.place("Bench", court.get_center() + Vector2(side * 3.96, 0.57), 1.0)
+	if map.has("dock_rect"):
+		var dock := rect_from(map.dock_rect)
+		dressing.place("Crate", dock.position + Vector2(1.3, 2.8), 0.64)
+		dressing.place("Barrel", dock.end - Vector2(1.2, 2.4), 0.73)
+		var brazier := cell_center(map.barracks_anchor) + Vector2(1.5, 0.4)
+		dressing.place("Brazier", brazier, 0.71)
+		_land.lantern(_foot(brazier), Vector2(1.29, 1.10), 0.85)
+		return
 	var quay := cell_center(map.port) + Vector2(1.52, 0.84)
 	for point in [Vector2(5.7, 39.4), Vector2(19.1, 27.14), Vector2(36.52, 23.47),
 			Vector2(41.16, 18.65), Vector2(25.57, 10.3), Vector2(37.2, 12.69), Vector2(34.12, 22.93), quay]:
@@ -455,6 +492,20 @@ func _add_supplies(dressing: Dressing, map: Dictionary) -> void:
 
 
 func _harbor_quay(map: Dictionary, parent: Node3D) -> void:
+	if map.has("dock_rect"):
+		var dock := rect_from(map.dock_rect)
+		var center := _foot(dock.get_center())
+		_box(center + Vector3.DOWN * 0.26, Vector3(dock.size.x, 0.33, dock.size.y), STONE_SHADOW, 0.12)
+		for z in int(dock.size.y):
+			var row := _foot(Vector2(dock.get_center().x, dock.position.y + z + 0.5))
+			_box(row, Vector3(dock.size.x, 0.07, 0.97), PAVING.darkened(0.10 * absf(sin(z * 1.81))), 0.034)
+			if z % 3 == 0:
+				_box(row + Vector3.RIGHT * (dock.size.x * 0.5 - 0.18), Vector3(0.23, 0.30, 0.25), WOOD_DARK, 0.045)
+		_finish_batch(parent, "GarrisonQuay")
+		_skiff(cell_center(map.boat), 0.0, INDIGO)
+		_boat = _finish_batch(parent, "GarrisonSkiff")
+		_mooring = _boat.position
+		return
 	var at := _foot(cell_center(map.port) + Vector2(1.47, 0))
 	_box(at + Vector3.DOWN * 0.19, Vector3(3.68, 0.25, 2.20), STONE_SHADOW, 0.11)
 	_box(at + Vector3.UP * 0.01, Vector3(3.68, 0.13, 2.20), PAVING, 0.058)
@@ -471,6 +522,18 @@ func _harbor_quay(map: Dictionary, parent: Node3D) -> void:
 	_mooring = _boat.position
 	_skiff(anchor + Vector2(1.00, 2.37), -0.32, WINE)
 	_finish_batch(parent, "ReserveSkiff")
+
+func _bridge(rect: Rect2) -> void:
+	var at := _foot(rect.get_center())
+	_box(at + Vector3.DOWN * 0.16, Vector3(rect.size.x + 0.28, 0.19, rect.size.y), WOOD_DARK, 0.062)
+	for plank in int(rect.size.x * 3):
+		var x := rect.position.x + (plank + 0.5) / 3.0
+		_box(Vector3(x, at.y, at.z), Vector3(0.31, 0.065, rect.size.y), OAK.lightened(0.08 * sin(plank * 1.62)), 0.038)
+	for side: float in [-1.0, 1.0]:
+		var edge := at + Vector3(0, 0.38, side * (rect.size.y * 0.5 - 0.10))
+		_box(edge, Vector3(rect.size.x, 0.12, 0.13), WOOD_DARK, 0.038)
+		for x: float in [-0.39, 0.0, 0.39]:
+			_box(edge + Vector3(x * rect.size.x, -0.35, 0), Vector3(0.17, 0.51, 0.19), OAK, 0.052)
 
 
 func _skiff(anchor: Vector2, yaw: float, trim: Color) -> void:

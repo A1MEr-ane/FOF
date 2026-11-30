@@ -143,7 +143,7 @@ func _ready() -> void:
 	if not validate_params():
 		return
 	seed_value = int(args.get("seed", "7"))
-	var default_strategy := "mixed" if headless else "main_gate" if args.get("capture") == "t105" else "manual"
+	var default_strategy := "mixed" if headless or args.get("capture") == "t113" else "main_gate" if args.get("capture") == "t105" else "manual"
 	strategy = args.get("strategy", default_strategy)
 	if strategy in ["assassin_first", "giant_breach", "prep_control"] and not params.get("phase_b", {}).get("enabled", false):
 		fail("准备策略需要开启 phase_b")
@@ -174,7 +174,7 @@ func _ready() -> void:
 			var u = spawn(group.kind, 1, terrain.vec(group.anchor) + formation_offset(n, int(group.count)), group.zone, group.get("victory_eligible", true))
 			u.reserve = group.get("reserve", false)
 	phase_b.sample_peaks()
-	map_metrics = Metrics.describe(self)
+	map_metrics = describe_map()
 	director.setup(self)
 	if strategy != "manual":
 		bot = Bot.new()
@@ -183,6 +183,24 @@ func _ready() -> void:
 		view = View.new()
 		add_child(view)
 		view.setup(self)
+
+func describe_map() -> Dictionary:
+	var intents: Dictionary = params.map.routes
+	if not params.map.has("keep_passage"):
+		return Metrics.describe(self)
+	# 统计探针补齐缺口两侧和最终目的地，战斗只保留缺口意图。
+	var probes := {}
+	var keep: Vector3 = zone_point("keep")
+	var destination := [floori(keep.x), floori(keep.z)]
+	for route in intents:
+		probes[route] = []
+		for p in passage(route):
+			probes[route].append([floori(p.x), floori(p.z)])
+		probes[route].append(destination)
+	params.map.routes = probes
+	var metrics := Metrics.describe(self)
+	params.map.routes = intents
+	return metrics
 
 func merge_params(base: Dictionary, override: Dictionary) -> void:
 	for key in override:
@@ -682,7 +700,9 @@ func ghost_order(u: Soldier) -> void:
 	if not valid_route(u, u.route):
 		u.route = choose_route(u, false)
 		u.stage = 0
-	if phase_b.special_order(u):
+	var inside := terrain.inside_city(u.nav_pos)
+	var approaching_tunnel: bool = params.map.has("keep_passage") and u.route == "cave" and not inside
+	if not approaching_tunnel and phase_b.special_order(u):
 		u.cave_queued_at = -1.0
 		return
 	if not params.map.routes.has(u.route):
@@ -700,7 +720,6 @@ func ghost_order(u: Soldier) -> void:
 		return
 	var revision := terrain.topology_events.size()
 	update_route_plan(u, revision)
-	var inside := terrain.zone_at(u.nav_pos) in ["plaza", "keep"]
 	if u.stage >= 2 or inside:
 		u.stage = 2
 		u.cave_queued_at = -1.0
@@ -745,7 +764,7 @@ func update_route_plan(u: Soldier, revision: int) -> void:
 	u.route_entrance = entry[0]
 	u.route_exit = entry[1]
 	var route: Array = params.map.routes[u.route]
-	var destination: Vector3 = terrain.nearest(terrain.vec(route[-1])) if not route.is_empty() else zone_point("keep")
+	var destination: Vector3 = zone_point("keep") if params.map.has("keep_passage") or route.is_empty() else terrain.nearest(terrain.vec(route[-1]))
 	var forward := destination - entry[0]
 	forward.y = 0.0
 	forward = forward.normalized()
@@ -1052,7 +1071,8 @@ func stage_defender_at_gate(u) -> void:
 func update_gate() -> void:
 	if retreat_started or terrain.gate_broken or not params.structures.gate_auto_open:
 		return
-	var center := Vector3(float(params.map.gate_rect[0]) + float(params.map.gate_rect[2]) * 0.5, 0, float(params.map.gate_rect[1]) + 0.5)
+	var gate: Array = params.map.gate_rect
+	var center := Vector3(float(gate[0]) + float(gate[2]) * 0.5, 0, float(gate[1]) + float(gate[3]) * 0.5)
 	var want := false
 	for u in nearby(center, float(params.director.gate_trigger_radius), 1):
 		if u.marching:

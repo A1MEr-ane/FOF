@@ -73,10 +73,11 @@ func setup(main) -> void:
 		ground_mesh = imported.get_node("Coast, slopes and roads")
 		water_mesh = imported.get_node("Tide and surf")
 	build_banners()
-	if world.capture_mode and world.args.get("capture") == "t111":
+	if world.capture_mode and world.args.get("capture") in ["t111", "t113"]:
 		world.capture_mode = false
 		world.set_process(false)
-		var capture = load("res://attempts/single_battle/tests/map_capture.gd").new()
+		var script := "greytide_capture" if world.args.capture == "t113" else "map_capture"
+		var capture = load("res://attempts/single_battle/tests/" + script + ".gd").new()
 		add_child(capture)
 		capture.call_deferred("run", world)
 
@@ -114,7 +115,8 @@ func build_fallback() -> void:
 		var rect: Array = cfg.gate_rect if id == "gate" else cfg.weak_rect
 		structures[id] = wall(rect, Color("#665347") if id == "gate" else Color("#776c62"), id)
 	for id in world.phase_b.walls:
-		structures[id] = wall(world.phase_b.walls[id].rect, Color("#75716b"), id)
+		if not structures.has(id):
+			structures[id] = wall(world.phase_b.walls[id].rect, Color("#75716b"), id)
 	var wall_body := Ink.new()
 	var has_wall := false
 	for rect in cfg.wall_rects:
@@ -382,7 +384,7 @@ func build_damage_marks(id: String, marks: DamageMarks, thickness: float, materi
 		var normal := marks.normal * side
 		var offset := thickness * 0.5 + 0.012
 		if grey_tide != null:
-			offset = 0.51 if not is_gate else 0.337 if side > 0.0 else -0.023
+			offset = thickness * 0.5 + 0.01 if not is_gate else 0.337 if side > 0.0 else -0.023
 		var face := marks.center + normal * offset
 		var x := marks.tangent * marks.width
 		var y := Vector3.UP * height
