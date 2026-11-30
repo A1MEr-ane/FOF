@@ -62,14 +62,13 @@ func run() -> void:
 		printerr("T107 feedback stress requires feedback to be enabled")
 		quit(2)
 		return
-	var corpses = world.view.corpses
+	var blood = world.view.blood
 	if stress:
-		# Fill the corpse batches without removing any of the 300 combatants.
-		for i in int(corpses.config.limit):
-			var unit = world.units[i]
-			var point: Vector3 = world.view.field.display_position(unit.nav_pos)
-			corpses.record(-i - 1, unit.kind, unit.faction, point, unit.facing,
-				float(world.params.view.sprite_heights[unit.kind]), world.time, 0.0)
+		# Fill the ground batch without removing any of the 300 combatants.
+		for point: Vector3 in points:
+			blood.record(point, world.time)
+			if blood.waiting.size() == int(blood.config.limit):
+				break
 	await process_frame
 	var warmup := Time.get_ticks_usec()
 	while Time.get_ticks_usec() - warmup < WARMUP_USEC:
@@ -77,7 +76,7 @@ func run() -> void:
 	var frames := 0
 	var minimum_visible := UNIT_COUNT
 	var minimum_modeled := UNIT_COUNT
-	var minimum_corpses := int(corpses.config.limit)
+	var minimum_blood := int(blood.config.limit)
 	var started := Time.get_ticks_usec()
 	var next_burst := started
 	var unit_index := 0
@@ -95,7 +94,7 @@ func run() -> void:
 		frames += 1
 		minimum_visible = mini(minimum_visible, world.view.actors.size())
 		minimum_modeled = mini(minimum_modeled, world.view.units3d.visible_count if world.view.units3d != null else 0)
-		minimum_corpses = mini(minimum_corpses, corpses.visible_bodies.size())
+		minimum_blood = mini(minimum_blood, blood.batch.visible_instance_count)
 	var seconds := float(Time.get_ticks_usec() - started) / 1_000_000.0
 	var fps := frames / seconds
 	print("T105 FPS: %.2f avg, %d frames in %.2fs, %d units, %d minimum actors, %d minimum 3D models, %s, %s, %s" % [
@@ -104,10 +103,10 @@ func run() -> void:
 	if feedback != null:
 		print("T107 FEEDBACK: enabled, stress=%s, peak=%d/%d" % [stress, feedback.peak_count, int(feedback.config.particle_limit)])
 	var rendered_expected_mode := minimum_modeled == 0 if sprites else minimum_modeled >= needed
-	var corpses_full := not stress or minimum_corpses == int(corpses.config.limit)
+	var blood_full := not stress or minimum_blood == int(blood.config.limit)
 	if stress:
-		print("T115 CORPSES: %d minimum / %d limit" % [minimum_corpses, int(corpses.config.limit)])
-	quit(0 if fps >= MIN_FPS and minimum_visible == UNIT_COUNT and rendered_expected_mode and corpses_full else 1)
+		print("T118 BLOOD: %d minimum / %d limit" % [minimum_blood, int(blood.config.limit)])
+	quit(0 if fps >= MIN_FPS and minimum_visible == UNIT_COUNT and rendered_expected_mode and blood_full else 1)
 
 
 func measure_simulation(world) -> void:

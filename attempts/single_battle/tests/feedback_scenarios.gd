@@ -97,7 +97,7 @@ func check_pool() -> void:
 	check(fx.active.front().origin.x >= 28.5 + (200 - limit) * 0.01 - 0.001,
 		"池满后必须先替换最旧的粒子")
 	var oldest := fx.active.front() as Fx.Particle
-	check(oldest.sprite.render_priority > dust_priority, "魂火须绘制在战斗尘土之上")
+	check(oldest.sprite.render_priority > dust_priority, "死亡尘土须绘制在战斗尘土之上")
 	for i in 180:
 		fx.advance(1.0 / 60.0)
 		var visible := 0
@@ -109,7 +109,7 @@ func check_pool() -> void:
 	note("同帧死亡 200，活跃节点峰值 %d/%d，3 秒后剩余 %d" % [fx.peak_count, limit, fx.active.size()])
 	var reused_dust := fx.begin_battle_dust(43)
 	check(reused_dust == oldest and reused_dust.sprite.render_priority == dust_priority,
-		"魂火槽位复用为战斗尘土时须恢复原绘制顺序")
+		"死亡粒子的槽位复用为战斗尘土时须恢复原绘制顺序")
 	fx.end_battle_dust(reused_dust, 43)
 
 

@@ -1,6 +1,7 @@
 extends "res://attempts/single_battle/style_frame/coast.gd"
 ## Reuses the painted stone, timber, roofs and vegetation from the landing sample.
 
+const Occlusion := preload("../camera/building_occlusion.gd")
 const ASH := Color("#766f62")
 const SLATE := Color("#4c5c66")
 const GOLD := Color("#ae8a53")
@@ -27,19 +28,27 @@ func build_static(parent: Node3D) -> void:
 	_ink = Ink.new()
 	for span in [[14.52, 26.0], [33.0, 48.10]]:
 		var width: float = span[1] - span[0]
-		_masonry(Vector3((span[0] + span[1]) * 0.5, 0.3, 28.52), width, 2.5, true)
+		var count := ceili(width / 6.0)
+		var length := width / count
+		for j in count:
+			_masonry(Vector3(span[0] + (j + 0.5) * length, 0.3, 28.52), length, 2.5, true)
+			finish_occluder(parent, "WallSegment")
 	for span in [[14.18, 19.68, 0.3], [19.68, 20.0, 2.65], [22.0, 23.0, 2.65], [26.0, 29.0, 2.65]]:
 		var width: float = span[1] - span[0]
 		_masonry(Vector3(14.53, span[2], (span[0] + span[1]) * 0.5), width, 2.15, false)
+		finish_occluder(parent, "WallSegment")
 	for item in [[16.25, -0.06, 29.35, 1.36, 3.45], [46.55, -0.06, 29.38, 1.28, 3.45],
 			[14.5, 0.12, 14.55, 1.16, 3.25], [6.5, 2.65, 21.0, 1.04, 3.35]]:
 		_turret(Vector3(item[0], item[1], item[2]), item[3], item[4])
+		finish_occluder(parent, "Tower")
 	for item in [[19, 25.48, 3.23, 2.06, "#69514c"], [38, 25.55, 3.40, 2.04, "#545c62"],
 			[39, 16.51, 3.32, 2.30, "#71554d"], [19, 16.50, 3.12, 2.16, "#51636b"],
 			[7.51, 40.02, 2.42, 1.54, "#6c564e"]]:
 		_house(item[0], 0.3, item[1], item[2], item[3], Color(item[4]))
 		_house_trim(item[0], 0.3, item[1], item[2], item[3])
+		finish_occluder(parent, "Building")
 	_keep()
+	finish_occluder(parent, "Keep")
 	_dock(Vector3(24.63, 0.34, 45.10), Vector2(-0.20, 0.98), 5.5, 2.35, true)
 	_dock(Vector3(15.45, 0.34, 45.36), Vector2(-0.12, 0.99), 3.6, 1.56, false)
 	_harbor()
@@ -48,6 +57,12 @@ func build_static(parent: Node3D) -> void:
 	_climb()
 	_dressing()
 	_ink.instance(parent, "Buildings, docks and scenery", _material)
+
+
+func finish_occluder(parent: Node3D, label: String) -> void:
+	var mesh := _ink.instance(parent, label, _material)
+	mesh.add_to_group(Occlusion.GROUP)
+	_ink = Ink.new()
 
 
 func build_structure(parent: Node3D, id: String, rect: Array, kind: String) -> Dictionary:
@@ -79,6 +94,9 @@ func build_structure(parent: Node3D, id: String, rect: Array, kind: String) -> D
 		else:
 			_breach(width)
 		var mesh := _ink.instance(assembly, state, _material)
+		if state in ["intact", "closed"]:
+			mesh.add_to_group(Occlusion.GROUP)
+			mesh.set_meta(Occlusion.DAMAGE_ID, "weak" if id == "weak_wall" else id)
 		mesh.visible = state in ["intact", "closed"]
 		pieces[state] = mesh
 	return pieces

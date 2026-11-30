@@ -34,6 +34,8 @@ const ACTION_LENGTHS := {
 class Batch extends RefCounted:
 	var instances := MultiMesh.new()
 	var count := 0
+	var sample_custom_data := false
+	var sampled_custom_data := Color()
 
 	func _init(parent: Node3D, mesh: Mesh, material: Material, poses: bool, transparency := 0.0) -> void:
 		instances.transform_format = MultiMesh.TRANSFORM_3D
@@ -50,10 +52,13 @@ class Batch extends RefCounted:
 		if needed > instances.instance_count:
 			instances.instance_count = maxi(needed, maxi(16, instances.instance_count * 2))
 
-	func push(transform: Transform3D, pose := -1.0, flash := 0.0) -> void:
+	func push(transform: Transform3D, pose := -1.0, flash := 0.0, death := 0.0) -> void:
 		instances.set_instance_transform(count, transform)
 		if pose >= 0.0:
-			instances.set_instance_custom_data(count, Color(0.0, pose, flash, 0.0))
+			var custom := Color(0.0, pose, flash, death)
+			instances.set_instance_custom_data(count, custom)
+			if sample_custom_data:
+				sampled_custom_data = custom
 		count += 1
 
 	func flush() -> void:
@@ -64,8 +69,6 @@ class Model extends RefCounted:
 	var actions := {}
 	var atlas: ImageTexture
 	var mesh: ArrayMesh
-	var corpse_mesh: ArrayMesh
-	var corpse_material: ShaderMaterial
 	var body: Batch
 	var stealth: Batch
 	var shadow: Batch
@@ -111,9 +114,6 @@ func setup(heights: Dictionary, hurt_color: Color) -> void:
 		outline.shader = OUTLINE
 		outline.set_shader_parameter("ink_color", Color("#24191e"))
 		body_material.next_pass = outline
-		# The corpse mesh already contains its final pose, so neither pass
-		# needs to skin these stationary instances on the GPU.
-		model.corpse_material = body_material.duplicate()
 		for material: ShaderMaterial in [body_material, outline]:
 			# The showcase shader accepts a per-instance phase. Without travel or a
 			# running clock, use that phase to address any row in the pose atlas.
@@ -121,8 +121,9 @@ func setup(heights: Dictionary, hurt_color: Color) -> void:
 			material.set_shader_parameter("leg_time", 0.5)
 			material.set_shader_parameter("walk_distance", 0.0)
 			material.set_shader_parameter("bone_atlas", model.atlas)
-		model.corpse_material.next_pass = outline.duplicate()
-		model.corpse_material.next_pass.set_shader_parameter("crowd", false)
+			var bounds := model.mesh.get_aabb()
+			material.set_shader_parameter("dissolve_origin", bounds.get_center())
+			material.set_shader_parameter("dissolve_extent", bounds.size * 0.5)
 		model.body = Batch.new(self, model.mesh, body_material, true)
 		if kind == "assassin":
 			model.stealth = Batch.new(self, model.mesh, body_material, true, 0.47)
@@ -210,44 +211,7 @@ func bake(source: Node3D, fps: int) -> Model:
 	model.atlas_rows = rows - 1
 	for action: String in CLIPS:
 		model.actions[action] = resolve_clip(model.clips, action, CLIPS[action])
-	var corpse_span: Vector2i = model.clips.get("death", model.clips.idle)
-	model.corpse_mesh = bake_corpse_mesh(figure.mesh, image, corpse_span.x + corpse_span.y)
 	return model
-
-
-static func bake_corpse_mesh(source: ArrayMesh, atlas: Image, row: int) -> ArrayMesh:
-	var poses: Array[Transform3D] = []
-	for i in atlas.get_width() / 3:
-		var x := atlas.get_pixel(i * 3, row)
-		var y := atlas.get_pixel(i * 3 + 1, row)
-		var z := atlas.get_pixel(i * 3 + 2, row)
-		poses.append(Transform3D(Basis(Vector3(x.r, y.r, z.r), Vector3(x.g, y.g, z.g),
-			Vector3(x.b, y.b, z.b)), Vector3(x.a, y.a, z.a)))
-	var arrays := source.surface_get_arrays(0)
-	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
-	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
-	for i in vertices.size():
-		var offset := i * 4
-		var point := Vector3.ZERO
-		var normal := Vector3.ZERO
-		for j in 3:
-			var weight := weights[offset + j]
-			if weight <= 0.0001:
-				continue
-			var pose := poses[bones[offset + j]]
-			point += (pose * vertices[i]) * weight
-			normal += (pose.basis * normals[i]) * weight
-		vertices[i] = point
-		normals[i] = normal.normalized()
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_BONES] = null
-	arrays[Mesh.ARRAY_WEIGHTS] = null
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
 
 
 static func resolve_clip(clips: Dictionary, action: String, alternatives: Array) -> String:
@@ -333,7 +297,7 @@ func end_frame() -> void:
 
 
 func push(unit: Soldier, action: String, phase: float, position: Vector3, ground: Vector3,
-		height: float, stealth: bool, flash: float, squash: float, lean: float, yaw: float) -> void:
+		height: float, stealth: bool, flash: float, squash: float, lean: float, yaw: float, death := 0.0) -> void:
 	var model := models[unit.kind]
 	var name: String = model.actions.get(action, action)
 	var scale := Vector3.ONE * model.scale_factor
@@ -366,10 +330,10 @@ func push(unit: Soldier, action: String, phase: float, position: Vector3, ground
 		var root_up := model.root_up[floori(row)].lerp(model.root_up[ceili(row)], fposmod(row, 1.0))
 		frame_max_tilt = maxf(frame_max_tilt, rad_to_deg((basis * root_up).angle_to(Vector3.UP)))
 	var batch := model.stealth if stealth and model.stealth != null else model.body
-	batch.push(Transform3D(basis.scaled_local(scale), position), pose, flash)
+	batch.push(Transform3D(basis.scaled_local(scale), position), pose, flash, death)
 	if ground.is_finite():
 		var mark := model.airborne_shadow if position.y - ground.y > 0.25 else model.shadow
-		var shrink := smoothstep(-height * 0.75, -0.02, position.y - ground.y)
+		var shrink := smoothstep(-height * 0.75, -0.02, position.y - ground.y) * (1.0 - absf(death))
 		if shrink > 0.001:
 			var size := model.scale_factor * shrink
 			mark.push(Transform3D(Basis(Vector3.UP, yaw).scaled_local(Vector3(size, 1.0, size)),

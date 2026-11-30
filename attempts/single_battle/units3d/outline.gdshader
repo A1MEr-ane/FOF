@@ -2,11 +2,14 @@ shader_type spatial;
 render_mode unshaded, cull_front, shadows_disabled, fog_disabled;
 
 #include "bone_atlas.gdshaderinc"
+#include "death_dissolve.gdshaderinc"
 
 uniform vec4 ink_color : source_color = vec4(0.141, 0.098, 0.118, 1.0);
 uniform float width_px : hint_range(1.5, 2.0, 0.05) = 2.0;
 
 void vertex() {
+	dissolve_point = VERTEX;
+	death_progress = crowd ? INSTANCE_CUSTOM.w : 0.0;
 	// UV.x is constant per face. Collapse detail triangles before skinning and rasterization.
 	if (UV.x > 0.5) {
 		POSITION = vec4(0.0, 0.0, 0.0, 1.0);
@@ -27,5 +30,11 @@ void vertex() {
 }
 
 void fragment() {
+	// Trim slightly ahead of the body so the ink never fills a dissolved hole.
+	if (death_progress > 0.0 && dissolve_threshold(dissolve_point) < death_progress + 0.023) {
+		discard;
+	} else if (death_progress < 0.0 && screen_dither(FRAGCOORD.xy) >= 1.0 + death_progress) {
+		discard;
+	}
 	ALBEDO = ink_color.rgb;
 }

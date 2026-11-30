@@ -2,6 +2,8 @@ extends "settlement.gd"
 
 const FullLand := preload("full_land.gd")
 const Dressing := preload("full_dressing.gd")
+const Occlusion := preload("../camera/building_occlusion.gd")
+const WALL_SEGMENT_LENGTH := 6.0
 
 const STONE_LILAC := Color("#a6aac2")
 const STONE_SHADOW := Color("#666982")
@@ -25,6 +27,7 @@ var _breakables := {}
 var _boat: Node3D
 var _mooring: Vector3
 var _material := StandardMaterial3D.new()
+var _occluder_material := ShaderMaterial.new()
 var _wall_decks: Array[Rect2] = []
 var _harbor_deck := Rect2()
 var _bridge_deck := Rect2()
@@ -34,23 +37,27 @@ var _quay_deck := Rect2()
 func install_map(parent: Node3D, map: Dictionary, breakable_walls: Array) -> void:
 	_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_material.vertex_color_use_as_albedo = true
+	_occluder_material.shader = Occlusion.SHADER
 	_mesh.cool_shade = FullLand.SHADE
 	_mesh.moon_white = FullLand.MOON
 
-	var openings := [map.gate_rect, map.weak_rect]
+	var openings: Array = [map.gate_rect, map.weak_rect] + map.gate_towers
 	for wall: Dictionary in breakable_walls:
 		openings.append(wall.rect)
 	var keep := rect_from(map.keep_rect)
-	for entry: Array in map.wall_rects:
+	for index in map.wall_rects.size():
+		var entry: Array = map.wall_rects[index]
 		var rect := rect_from(entry)
 		if entry in map.gate_towers:
 			continue
 		if entry in map.outer_wall_rects:
-			_wall_with_openings(rect, openings)
+			_wall_with_openings(parent, rect, openings)
+			continue
 		elif entry in map.corner_towers:
 			_round_tower(rect, 2.15, INDIGO, false)
 		elif entry in map.get("inner_wall_rects", []):
-			_box(_foot(rect.get_center()), Vector3(rect.size.x, 0.72, rect.size.y), STONE_LILAC, 0.12)
+			_wall_segments(parent, rect, true)
+			continue
 		elif keep.encloses(rect):
 			if rect.size.x > rect.size.y:
 				_roofed_building(rect, ROOF_WINE, true)
@@ -62,14 +69,17 @@ func install_map(parent: Node3D, map: Dictionary, breakable_walls: Array) -> voi
 			var barracks: bool = (entry == map.barracks_rect or entry in map.warehouse_rects) if map.has("barracks_rect") else (
 				rect.position.x > 35.0 or rect.position.x < 23.0 and rect.position.y < 22.0)
 			_roofed_building(rect, ROOF_GOLD if barracks else ROOF_CLAY)
+		var name := "Keep" if keep.encloses(rect) and rect.size.x > rect.size.y else "Structure%d" % index
+		_finish_occluder(parent, name)
 	if map.has("water_gate"):
 		_water_gate(rect_from(map.water_gate))
-	_finish_batch(parent, "FortificationsAndRoofs")
+		_finish_occluder(parent, "WaterGate")
 
 	_watch_rect = rect_from(map.archer_platform)
 	watch_position = _watch_platform(_watch_rect)
 	if map.has("bridge_rect"):
 		_bridge(rect_from(map.bridge_rect))
+		_finish_batch(parent, "OpenBattlePositions")
 		_harbor_deck = rect_from(map.harbor_tower)
 		var tower := _foot(_harbor_deck.get_center())
 		var span := _harbor_deck.size
@@ -77,14 +87,18 @@ func install_map(parent: Node3D, map: Dictionary, breakable_walls: Array) -> voi
 		_box(tower + Vector3.UP * 1.72, Vector3(span.x + 0.18, 0.25, span.y + 0.18), STONE_LILAC, 0.09)
 		_parapet(tower + Vector3.UP * 1.89, span, true)
 		_flag(tower + Vector3.UP * 1.93, 0.75, 1.15, INDIGO)
+		_finish_occluder(parent, "HarborTower")
 		for entry: Array in map.wall_archer_platforms:
 			var deck := rect_from(entry)
 			_wall_decks.append(deck)
 			var foot := _foot(deck.get_center())
 			_box(foot, Vector3(deck.size.x, 1.22, deck.size.y), STONE_SHADOW, 0.11)
 			_box(foot + Vector3.UP * 1.20, Vector3(deck.size.x, 0.08, deck.size.y), PAVING, 0.053)
+			_finish_occluder(parent, "WallPlatform")
+	else:
+		_finish_batch(parent, "OpenBattlePositions")
 	_keep_court(rect_from(map.keep_courtyard))
-	_finish_batch(parent, "OpenBattlePositions")
+	_finish_batch(parent, "KeepCourtyard")
 
 	for wall: Dictionary in breakable_walls:
 		_breakable(parent, str(wall.id), rect_from(wall.rect))
@@ -138,7 +152,8 @@ func deck_lift(point: Vector3) -> float:
 
 func _breakable(parent: Node3D, id: String, rect: Rect2) -> void:
 	_fortification(rect, true)
-	_breakables[id] = _finish_batch(parent, id)
+	_breakables[id] = _finish_occluder(parent, id)
+	_breakables[id].set_meta(Occlusion.DAMAGE_ID, "weak" if id == "weak_wall" else id)
 
 
 static func rect_from(entry: Array) -> Rect2:
@@ -157,7 +172,14 @@ func _finish_batch(parent: Node3D, batch_name: String) -> MeshInstance3D:
 	return batch
 
 
-func _wall_with_openings(rect: Rect2, openings: Array) -> void:
+func _finish_occluder(parent: Node3D, label: String) -> MeshInstance3D:
+	var mesh := _finish_batch(parent, label)
+	mesh.material_override = _occluder_material
+	mesh.add_to_group(Occlusion.GROUP)
+	return mesh
+
+
+func _wall_with_openings(parent: Node3D, rect: Rect2, openings: Array) -> void:
 	var along_x := rect.size.x > rect.size.y
 	var axis := 0 if along_x else 1
 	var limits: Array[Vector2] = [Vector2(rect.position[axis], rect.end[axis])]
@@ -167,6 +189,9 @@ func _wall_with_openings(rect: Rect2, openings: Array) -> void:
 			continue
 		var remaining: Array[Vector2] = []
 		for limit in limits:
+			if gap.end[axis] <= limit.x or gap.position[axis] >= limit.y:
+				remaining.append(limit)
+				continue
 			if gap.position[axis] > limit.x:
 				remaining.append(Vector2(limit.x, minf(limit.y, gap.position[axis])))
 			if gap.end[axis] < limit.y:
@@ -176,7 +201,21 @@ func _wall_with_openings(rect: Rect2, openings: Array) -> void:
 		var segment := rect
 		segment.position[axis] = limit.x
 		segment.size[axis] = limit.y - limit.x
-		_fortification(segment, false)
+		_wall_segments(parent, segment, false)
+
+
+func _wall_segments(parent: Node3D, rect: Rect2, inner: bool) -> void:
+	var axis := 0 if rect.size.x >= rect.size.y else 1
+	var count := maxi(1, ceili(rect.size[axis] / WALL_SEGMENT_LENGTH))
+	for index in count:
+		var segment := rect
+		segment.size[axis] = rect.size[axis] / count
+		segment.position[axis] += segment.size[axis] * index
+		if inner:
+			_box(_foot(segment.get_center()), Vector3(segment.size.x, 0.72, segment.size.y), STONE_LILAC, 0.12)
+		else:
+			_fortification(segment, false)
+		_finish_occluder(parent, "WallSegment_%d_%d" % [roundi(segment.position.x), roundi(segment.position.y)])
 
 
 func _fortification(rect: Rect2, fractured: bool) -> void:
@@ -288,8 +327,9 @@ func _water_gate(rect: Rect2) -> void:
 
 func _main_gate(rect: Rect2, towers: Array, parent: Node3D) -> void:
 	var at := _foot(rect.get_center())
-	for entry: Array in towers:
-		_round_tower(rect_from(entry), 3.05, WINE, true)
+	for index in towers.size():
+		_round_tower(rect_from(towers[index]), 3.05, WINE, true)
+		_finish_occluder(parent, "GateTower%d" % index)
 	var half := (rect.size.x - 0.07) * 0.5
 	var spring := 1.46
 	var rise := 0.99
@@ -301,7 +341,12 @@ func _main_gate(rect: Rect2, towers: Array, parent: Node3D) -> void:
 	for side: float in [-1.0, 1.0]:
 		_box(at + Vector3(side * 2.09, 0.0, 0), Vector3(0.49, spring, 1.13), STONE_LILAC, 0.097)
 		_land.shadow(at + Vector3(side * 1.27, 0, -0.42), Vector2(1.65, 1.38), 0.65)
-	_finish_batch(parent, "GateMasonry")
+	var arch := _finish_occluder(parent, "GateMasonry")
+	# Leave the path through the open arch outside the occlusion proxies.
+	var boxes: Array[AABB] = [AABB(at + Vector3(-2.51, spring + rise * 0.75, -0.58), Vector3(5.02, 1.2, 1.16))]
+	for side: float in [-1.0, 1.0]:
+		boxes.append(AABB(at + Vector3(side * 2.09 - 0.28, 0, -0.56), Vector3(0.56, spring + rise, 1.12)))
+	arch.set_meta(Occlusion.BOXES, boxes)
 
 	for side: float in [-1.0, 1.0]:
 		var leaf := at + Vector3(side * half * 0.5, 0.03, 0.18)
@@ -319,7 +364,8 @@ func _main_gate(rect: Rect2, towers: Array, parent: Node3D) -> void:
 		var latch := leaf + Vector3(-side * half * 0.30, 0.92, 0.184)
 		_box(latch, Vector3(0.13, 0.25, 0.085), INK, 0.034)
 		_box(latch + Vector3(0, 0.105, 0.056), Vector3(0.094, 0.091, 0.073), BRASS, 0.028)
-	_gate_leaves = _finish_batch(parent, "GateLeaves")
+	_gate_leaves = _finish_occluder(parent, "GateLeaves")
+	_gate_leaves.set_meta(Occlusion.DAMAGE_ID, "gate")
 	for side: float in [-1.0, 1.0]:
 		_box(at + Vector3(side * 1.46, 0.02, 0.39), Vector3(0.53, 0.18, 0.35), OAK, 0.044, side * 0.42)
 		_box(at + Vector3(side * 1.56, 0.12, -0.23), Vector3(0.48, 0.24, 0.32), WOOD_DARK, 0.04, side * -0.59)

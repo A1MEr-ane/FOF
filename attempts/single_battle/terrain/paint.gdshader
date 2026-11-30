@@ -2,6 +2,9 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 
 #include "surface_noise.gdshaderinc"
+#include "../camera/screen_dither.gdshaderinc"
+
+instance uniform float occlusion_opacity = 1.0;
 
 uniform vec3 exposure = vec3(0.46, 0.59, 0.76);
 uniform vec3 air = vec3(0.025, 0.042, 0.060);
@@ -32,6 +35,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (occlusion_opacity < 1.0 && screen_dither(FRAGCOORD.xy) >= occlusion_opacity) {
+		discard;
+	}
 	float top = abs(normal_world.y);
 	vec2 surface = mix(world.xz, vec2(world.x + world.z * 0.72, world.y), 1.0 - top);
 	vec2 brush = vec2(surface.x + surface.y * 1.65, surface.y - surface.x * 0.34);

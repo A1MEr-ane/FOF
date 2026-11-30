@@ -10,7 +10,8 @@ const Units3D = preload("res://attempts/single_battle/battle_units3d.gd")
 const FeedbackFx = preload("res://attempts/single_battle/units3d/feedback_fx.gd")
 const Soldier = preload("siege_unit.gd")
 const BattleHud = preload("hud/battle_hud.gd")
-const Corpses = preload("units3d/battle_corpses.gd")
+const Occlusion := preload("camera/building_occlusion.gd")
+const Blood = preload("units3d/battle_blood.gd")
 const VIEW_PARAMS := "res://attempts/single_battle/view_params.json"
 const ENTRANCE_FX := "res://attempts/single_battle/units3d/entrance_fx.gd"
 const INK := Color("#131c2a")
@@ -45,7 +46,8 @@ var hurt_color: Color
 var frozen_frame: TextureRect
 var freeze_requested := 0.0
 var freeze_left := 0.0
-var corpses: Corpses
+var blood: Blood
+var occlusion := Occlusion.new()
 var view_params: Dictionary
 var sweep_started: Dictionary[int, float] = {}
 var landings: Dictionary[int, float] = {}
@@ -131,6 +133,7 @@ func setup(world) -> void:
 	field = PaintedField.new()
 	add_child(field)
 	field.setup(main)
+	occlusion.setup(field, view_params.occlusion)
 	for card in CARDS:
 		var area: Map.DeploymentArea = main.terrain.deployment_area(card[0])
 		if not deployment_outline_points.has(area):
@@ -141,9 +144,9 @@ func setup(world) -> void:
 		units3d = Units3D.new()
 		add_child(units3d)
 		units3d.setup(main.params.view.sprite_heights, hurt_color)
-	corpses = Corpses.new()
-	add_child(corpses)
-	corpses.setup(view_params.corpses, units3d, sprites.sample_tiles.bones)
+	blood = Blood.new()
+	add_child(blood)
+	blood.setup(view_params.blood, field.blood_surface, main.seed_value)
 	main.hooks.subscribe("death", record_death)
 	main.hooks.subscribe("hurt", record_sweep)
 	if ResourceLoader.exists(ENTRANCE_FX, "GDScript"):
@@ -185,10 +188,10 @@ func setup(world) -> void:
 			if main.bot != null:
 				main.bot.next_deploy = 1.0
 		screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path(default_dir)))
-		if capture_preset == "t115":
+		if capture_preset in ["t115", "t118"]:
 			main.set_process(false)
-			screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path("res://shots/t115")))
-			var driver = load("res://attempts/single_battle/tests/t115_capture.gd").new()
+			screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path("res://shots/" + capture_preset)))
+			var driver = load("res://attempts/single_battle/tests/" + capture_preset + "_capture.gd").new()
 			add_child(driver)
 			driver.call_deferred("run", self)
 		var error := DirAccess.make_dir_recursive_absolute(screenshot_dir)
@@ -455,6 +458,7 @@ func update_camera_and_pointer(delta: float) -> void:
 	if main.finished:
 		finished_visual_time += delta * effective_speed()
 	camera.advance(delta)
+	occlusion.clock += delta
 	if feedback != null:
 		advance_feedback(delta)
 	field.deployment_advance_flash(delta)
@@ -723,12 +727,8 @@ func place_zone_label(id: String, zoom: float, opacity: float, occupied: Array[R
 
 func record_death(payload: Dictionary) -> void:
 	var unit: Soldier = payload.unit
-	if not main.terrain.is_land_at(unit.nav_pos):
-		return
-	var modeled := units3d != null and units3d.models.has(unit.kind)
-	corpses.record(unit.id, unit.kind, unit.faction, field.display_position(ground(unit.nav_pos)),
-		unit.facing, float(main.params.view.sprite_heights[unit.kind]), unit.death_at,
-		action_seconds(unit, "death", modeled))
+	if unit.faction == 1:
+		blood.record(unit.nav_pos, unit.death_at + float(view_params.death.fall_seconds))
 
 func record_sweep(payload: Dictionary) -> void:
 	var unit: Soldier = payload.unit
@@ -739,22 +739,28 @@ func record_sweep(payload: Dictionary) -> void:
 func refresh_units(alpha: float) -> void:
 	if units3d != null:
 		units3d.begin_frame(main.units)
-	var revived := {}
-	var corpse_time: float = main.time + finished_visual_time
+	occlusion.start_frame(get_viewport().get_camera_3d())
+	var now: float = main.time + finished_visual_time
+	var step := float(main.params.simulation.step)
+	var visual_time := now + (alpha - 1.0) * step
+	var fall := float(view_params.death.fall_seconds)
+	if feedback != null:
+		feedback.advance_deaths(visual_time)
 	for u: Soldier in main.units:
 		var modeled := units3d != null and units3d.models.has(u.kind)
+		var death_age := 0.0
 		var death_length := 0.0
 		var dying := false
 		if not u.alive and not u.escaped and u.anim_name == "death":
+			death_age = maxf(0.0, visual_time - u.death_at)
 			death_length = action_seconds(u, "death", modeled)
-			dying = corpse_time < u.death_at + death_length
-		elif u.alive and u.death_at >= 0.0:
-			revived[u.id] = true
+			dying = death_age < death_length - 0.000001
 		var visible_here: bool = (u.alive and (u.cave_until < 0.0 or u.transit_kind == "cliff")) or dying
 		if not visible_here:
 			sweep_started.erase(u.id)
 			landings.erase(u.id)
 			if actors.has(u.id):
+				actors[u.id].root.hide()
 				actors[u.id].root.queue_free()
 				actors.erase(u.id)
 			continue
@@ -774,7 +780,7 @@ func refresh_units(alpha: float) -> void:
 		var clock: float = main.time
 		if dying:
 			action = "death"
-			clock = corpse_time - u.death_at
+			clock = minf(death_age, fall)
 		elif u.entrance_until >= 0.0:
 			action = "spawn"
 			clock = clampf(inverse_lerp(u.spawn_time, u.entrance_until, main.time), 0.0, 1.0)
@@ -806,6 +812,8 @@ func refresh_units(alpha: float) -> void:
 		elif reaction.z > 0.0 and not dying:
 			action = "land"
 		position.y += reaction.y
+		if u.alive:
+			occlusion.sample(position, height)
 		var root: Node3D = actor.root
 		root.basis = camera.basis
 		root.position = position
@@ -818,16 +826,22 @@ func refresh_units(alpha: float) -> void:
 		var lean := 0.0
 		if action == "launch":
 			lean = deg_to_rad(float(view_params.reactions.launch_lean_degrees)) * sin(clampf(reaction.x, 0.0, 1.0) * PI)
+		# Complete the mask before releasing the instance at the end of the action.
+		var death_progress := 0.0
+		if dying:
+			death_progress = clampf((death_age - fall) / maxf(0.001, death_length - fall - step * 0.5), 0.0, 1.0)
 		if modeled:
 			if action == "idle" and stealth:
 				action = "stealth"
 			units3d.push(u, action, model_phase(u, action, clock, height, alpha),
-				position, surface, height, stealth, flash, squash, lean, yaw)
+				position, surface, height, stealth, flash, squash, lean, yaw,
+				death_progress if u.faction == 0 else -death_progress)
 		else:
-			refresh_sprite(u, actor.sprite, action, clock, height, stealth, flash, squash, lean, yaw)
+			refresh_sprite(u, actor.sprite, action, clock, height, stealth, flash, squash, lean, yaw, death_progress)
 	if units3d != null:
 		units3d.end_frame()
-	corpses.update(corpse_time, revived)
+	blood.update(now)
+	occlusion.finish_frame()
 
 func update_model_yaw(actor: Dictionary, intent: Vector3, alpha: float) -> float:
 	var desired := atan2(intent.x, intent.z)
@@ -881,7 +895,7 @@ func display_reaction(u: Soldier, action: String, clock: float, point: Vector3, 
 	return Vector4(air, lift, landed, squash)
 
 func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, height: float,
-		stealth: bool, flash: float, squash: float, lean: float, yaw: float) -> void:
+		stealth: bool, flash: float, squash: float, lean: float, yaw: float, death_progress: float) -> void:
 	var sprite_action := "idle" if action in ["spawn", "launch", "land"] else action
 	if action in ["fall", "down", "rise", "reassemble"]:
 		var clip: String = Sprites.CLIP_NAMES.get(action, action)
@@ -890,8 +904,12 @@ func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, 
 		else:
 			sprite_action = "idle"
 	if action == "death" and not sprites.atlases.has(u.kind):
-		squash = lerpf(1.0, float(view_params.reactions.down_height), smoothstep(0.0, action_seconds(u, "death", false), clock))
-	var art := sprites.appearance(u.kind, sprite_action, 0.0 if sprite_action != action else clock)
+		squash = lerpf(1.0, float(view_params.reactions.down_height), smoothstep(0.0, float(view_params.death.fall_seconds), clock))
+	var sprite_clock := clock if sprite_action == action else 0.0
+	if action == "death":
+		var clip := sprites.clip_for(u.kind, "death")
+		sprite_clock *= float(clip.get("duration", 1.0)) / float(view_params.death.fall_seconds)
+	var art := sprites.appearance(u.kind, sprite_action, sprite_clock)
 	var texture: Texture2D = art.texture
 	var facing := Vector3(sin(yaw), 0, cos(yaw)) * (1.0 if art.faces_right else -1.0)
 	var flipped := camera.basis.x.dot(facing) < 0
@@ -925,17 +943,25 @@ func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, 
 		tint = tint.lerp(effect_color("frenzy"), 0.35)
 	elif main.time < u.weakness_until:
 		tint = tint.lerp(effect_color("weakness"), 0.35)
+	if death_progress > 0.0:
+		if u.faction == 0:
+			tint = tint.lerp(FIRE, sqrt(death_progress))
+		tint.a *= 1.0 - death_progress
 	sprite.modulate = tint * Color.WHITE.lerp(Color(hurt_color, 1.0), flash)
 
 func model_phase(u: Soldier, action: String, clock: float, height: float, alpha := 1.0) -> float:
 	match action:
 		"spawn": return clock
 		"idle": return fposmod(clock, 1.0)
+		"death": return clock / float(view_params.death.fall_seconds)
 		"walk", "retreat", "stealth", "charge": return fposmod(lerpf(u.previous_walked, u.walked, alpha) / height + float(u.id) * 0.13, 1.0)
 	return clock / action_seconds(u, action, true)
 
 func action_seconds(u: Soldier, action: String, modeled: bool) -> float:
-	var fallback := 0.45 if action == "death" else 0.48
+	if action == "death":
+		var death: Dictionary = view_params.death
+		return float(death.fall_seconds) + float(death.dissolve_seconds if u.faction == 0 else death.defender_fade_seconds)
+	var fallback := 0.48
 	if not modeled:
 		return float(sprites.clip_for(u.kind, action).get("duration", fallback))
 	if action == "reassemble":
@@ -962,9 +988,14 @@ func pose_for(u, modeled := false) -> String:
 func setup_feedback() -> void:
 	feedback = FeedbackFx.new()
 	add_child(feedback)
-	feedback.setup(main, sprites.sample_tiles, field.display_position, view_params)
+	feedback.setup(main, sprites.sample_tiles, field.display_position, view_params, true)
 	feedback.camera_basis = camera.basis
 	field.setup_damage(view_params.feedback)
+	for blocker in occlusion.blockers:
+		var id: String = blocker.mesh.get_meta(Occlusion.DAMAGE_ID, "")
+		if field.damage_marks.has(id):
+			var marks: PaintedField.DamageMarks = field.damage_marks[id]
+			blocker.overlays.assign([marks.cracks, marks.chips])
 	field.structure_hit.connect(feedback.structure_hit)
 	field.structure_breached.connect(show_breach)
 
