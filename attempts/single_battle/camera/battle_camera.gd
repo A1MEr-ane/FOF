@@ -8,6 +8,7 @@ var full_size: float
 var target_size: float
 var focus: Vector3
 var target_focus: Vector3
+var feedback_camera: Camera3D
 
 func setup(map, config: Dictionary) -> void:
 	map_size = Vector2(map.width, map.depth)
@@ -78,3 +79,21 @@ func set_pose(point: Vector3, zoom_size: float) -> void:
 	size = target_size
 	focus = target_focus
 	position = focus + basis.z * distance
+
+func set_feedback_offset(offset: Vector2) -> void:
+	if offset == Vector2.ZERO:
+		if feedback_camera != null and feedback_camera.is_current():
+			make_current()
+		return
+	if feedback_camera == null:
+		# A child camera renders the offset. Input continues to project through this camera.
+		feedback_camera = Camera3D.new()
+		feedback_camera.projection = projection
+		feedback_camera.keep_aspect = keep_aspect
+		feedback_camera.near = near
+		feedback_camera.far = far
+		add_child(feedback_camera)
+	feedback_camera.size = size
+	feedback_camera.position = Vector3(offset.x, offset.y, 0.0)
+	if not feedback_camera.is_current():
+		feedback_camera.make_current()

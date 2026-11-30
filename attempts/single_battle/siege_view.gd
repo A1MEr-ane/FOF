@@ -7,6 +7,7 @@ const InkMesh = preload("res://attempts/single_battle/style_frame/ink_mesh.gd")
 const PaintedField = preload("res://attempts/single_battle/painted_field.gd")
 const Sprites = preload("res://attempts/single_battle/battle_sprites.gd")
 const Units3D = preload("res://attempts/single_battle/battle_units3d.gd")
+const FeedbackFx = preload("res://attempts/single_battle/units3d/feedback_fx.gd")
 const Soldier = preload("siege_unit.gd")
 const ENTRANCE_FX := "res://attempts/single_battle/units3d/entrance_fx.gd"
 const INK := Color("#131c2a")
@@ -31,11 +32,18 @@ const CARDS := [
 enum Command { DEPLOY, RALLY, SPELL }
 
 var main
-var camera := BattleCamera.new()
+var camera: BattleCamera
 var field: Node3D
 var observer := Observer.new()
 var sprites := Sprites.new()
 var units3d: Units3D
+var feedback: FeedbackFx
+var breach_banner: Label
+var banner_started := 0.0
+var banner_scale := 1.0
+var frozen_frame: TextureRect
+var freeze_requested := 0.0
+var freeze_left := 0.0
 var entrance_fx: Script
 var panel_style: StyleBoxFlat
 var interface: Control
@@ -50,7 +58,7 @@ var zone_markers := {}
 var reinforcement_markers := {}
 var gate_marker: Label
 var map_label_exclusions: Array[Control] = []
-var deployment_outline := Node2D.new()
+var deployment_outline: Node2D
 var deployment_outline_points := {}
 var deployment_outline_projected := {}
 var deployment_projection_pose: Array = []
@@ -84,8 +92,15 @@ var combat_focus := Vector3.ZERO
 
 func setup(world) -> void:
 	main = world
+	if main.capture_mode and main.args.get("capture") == "t107":
+		main.set_process(false)
+		var capture = load("res://attempts/single_battle/tests/feedback_capture.gd").new()
+		add_child(capture)
+		capture.call_deferred("start", main.args)
+		return
 	watch = world.args.has("watch")
 	observer.setup(main)
+	camera = BattleCamera.new()
 	add_child(camera)
 	camera.setup(main.terrain, main.params.view)
 	var environment := WorldEnvironment.new()
@@ -113,6 +128,8 @@ func setup(world) -> void:
 	for name in ["frenzy", "weakness"]:
 		markers[name] = ring(effect_color(name), float(main.params.spell[name].radius))
 	build_ui()
+	if DisplayServer.get_name() != "headless" and not main.args.has("no-feedback"):
+		setup_feedback()
 	gate_marker = map_label(17)
 	gate_marker.text = "城门"
 	for id in observer.ids:
@@ -162,6 +179,7 @@ func cancel_pointer_actions() -> void:
 func build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	deployment_outline = Node2D.new()
 	layer.add_child(deployment_outline)
 	deployment_outline.draw.connect(draw_deployment_outline)
 	interface = Control.new()
@@ -402,6 +420,8 @@ func target_at(screen: Vector2) -> void:
 
 func update_camera_and_pointer(delta: float) -> void:
 	camera.advance(delta)
+	if feedback != null:
+		advance_feedback(delta)
 	field.deployment_advance_flash(delta)
 	advance_deployment_outline(delta)
 	var screen := get_viewport().get_mouse_position()
@@ -461,6 +481,8 @@ func mouse_world(screen: Vector2, include_blocked := false, include_water := fal
 func refresh(alpha := 1.0) -> void:
 	observer.poll()
 	field.sync()
+	if feedback != null:
+		field.update_damage_marks(feedback.clock)
 	refresh_units(alpha)
 	refresh_effects()
 	refresh_hud()
@@ -662,6 +684,7 @@ func place_zone_label(id: String, zoom: float, opacity: float, occupied: Array[R
 	place_map_label(marker, ground(main.zone_point(id)) + Vector3.UP * 2.7, opacity, occupied)
 
 func refresh_units(alpha: float) -> void:
+	var flashing := feedback != null and not feedback.hits.is_empty()
 	if units3d != null:
 		units3d.begin_frame(main.units)
 	for u: Soldier in main.units:
@@ -716,6 +739,7 @@ func refresh_units(alpha: float) -> void:
 		actor.stun.visible = u.targetable() and (u.fall_stun_until > main.time
 			or (u.faction == 1 and u.stun_until > main.time and u.spell_stun_until > main.time))
 		actor.stun.position.y = height * 0.88
+		var flash := feedback.flash_strength(u.id) if flashing else 0.0
 		if modeled:
 			var surface := Vector3.INF
 			if main.terrain.is_land_at(point):
@@ -725,14 +749,14 @@ func refresh_units(alpha: float) -> void:
 			var phase := model_phase(u, action, clock, height)
 			if dead and u.bones_until < 0.0:
 				position.y -= height * 0.42 * smoothstep(0.72, 1.0, phase)
-			units3d.push(u, action, phase, position, surface, height, stealth)
+			units3d.push(u, action, phase, position, surface, height, stealth, flash)
 		else:
-			refresh_sprite(u, actor.sprite, action, clock, height, dead, bones, death_length, stealth)
+			refresh_sprite(u, actor.sprite, action, clock, height, dead, bones, death_length, stealth, flash)
 	if units3d != null:
 		units3d.end_frame()
 
 func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, height: float,
-		dead: bool, bones: bool, death_length: float, stealth: bool) -> void:
+		dead: bool, bones: bool, death_length: float, stealth: bool, flash: float) -> void:
 	var art := sprites.appearance(u.kind, "idle" if action == "spawn" else action, 0.0 if action == "spawn" else clock)
 	var texture: Texture2D = art.texture
 	var facing: Vector3 = -u.facing if not art.faces_right else u.facing
@@ -776,7 +800,7 @@ func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, 
 		tint = tint.lerp(effect_color("weakness"), 0.35)
 	if dead and u.bones_until < 0.0:
 		tint.a *= 1.0 - smoothstep(death_length * 0.72, death_length, clock)
-	sprite.modulate = tint
+	sprite.modulate = tint.lerp(Color(1.8, 1.8, 1.8, tint.a), flash)
 
 func model_phase(u: Soldier, action: String, clock: float, height: float) -> float:
 	match action:
@@ -811,6 +835,78 @@ func pose_for(u, modeled := false) -> String:
 		return "stealth" if u.kind == "assassin" and not main.phase_b.visible(u) else "walk"
 	return "idle"
 
+func setup_feedback() -> void:
+	feedback = FeedbackFx.new()
+	add_child(feedback)
+	feedback.setup(main, sprites.sample_tiles, field.display_position)
+	feedback.camera_basis = camera.basis
+	field.setup_damage()
+	field.structure_hit.connect(feedback.structure_hit)
+	field.structure_breached.connect(show_breach)
+
+	var notice := dock(0.5, 0.0, 0.5, 0.0, -118, 39, 118, 0)
+	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	breach_banner = label_to(notice, "", 24)
+	breach_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	breach_banner.add_theme_color_override("font_color", GOLD)
+	notice.hide()
+
+	var snapshot_layer := CanvasLayer.new()
+	snapshot_layer.layer = 2
+	add_child(snapshot_layer)
+	frozen_frame = TextureRect.new()
+	frozen_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frozen_frame.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	snapshot_layer.add_child(frozen_frame)
+	frozen_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frozen_frame.hide()
+
+func show_breach(id: String, center: Vector3, tangent: Vector3, normal: Vector3, width: float) -> void:
+	feedback.structure_breached(id, center, tangent, normal, width)
+	camera.set_feedback_offset(feedback.camera_offset())
+	var strength := 1.0 if id == "gate" else float(feedback.config.wall_breach_scale)
+	var notice := breach_banner.get_parent() as Control
+	if strength >= banner_scale or not notice.visible:
+		breach_banner.text = "城门已破" if id == "gate" else "城墙已破"
+		banner_scale = strength
+		banner_started = feedback.clock
+		notice.modulate.a = 0.0
+		notice.show()
+	var duration := float(feedback.config.breach_freeze_seconds) * strength
+	if freeze_left > 0.0:
+		freeze_left = maxf(freeze_left, duration)
+	elif duration > 0.0:
+		freeze_requested = maxf(freeze_requested, duration)
+		if not RenderingServer.frame_post_draw.is_connected(freeze_breach_frame):
+			RenderingServer.frame_post_draw.connect(freeze_breach_frame, CONNECT_ONE_SHOT)
+
+func freeze_breach_frame() -> void:
+	# Latch one rendered frame while the fixed-step world and the live view continue.
+	var image := get_viewport().get_texture().get_image()
+	if image != null and not image.is_empty():
+		frozen_frame.texture = ImageTexture.create_from_image(image)
+		frozen_frame.show()
+		freeze_left = freeze_requested
+	freeze_requested = 0.0
+
+func advance_feedback(delta: float) -> void:
+	feedback.advance(delta)
+	camera.set_feedback_offset(feedback.camera_offset())
+	if freeze_left > 0.0:
+		freeze_left = maxf(0.0, freeze_left - delta)
+		if freeze_left == 0.0:
+			frozen_frame.hide()
+			frozen_frame.texture = null
+	var notice := breach_banner.get_parent() as Control
+	if notice.visible:
+		var age := (feedback.clock - banner_started) / banner_scale
+		var fade_in := float(feedback.config.banner_fade_in)
+		var fade_out := float(feedback.config.banner_fade_out)
+		var length := fade_in + float(feedback.config.banner_hold) + fade_out
+		notice.modulate.a = minf(clampf(age / fade_in, 0.0, 1.0), clampf((length - age) / fade_out, 0.0, 1.0))
+		if age >= length:
+			notice.hide()
+
 func refresh_effects() -> void:
 	var active := {}
 	for fx in main.effects:
@@ -827,6 +923,13 @@ func refresh_effects() -> void:
 				entrance_fx.play(self, StringName(Sprites.FOLDERS[fx.unit_kind]), field.display_position(a))
 				effect_nodes[key] = null
 			continue
+		if feedback != null and kind in ["dust", "sweep"]:
+			if not effect_nodes.has(key):
+				effect_nodes[key] = feedback.begin_battle_dust(key)
+			var particle: FeedbackFx.Particle = effect_nodes[key]
+			if particle != null and particle.effect_id == key:
+				place_battle_effect(particle.sprite, kind, a, b, age)
+			continue
 		if not effect_nodes.has(key):
 			var sprite := sprite_node(self)
 			var tile := "clash"
@@ -837,21 +940,26 @@ func refresh_effects() -> void:
 			sprite.pixel_size = 0.009 if kind == "fire_impact" else 0.005
 			effect_nodes[key] = sprite
 		var sprite: Sprite3D = effect_nodes[key]
-		sprite.basis = camera.basis
-		sprite.position = field.display_position(ground(a)).lerp(field.display_position(ground(b)), age) + Vector3.UP * (0.65 + sin(age * PI) * 0.32)
-		if kind == "clash":
-			sprite.position = a
-		sprite.modulate = effect_color(kind)
-		sprite.modulate.a = 1.0 - smoothstep(0.25, 1.0, age) if kind != "fire_bolt" else 1.0
-		sprite.scale = Vector3.ONE * (0.75 + age * 0.65)
+		place_battle_effect(sprite, kind, a, b, age)
 		if kind == "entrance":
 			sprite.position = field.display_position(a) + Vector3.UP * 0.22
 			sprite.scale = Vector3.ONE * (0.92 + age * 0.75) * (1.4 if fx.unit_kind == "giant" else 1.0)
 	for key in effect_nodes.keys():
 		if not active.has(key):
-			if effect_nodes[key] != null:
-				effect_nodes[key].queue_free()
+			var node = effect_nodes[key]
+			if node is FeedbackFx.Particle:
+				feedback.end_battle_dust(node, key)
+			elif node != null:
+				node.queue_free()
 			effect_nodes.erase(key)
+
+func place_battle_effect(sprite: Sprite3D, kind: String, a: Vector3, b: Vector3, age: float) -> void:
+	sprite.basis = camera.basis
+	sprite.position = a if kind == "clash" else (
+		field.display_position(ground(a)).lerp(field.display_position(ground(b)), age) + Vector3.UP * (0.65 + sin(age * PI) * 0.32))
+	sprite.modulate = effect_color(kind)
+	sprite.modulate.a = 1.0 - smoothstep(0.25, 1.0, age) if kind != "fire_bolt" else 1.0
+	sprite.scale = Vector3.ONE * (0.75 + age * 0.65)
 
 static func effect_color(kind: String) -> Color:
 	match kind:

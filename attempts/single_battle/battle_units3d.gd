@@ -54,10 +54,10 @@ class Batch extends RefCounted:
 		if needed > instances.instance_count:
 			instances.instance_count = maxi(needed, maxi(16, instances.instance_count * 2))
 
-	func push(transform: Transform3D, pose := -1.0) -> void:
+	func push(transform: Transform3D, pose := -1.0, flash := 0.0) -> void:
 		instances.set_instance_transform(count, transform)
 		if pose >= 0.0:
-			instances.set_instance_custom_data(count, Color(0.0, pose, 0.0, 0.0))
+			instances.set_instance_custom_data(count, Color(0.0, pose, flash, 0.0))
 		count += 1
 
 	func flush() -> void:
@@ -260,7 +260,7 @@ func end_frame() -> void:
 
 
 func push(unit: Soldier, action: String, phase: float, position: Vector3, ground: Vector3,
-		height: float, stealth: bool) -> void:
+		height: float, stealth: bool, flash := 0.0) -> void:
 	var model := models[unit.kind]
 	var name: String = model.actions.get(action, action)
 	var scale := Vector3.ONE * model.scale_factor
@@ -284,7 +284,7 @@ func push(unit: Soldier, action: String, phase: float, position: Vector3, ground
 	var span: Vector2i = model.clips[name]
 	var row := span.x + clampf(phase, 0.0, 1.0) * span.y
 	var batch := model.stealth if stealth and model.stealth != null else model.body
-	batch.push(Transform3D(basis.scaled_local(scale), position), row / float(model.atlas_rows))
+	batch.push(Transform3D(basis.scaled_local(scale), position), row / float(model.atlas_rows), flash)
 	if ground.is_finite():
 		var mark := model.airborne_shadow if position.y - ground.y > 0.25 else model.shadow
 		var shrink := smoothstep(-height * 0.75, -0.02, position.y - ground.y)
