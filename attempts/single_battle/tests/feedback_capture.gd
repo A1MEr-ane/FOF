@@ -86,14 +86,14 @@ func capture_melee(args: Dictionary) -> void:
 	scenario.configure("T109", "城门外混战", Melee.MELEE_SECONDS, args)
 	scenario.build_melee()
 	var world = scenario.w
-	if args.has("no-hurt-flash"):
-		world.params.feedback.hurt_seconds = 0.0
 	view = View.new()
 	add_child(view)
 	view.setup(world)
 	if view.feedback == null or view.units3d == null:
 		fail_capture("混战取景需要反馈和 3D 模型")
 		return
+	if args.has("no-hurt-flash"):
+		view.feedback.config.hurt_seconds = 0.0
 	view.camera.set_pose(view.ground(Melee.MELEE_FOCUS), view.camera.closest_size)
 	var delta := float(world.params.simulation.step)
 	var recent: Array[int] = []

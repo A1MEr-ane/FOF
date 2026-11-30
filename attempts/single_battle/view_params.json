@@ -19,6 +19,11 @@
     "undead_flame_delay": 0.3,
     "undead_flame_seconds": 0.8
   },
+  "feedback": {
+    "hurt_strength": 0.25,
+    "hurt_color": "#b16b56",
+    "hurt_limit": 24
+  },
   "hud": {
     "design_height": 1080.0,
     "card_size": [96, 120],

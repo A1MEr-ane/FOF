@@ -5,6 +5,7 @@ const Camera := preload("../camera/battle_camera.gd")
 const Field := preload("../painted_field.gd")
 const Fx := preload("../units3d/feedback_fx.gd")
 const Sprites := preload("../battle_sprites.gd")
+const View := preload("../siege_view.gd")
 const MELEE_SEED := 7
 const MELEE_SECONDS := 10.0
 const MELEE_FOCUS := Vector3(29.5, 0.0, 31.8)
@@ -28,13 +29,14 @@ func run_headless() -> Array:
 func attach_feedback() -> void:
 	# The production view skips FX on headless. Exercise the same subscribers and
 	# pool explicitly here, with dummy rendering and no viewport readback.
+	var view_params := View.load_view_params(w.params)
 	field = Field.new()
 	w.add_child(field)
 	field.world = w
-	field.setup_damage()
+	field.setup_damage(view_params.feedback)
 	fx = Fx.new()
 	w.add_child(fx)
-	fx.setup(w, sprites.sample_tiles, field.display_position)
+	fx.setup(w, sprites.sample_tiles, field.display_position, view_params)
 	field.structure_hit.connect(fx.structure_hit)
 	field.structure_breached.connect(fx.structure_breached)
 

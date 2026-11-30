@@ -53,6 +53,7 @@ var deployment_flash_area: Map.DeploymentArea
 var deployment_flash_region := -1
 var deployment_flash_left := 0.0
 var damage_marks: Dictionary[String, DamageMarks] = {}
+var damage_feedback: Dictionary
 
 func setup(main) -> void:
 	world = main
@@ -322,7 +323,8 @@ func sync_structure(id: String, state: String) -> void:
 		imported.set_structure_state(id, state)
 		last_topology[id] = state
 
-func setup_damage() -> void:
+func setup_damage(feedback: Dictionary) -> void:
+	damage_feedback = feedback
 	var material := solid(Color.WHITE)
 	material.vertex_color_use_as_albedo = true
 	for id: String in world.phase_b.structure_rects:
@@ -357,9 +359,9 @@ func damage_stage(id: String, hp: float, maximum: float) -> Damage:
 		_: broken = world.phase_b.walls[id].broken
 	if broken or hp <= 0.000001:
 		return Damage.BROKEN
-	if hp <= maximum * float(world.params.feedback.shattered_fraction):
+	if hp <= maximum * float(damage_feedback.shattered_fraction):
 		return Damage.SHATTERED
-	if hp <= maximum * float(world.params.feedback.cracked_fraction):
+	if hp <= maximum * float(damage_feedback.cracked_fraction):
 		return Damage.CRACKED
 	return Damage.INTACT
 
@@ -374,7 +376,7 @@ func update_damage_marks(clock: float) -> void:
 		if stage == Damage.BROKEN and marks.stage != Damage.BROKEN:
 			structure_breached.emit(id, marks.center, marks.tangent, marks.normal, marks.width)
 		elif closed and hp < marks.hp and clock >= marks.next_chip:
-			marks.next_chip = clock + float(world.params.feedback.chip_interval)
+			marks.next_chip = clock + float(damage_feedback.chip_interval)
 			structure_hit.emit(id, marks.center, marks.tangent, marks.normal, marks.width)
 		marks.stage = stage
 		marks.hp = hp
@@ -425,8 +427,8 @@ func build_damage_marks(id: String, marks: DamageMarks, thickness: float, materi
 
 func paint_gate_damage(cracks: Ink, chips: Ink, face: Vector3, x: Vector3, y: Vector3,
 		normal: Vector3, dark: Color, wood: Color) -> void:
-	var width := float(world.params.feedback.gate_crack_width)
-	var wood_width := float(world.params.feedback.gate_crack_wood_width)
+	var width := float(damage_feedback.gate_crack_width)
+	var wood_width := float(damage_feedback.gate_crack_wood_width)
 	var face_axis := x.normalized().cross(Vector3.UP)
 	for path: Array in GATE_FISSURES:
 		var upper := PackedVector3Array()

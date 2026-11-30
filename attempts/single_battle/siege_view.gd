@@ -98,6 +98,11 @@ var capture_preset := ""
 var spawn_frames: Array[Image] = []
 var combat_focus := Vector3.ZERO
 
+static func load_view_params(siege_params: Dictionary) -> Dictionary:
+	var settings: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(VIEW_PARAMS))
+	settings.feedback = siege_params.feedback.merged(settings.get("feedback", {}), true)
+	return settings
+
 func setup(world) -> void:
 	main = world
 	if main.capture_mode and main.args.get("capture") == "t117":
@@ -112,7 +117,7 @@ func setup(world) -> void:
 		return
 	watch = world.args.has("watch")
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	view_params = JSON.parse_string(FileAccess.get_file_as_string(VIEW_PARAMS))
+	view_params = load_view_params(main.params)
 	observer.setup(main)
 	camera = BattleCamera.new()
 	add_child(camera)
@@ -131,7 +136,7 @@ func setup(world) -> void:
 		if not deployment_outline_points.has(area):
 			deployment_outline_points[area] = build_deployment_outline(area.edges)
 	sprites.setup()
-	hurt_color = Color(main.params.feedback.hurt_color)
+	hurt_color = Color(view_params.feedback.hurt_color)
 	if not main.args.has("sprites"):
 		units3d = Units3D.new()
 		add_child(units3d)
@@ -957,9 +962,9 @@ func pose_for(u, modeled := false) -> String:
 func setup_feedback() -> void:
 	feedback = FeedbackFx.new()
 	add_child(feedback)
-	feedback.setup(main, sprites.sample_tiles, field.display_position, view_params.reactions)
+	feedback.setup(main, sprites.sample_tiles, field.display_position, view_params)
 	feedback.camera_basis = camera.basis
-	field.setup_damage()
+	field.setup_damage(view_params.feedback)
 	field.structure_hit.connect(feedback.structure_hit)
 	field.structure_breached.connect(show_breach)
 

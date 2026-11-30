@@ -41,9 +41,9 @@ var shake_duration := 0.0
 var shake_amplitude := 0.0
 
 
-func setup(world, tiles: Dictionary, display: Callable, view_settings := {}) -> void:
-	config = world.params.feedback
-	visual = view_settings
+func setup(world, tiles: Dictionary, display: Callable, view_params: Dictionary) -> void:
+	config = view_params.feedback
+	visual = view_params.reactions
 	unit_stats = world.params.units
 	display_position = display
 	rng.seed = world.seed_value
