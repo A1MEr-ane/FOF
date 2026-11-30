@@ -11,6 +11,8 @@ const INDIGO := Color("#505b91")
 const PAVING := Color("#9093a9")
 
 const WATCH_DECK := 0.76
+const BRIDGE_DECK := 0.065
+const QUAY_DECK := 0.07
 const ROOF_CLAY := Color("#c65853")
 const ROOF_GOLD := Color("#dda04e")
 const ROOF_WINE := Color("#893d57")
@@ -25,6 +27,8 @@ var _mooring: Vector3
 var _material := StandardMaterial3D.new()
 var _wall_decks: Array[Rect2] = []
 var _harbor_deck := Rect2()
+var _bridge_deck := Rect2()
+var _quay_deck := Rect2()
 
 
 func install_map(parent: Node3D, map: Dictionary, breakable_walls: Array) -> void:
@@ -111,15 +115,25 @@ func sync(world) -> void:
 
 func deck_lift(point: Vector3) -> float:
 	var foot := Vector2(point.x, point.z)
+	if _bridge_deck.has_point(foot):
+		return BRIDGE_DECK
+	if _quay_deck.has_point(foot):
+		return QUAY_DECK
 	if _harbor_deck.has_point(foot):
 		return 1.97
 	for deck in _wall_decks:
 		if deck.has_point(foot):
 			return 1.28
 	var rect := _watch_rect
-	if point.x < rect.position.x or point.x >= rect.end.x or point.z < rect.position.y:
+	if point.x < rect.position.x or point.x >= rect.end.x or point.z < rect.position.y or point.z > rect.end.y + 0.76:
 		return 0.0
-	return WATCH_DECK * (1.0 - smoothstep(rect.end.y - 0.45, rect.end.y + 0.95, point.z))
+	# Ease the lifted root into each tread from the outer edge.
+	var lift := WATCH_DECK * (1.0 - smoothstep(rect.end.y, rect.end.y + 0.08, point.z))
+	for step in 4:
+		var tread_end := rect.end.y + step * 0.19 - 0.005
+		var tread := (WATCH_DECK - (step + 1) * 0.16) * (1.0 - smoothstep(tread_end, tread_end + 0.08, point.z))
+		lift = maxf(lift, tread)
+	return lift
 
 
 func _breakable(parent: Node3D, id: String, rect: Rect2) -> void:
@@ -494,11 +508,12 @@ func _add_supplies(dressing: Dressing, map: Dictionary) -> void:
 func _harbor_quay(map: Dictionary, parent: Node3D) -> void:
 	if map.has("dock_rect"):
 		var dock := rect_from(map.dock_rect)
+		_quay_deck = dock
 		var center := _foot(dock.get_center())
-		_box(center + Vector3.DOWN * 0.26, Vector3(dock.size.x, 0.33, dock.size.y), STONE_SHADOW, 0.12)
+		_box(center + Vector3.DOWN * 0.26, Vector3(dock.size.x, 0.20, dock.size.y), STONE_SHADOW, 0.12)
 		for z in int(dock.size.y):
 			var row := _foot(Vector2(dock.get_center().x, dock.position.y + z + 0.5))
-			_box(row, Vector3(dock.size.x, 0.07, 0.97), PAVING.darkened(0.10 * absf(sin(z * 1.81))), 0.034)
+			_box(row, Vector3(dock.size.x, QUAY_DECK, 0.97), PAVING.darkened(0.10 * absf(sin(z * 1.81))), 0.034)
 			if z % 3 == 0:
 				_box(row + Vector3.RIGHT * (dock.size.x * 0.5 - 0.18), Vector3(0.23, 0.30, 0.25), WOOD_DARK, 0.045)
 		_finish_batch(parent, "GarrisonQuay")
@@ -524,11 +539,12 @@ func _harbor_quay(map: Dictionary, parent: Node3D) -> void:
 	_finish_batch(parent, "ReserveSkiff")
 
 func _bridge(rect: Rect2) -> void:
+	_bridge_deck = rect
 	var at := _foot(rect.get_center())
 	_box(at + Vector3.DOWN * 0.16, Vector3(rect.size.x + 0.28, 0.19, rect.size.y), WOOD_DARK, 0.062)
 	for plank in int(rect.size.x * 3):
 		var x := rect.position.x + (plank + 0.5) / 3.0
-		_box(Vector3(x, at.y, at.z), Vector3(0.31, 0.065, rect.size.y), OAK.lightened(0.08 * sin(plank * 1.62)), 0.038)
+		_box(Vector3(x, at.y, at.z), Vector3(0.31, BRIDGE_DECK, rect.size.y), OAK.lightened(0.08 * sin(plank * 1.62)), 0.038)
 	for side: float in [-1.0, 1.0]:
 		var edge := at + Vector3(0, 0.38, side * (rect.size.y * 0.5 - 0.10))
 		_box(edge, Vector3(rect.size.x, 0.12, 0.13), WOOD_DARK, 0.038)

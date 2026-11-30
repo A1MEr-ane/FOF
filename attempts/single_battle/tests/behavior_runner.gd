@@ -37,6 +37,7 @@ const PATHING = preload("res://attempts/single_battle/tests/pathing_scenarios.gd
 const WATCH_DRIVER = preload("res://attempts/single_battle/tests/watch_driver.gd")
 const SIEGE_FIXES = preload("siege_fixes_scenarios.gd")
 const FEEDBACK = preload("res://attempts/single_battle/tests/feedback_scenarios.gd")
+const JITTER = preload("jitter_scenarios.gd")
 const ELEVATION_FIXTURE := "res://attempts/single_battle/tests/fixtures/elevation_test.json"
 const ELEVATION_CASES := ["B05", "E01", "E02", "E03", "E04", "E05", "E06"]
 
@@ -80,13 +81,18 @@ const TABLE := {
 	"P03": {"script": PATHING, "title": "开阔地斜向行军，平均每秒转角低于基线的一半", "seconds": 4.0},
 	"V01": {"script": preload("visual_scenarios.gd"), "title": "200 单位混战，逐帧模型倾斜至多 20 度", "seconds": 0.0},
 	"V02": {"script": preload("visual_scenarios.gd"), "title": "双方尸体保留、限量、下沉、重组移除", "seconds": 0.0},
-	"V03": {"script": preload("visual_scenarios.gd"), "title": "三个种子的完整战报与原版、1×、2× 一致", "seconds": 0.0},
+	"V03": {"script": preload("visual_scenarios.gd"), "title": "三个种子的完整战报与固定基准、1×、2× 一致", "seconds": 0.0},
 	"G01": {"script": SIEGE_FIXES, "title": "海滩攻门、破口通行", "seconds": 40.0},
 	"G02": {"script": SIEGE_FIXES, "title": "偏好索敌与巨人受围", "seconds": 1.0},
 	"G03": {"script": SIEGE_FIXES, "title": "视野内就近攻击", "seconds": 0.5},
 	"G04": {"script": SIEGE_FIXES, "title": "外岗回援与门外夹击", "seconds": 10.0},
 	"G05": {"script": SIEGE_FIXES, "title": "城内空地仅允许刺客部署", "seconds": 0.0},
 	"G06": {"script": SIEGE_FIXES, "title": "三组种子的倍速结果一致", "seconds": 0.0},
+	"J01": {"script": JITTER, "title": "灰潮港码头、海面与船体的重叠表面无深度冲突", "seconds": 0.0},
+	"J02": {"script": JITTER, "title": "城门前 40 单位近战，相邻位移步不反复折返", "seconds": 10.0},
+	"J03": {"script": JITTER, "title": "城门前模型转身，半秒内同目标无大角度折返", "seconds": 10.0},
+	"J04": {"script": JITTER, "title": "100 单位走坡道、台阶与桥面，逐帧足底离地误差", "seconds": 10.0},
+	"J05": {"script": JITTER, "title": "两列各 20 人在开阔地接敌，五秒后混战宽度与参与率", "seconds": 18.0},
 }
 
 var args := {}

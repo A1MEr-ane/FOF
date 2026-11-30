@@ -83,8 +83,14 @@ func setup(main) -> void:
 
 func display_position(point: Vector3) -> Vector3:
 	if grey_tide != null:
-		point.y += grey_tide.settlement.deck_lift(point)
+		point.y += maxf(grey_tide.settlement.deck_lift(point),
+			grey_tide.land.paving_lift(Vector2(point.x, point.z)))
 	return point
+
+func walking_surface(point: Vector3) -> Vector3:
+	point.y = world.terrain.height_at(point)
+	return display_position(point)
+
 
 func build_fallback() -> void:
 	var map = world.terrain

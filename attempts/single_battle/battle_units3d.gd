@@ -176,6 +176,9 @@ func bake(source: Node3D, fps: int) -> Model:
 		var span: Vector2i = model.clips[name]
 		var length := player.get_animation(name).length
 		player.stop()
+		# A clip may omit tracks authored by the previous action (for example
+		# root translation in downed poses). Start with the skeleton rest pose.
+		rig.reset_bone_poses()
 		player.play(name)
 		# Commit the selected clip before sampling, including tracks it omits.
 		# Otherwise the preceding death clip can leave its root tilt on live poses.
@@ -330,11 +333,10 @@ func end_frame() -> void:
 
 
 func push(unit: Soldier, action: String, phase: float, position: Vector3, ground: Vector3,
-		height: float, stealth: bool, flash: float, squash: float, lean: float) -> void:
+		height: float, stealth: bool, flash: float, squash: float, lean: float, yaw: float) -> void:
 	var model := models[unit.kind]
 	var name: String = model.actions.get(action, action)
 	var scale := Vector3.ONE * model.scale_factor
-	var yaw := atan2(unit.facing.x, unit.facing.z)
 	var basis := Basis(Vector3.UP, yaw)
 	if action == "spawn" and not model.clips.has("spawn"):
 		var deformation := emergence(phase, height)

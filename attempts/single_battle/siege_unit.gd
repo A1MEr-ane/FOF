@@ -73,6 +73,11 @@ var victory_eligible := false
 var target_key := ""
 var behavior_changes: Array[float] = []
 var enemy_lock_until := 0.0
+var melee_slots: Dictionary[int, int] = {}
+var melee_target_id := -1
+var melee_slot_index := -1
+var next_melee_slot := 0.0
+var melee_spreading := false
 var rally_received := -1
 var rally_order := -1
 var rallying := false
@@ -146,7 +151,9 @@ var slot_look := Vector3.FORWARD
 var facing := Vector3.FORWARD
 var walk_dir := Vector3.ZERO
 var velocity := Vector3.ZERO
+var last_contact_step := Vector3.ZERO
 var walked := 0.0
+var previous_walked := 0.0
 var order_dir := Vector3.ZERO
 var order_dist := 0.0
 var order_position := Vector3.INF
@@ -326,7 +333,12 @@ func refresh_target() -> void:
 		if (target_rank(candidate, new_distance) == target_rank(enemy, current_distance)
 				and new_distance + float(targeting.enemy_switch_margin) >= current_distance):
 			candidate = enemy
+	set_enemy(candidate)
+
+
+func set_enemy(candidate) -> void:
 	if candidate != enemy:
+		main.release_melee_slot(self)
 		enemy = candidate
 		target_key = str(enemy.id) if enemy != null else ""
 		enemy_lock_until = now + float(targeting.enemy_lock_seconds)
@@ -472,7 +484,7 @@ func tick(dt: float) -> void:
 		yielding = direction != walk_dir
 		walk_dir = direction
 	wants_to_move = walk_dir.length_squared() > 0.0025 or waiting_for_passage
-	var free_to_march := wants_to_move and not waiting_for_passage and not yielding and not in_combat()
+	var free_to_march := wants_to_move and not waiting_for_passage and not yielding and not melee_spreading and not in_combat()
 	queued_behind = free_to_march and main.should_queue(self)
 	var detour := Vector3.ZERO
 	if free_to_march and (queued_behind or pass_blocker >= 0 or blocked_seconds > 0):
@@ -489,6 +501,7 @@ func tick(dt: float) -> void:
 	if walk_dir != Vector3.ZERO or not (waiting_for_passage or wants_to_move):
 		separation = main.separation(self)
 	if walk_dir == Vector3.ZERO and separation == Vector3.ZERO and velocity == Vector3.ZERO and knockback_source == null and nav_pos == grounded_position:
+		last_contact_step = Vector3.ZERO
 		movement_congestion()
 		return
 	var movement_speed := speed * move_scale()
@@ -508,6 +521,15 @@ func tick(dt: float) -> void:
 	var destination := move_safe(nav_pos, delta + separation * dt + velocity * dt)
 	if (yielding or detour != Vector3.ZERO) and not main.fine_spatial.enemy_path_clear(self, destination):
 		destination = move_safe(nav_pos, velocity * dt)
+	var step := destination - nav_pos
+	var contact := separation.length_squared() > 0.00000001
+	# A contact correction can cancel this stride. A sharp reversal is
+	# allowed on the following step if the new direction persists.
+	if velocity == Vector3.ZERO and last_contact_step != Vector3.ZERO and step.dot(last_contact_step) \
+			< -0.8660254 * sqrt(step.length_squared() * last_contact_step.length_squared()):
+		destination = nav_pos
+		step = Vector3.ZERO
+	last_contact_step = step if contact and enemy_dist <= float(main.melee_spacing.engage_distance) and velocity == Vector3.ZERO else Vector3.ZERO
 	nav_pos = destination
 	cell = terrain.tile(nav_pos)
 	if terrain.in_bounds(cell) and terrain.land[cell.y * terrain.width + cell.x] != 0:
@@ -636,9 +658,27 @@ func archer_uses_bow() -> bool:
 	var q: Vector3 = enemy.nav_pos
 	return not terrain.line_clear(nav_pos, q) or (q.y < nav_pos.y and enemy_dist > radius + enemy.radius + brain.range_())
 
+func melee_reach(victim) -> float:
+	var extra: float = float(main.params.units[kind].melee_range) if kind in ["giant", "assassin"] else brain.range_()
+	return radius + victim.radius + extra
+
+
+func waiting_for_melee_slot() -> bool:
+	return melee_spreading and enemy != null and melee_target_id != enemy.id \
+		and enemy.melee_slots.size() >= int(main.melee_spacing.attackers_per_target)
+
+
 func tick_melee() -> void:
+	if waiting_for_melee_slot() and not (brain.attack.active or brain.parry.active or brain.clash.active):
+		walk_dir = main.melee_slot_direction(self)
+		look(enemy_dir)
+		return
 	brain.tick()
-	if brain.attack.active or brain.parry.active or brain.clash.active:
+	if brain.attack.active:
+		if melee_spreading and brain.target == enemy and enemy_dist > melee_reach(enemy):
+			walk_dir = main.melee_slot_direction(self)
+		return
+	if brain.parry.active or brain.clash.active:
 		return
 	var engage := enemy_dist < 1.0e6
 	if faction == 1 and not marching and not main.director.city_response:
@@ -646,7 +686,11 @@ func tick_melee() -> void:
 	if engage and can_see_enemy(enemy):
 		look(enemy_dir)
 		var reach: float = radius + enemy.radius + brain.range_()
-		if brain.stamina >= 0.0 and not brain.try_attack(enemy):
+		if brain.stamina >= 0.0 and brain.try_attack(enemy):
+			walk_dir = Vector3.ZERO
+		elif melee_spreading and enemy_dist > reach:
+			walk_dir = main.melee_slot_direction(self)
+		elif brain.stamina >= 0.0 and not melee_spreading:
 			walk_dir = enemy_dir
 		elif enemy_dist <= reach:
 			walk_dir = Vector3.ZERO

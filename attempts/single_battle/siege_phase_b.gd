@@ -266,6 +266,10 @@ func special_tick(u) -> void:
 		return
 	if not u.can_see_enemy(u.enemy) or breaching:
 		return
+	if u.waiting_for_melee_slot():
+		u.walk_dir = main.melee_slot_direction(u)
+		u.look(u.enemy_dir)
+		return
 	var reach: float = float(config.melee_range) + u.radius + u.enemy.radius
 	var pushing: bool = u.kind == "giant" and u.mass > u.enemy.mass and u.walk_dir != Vector3.ZERO
 	if u.enemy_dist <= reach:
@@ -285,7 +289,10 @@ func special_tick(u) -> void:
 	elif not u.crossing_passage and (not pushing or u.walk_dir.dot(u.enemy_dir) < 0.9):
 		# Maintain the push through a line when the target already lies ahead.
 		# Closing along a new heading would steer the giant between shieldmen.
-		u.walk_dir = u.enemy_dir
+		# Preserve the direct preferred-target approach when the assassin has
+		# no competition, including the initial stealth strike.
+		var slot_approach: bool = u.melee_spreading and (u.kind != "assassin" or u.enemy.melee_slots.size() > 1)
+		u.walk_dir = main.melee_slot_direction(u) if slot_approach else u.enemy_dir
 
 func sweep(u, cfg: Dictionary) -> bool:
 	var victims: Array = []

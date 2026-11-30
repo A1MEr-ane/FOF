@@ -18,6 +18,7 @@ python3 - "$TASK_ROOT" "$GODOT" "$RUNNER" <<'PY'
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -45,16 +46,30 @@ def run(log_dir, name, *args):
 
 with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
     logs = Path(directory)
-    behavior = run(logs, 'behavior', '--script', runner, '--', '--all', '--strict')
+    listing = run(logs, 'behavior-list', '--script', runner, '--', '--list')
+    case_ids = [line.split()[0].decode() for line in listing if re.match(rb'^[A-Z][0-9]{2}  ', line)]
+    if len(case_ids) != 51 or len(set(case_ids)) != 51:
+        sys.exit('SINGLE BATTLE FAIL: expected 51 distinct behavior scenarios')
+
+    # Keep the per-process timeout while isolating the full-battle replays.
+    replay_ids = ('F01', 'V03', 'G06')
+    batches = [[case for case in case_ids if case not in replay_ids], *([case] for case in replay_ids)]
+    behavior = []
+    for cases in batches:
+        output = run(logs, 'behavior-' + cases[0], '--script', runner, '--',
+                     '--scenario=' + ','.join(cases), '--strict')
+        summary = f'T86 SUMMARY: {len(cases)} passed, 0 failed, {len(cases)} total'.encode()
+        if summary not in output:
+            sys.exit('SINGLE BATTLE FAIL: behavior summary missing or incomplete')
+        behavior.extend(line for line in output if line != summary)
     show_notes = False
     for line in behavior:
         if line.startswith(b'PASS '):
-            show_notes = line.startswith((b'PASS W', b'PASS F', b'PASS P', b'PASS G'))
+            show_notes = line.startswith((b'PASS W', b'PASS F', b'PASS P', b'PASS G', b'PASS J'))
             print(line.decode())
-        elif line.startswith(b'T86 SUMMARY:') or show_notes and line.startswith(b'  . '):
+        elif show_notes and line.startswith(b'  . '):
             print(line.decode())
-    if b'T86 SUMMARY: 46 passed, 0 failed, 46 total' not in behavior:
-        sys.exit('SINGLE BATTLE FAIL: behavior summary missing or incomplete')
+    print('T86 SUMMARY: 51 passed, 0 failed, 51 total', flush=True)
 
     presentation = run(logs, 'presentation', '--script', 'res://attempts/single_battle/tests/presentation.gd', '--', legacy)
     summary_sign = b'T90 PRESENTATION: 0 failures'
