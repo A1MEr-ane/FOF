@@ -51,7 +51,8 @@ func merge_dict(base: Dictionary, override: Dictionary) -> void:
 ## 建立独立模拟世界。默认清空正式驻军，避免场景之间互相干扰。
 func make_world(overrides: Dictionary = {}, _use_phase_b: bool = false, keep_garrisons: bool = false) -> void:
 	var params = JSON.parse_string(FileAccess.get_file_as_string(BASE_PARAMS))
-	var load_error := Assets.apply_terrain(params, {"terrain": fixture} if not fixture.is_empty() else {})
+	# 坐标型回归场景有自己的地图夹具，正式地图可独立演进。
+	var load_error := Assets.apply_terrain(params, {"terrain": fixture if not fixture.is_empty() else Assets.LEGACY_NAVIGATION})
 	assert(load_error.is_empty(), load_error)
 	merge_dict(params, overrides)
 	if not keep_garrisons:

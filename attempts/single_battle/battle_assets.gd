@@ -1,6 +1,7 @@
 extends RefCounted
 ## 通行布局的磁盘入口。独立地图和正式单局读取同一份数据。
-const NAVIGATION := "res://attempts/single_battle/map_style/grey_tide.json"
+const NAVIGATION := "res://attempts/single_battle/map_style/greytide_v2.json"
+const LEGACY_NAVIGATION := "res://attempts/single_battle/map_style/grey_tide.json"
 const TERRAIN_SCENE := "res://attempts/single_battle/map_style/full_map.tscn"
 
 static func apply_terrain(params: Dictionary, args: Dictionary) -> String:
@@ -22,13 +23,18 @@ static func apply_terrain(params: Dictionary, args: Dictionary) -> String:
 			return "通行数据战区需要 id 和 label"
 	if not doc.get("phase_b") is Dictionary or not doc.get("deploy_points") is Dictionary or not doc.get("surfaces") is Array:
 		return "通行数据缺少 phase_b、deploy_points 或 surfaces"
-	if path == NAVIGATION and not ResourceLoader.exists(TERRAIN_SCENE, "PackedScene"):
+	var full_map := path in [NAVIGATION, LEGACY_NAVIGATION]
+	if full_map and not ResourceLoader.exists(TERRAIN_SCENE, "PackedScene"):
 		return "通行数据缺少地形场景 " + TERRAIN_SCENE
 	merge(params.map, doc.map)
 	merge(params.phase_b, doc.phase_b)
 	merge(params.strategies.deploy_points, doc.deploy_points)
 	params.map.surfaces = doc.surfaces
-	if path == NAVIGATION:
+	if doc.has("garrisons"):
+		params.garrisons = doc.garrisons
+	if doc.has("reinforcement_spawn"):
+		params.reinforcements.spawn = doc.reinforcement_spawn
+	if full_map:
 		params.view.terrain_scene = TERRAIN_SCENE
 	return ""
 

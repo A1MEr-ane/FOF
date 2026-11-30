@@ -18,9 +18,11 @@ func start(args: Dictionary) -> void:
 		return
 	get_window().size = Vector2i(1440, 900)
 	scenario = Scenario.new()
-	scenario.configure("P01", "海滩向城门推进", TRAIL_SECONDS, args)
+	scenario.configure("P01", "海滩向城门推进", TRAIL_SECONDS, args, Scenario.MAP_FIXTURE)
 	scenario.make_world({"structures": {"gate_auto_open": false, "gate_hp": 500}})
-	scenario.sentinel()
+	var guard = scenario.add("shield", 1, scenario.zone_center("keep"), "keep")
+	guard.speed = 0.0
+	guard.hp = 1000.0
 	var world = scenario.w
 	world.fire = float(Scenario.BEACH_UNITS) * world.phase_b.cost("ghost")
 	var trails: Array[PackedVector3Array] = []

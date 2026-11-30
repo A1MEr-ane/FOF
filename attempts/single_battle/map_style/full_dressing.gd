@@ -75,9 +75,11 @@ func place(kind: String, point: Vector2, scale: float, forest := false, sink := 
 func plant(map: Dictionary) -> void:
 	var grid := Vector2(map.width, map.depth)
 	for z in range(-34, int(grid.y), 3):
-		for x in range(-39, 93, 3):
+		for x in range(-39, int(grid.x) + 37, 3):
 			var point := Vector2(x, z) + Vector2(_rng.randf_range(-1.20, 1.20), _rng.randf_range(-1.20, 1.20))
 			var frame := maxf(maxf(-point.x, point.x - grid.x), -point.y)
+			if map.has("cliff_rects") and _land.height_at(point) > 1.0:
+				frame = maxf(frame, 2.0)
 			if frame < 1.25 or not _land.is_dry(point):
 				continue
 			if _rng.randf() < (0.09 if frame < 8.0 else 0.27):
@@ -94,18 +96,25 @@ func plant(map: Dictionary) -> void:
 		var point := Vector2(entry[0], entry[1]) + Vector2(0.5, 0.5)
 		_plant_tree(point, _rng.randf_range(0.45, 0.69), false)
 		_clump(point + Vector2(0.68, 0.53), 0.65)
-	for point in [Vector2(3.0, 4.2), Vector2(5.6, 5.4), Vector2(2.5, 11.5), Vector2(6.0, 17.8),
+	var groves := [Vector2(3.0, 4.2), Vector2(5.6, 5.4), Vector2(2.5, 11.5), Vector2(6.0, 17.8),
 			Vector2(3.3, 27.1), Vector2(4.6, 34.4), Vector2(9.9, 37.6), Vector2(12.2, 43.2),
 			Vector2(37.4, 42.4), Vector2(43.1, 34.2), Vector2(51.4, 40.9), Vector2(53.5, 31.0),
-			Vector2(54.1, 10.6), Vector2(10.8, 1.9), Vector2(43.8, 1.0)]:
+			Vector2(54.1, 10.6), Vector2(10.8, 1.9), Vector2(43.8, 1.0)]
+	if map.has("coastline"):
+		var reef := Vector2(map.cave_a[0], map.cave_a[1])
+		groves = [reef + Vector2(2.0, -0.8), reef + Vector2(1.0, 1.8)]
+	for point in groves:
 		_clump(point, 0.88)
 		_place_rock(point + Vector2(0.31, -0.41), 0.89, false, 0.16)
-	for point in [Vector2(12.8, 32.3), Vector2(19.56, 31.7), Vector2(23.59, 37.45),
-			Vector2(35.6, 33.8), Vector2(32.2, 43.7), Vector2(45.9, 42.1), Vector2(45.2, 32.5),
-			Vector2(24.8, 15.6), Vector2(34.5, 16.85), Vector2(42.9, 26.34)]:
-		_clump(point, 0.69)
+	if not map.has("coastline"):
+		for point in [Vector2(12.8, 32.3), Vector2(19.56, 31.7), Vector2(23.59, 37.45),
+				Vector2(35.6, 33.8), Vector2(32.2, 43.7), Vector2(45.9, 42.1), Vector2(45.2, 32.5),
+				Vector2(24.8, 15.6), Vector2(34.5, 16.85), Vector2(42.9, 26.34)]:
+			_clump(point, 0.69)
 
-	var openings: Array = [map.gate_rect, map.weak_rect, map.water_gate]
+	var openings: Array = [map.gate_rect, map.weak_rect]
+	if map.has("water_gate"):
+		openings.append(map.water_gate)
 	for entry: Array in map.outer_wall_rects:
 		var rect := _rect(entry)
 		var horizontal := rect.size.x > rect.size.y
@@ -128,7 +137,7 @@ func plant(map: Dictionary) -> void:
 			var point := Vector2(rect.get_center().x + side * (rect.size.x * 0.5 + 0.28), rect.end.y - 0.43)
 			_clump(point, 0.70)
 			_clump(point + Vector2(0, -rect.size.y * 0.58), 0.65)
-	_rocky_shore()
+	_rocky_shore(grid)
 	_doorsteps(map)
 
 
@@ -152,7 +161,7 @@ func _stepping_stones(center: Vector2, scale: float) -> void:
 		place("SteppingStone", center + offset * scale, scale)
 
 
-func _rocky_shore() -> void:
+func _rocky_shore(grid: Vector2) -> void:
 	var coast := _land.coastline()
 	var next_group := 0.0
 	for i in range(coast.size() - 1):
@@ -162,7 +171,7 @@ func _rocky_shore() -> void:
 		var distance := start.distance_to(end)
 		while next_group < distance:
 			var point := start + heading * next_group
-			if point.x > -38.0 and point.x < 94.0:
+			if point.x > -38.0 and point.x < grid.x + 38.0 and point.y > -36.0:
 				var landward := heading.orthogonal()
 				if not _land.is_dry(point + landward * 0.65):
 					landward = -landward

@@ -7,9 +7,6 @@ const Palette := preload("mesh_palette.gd")
 const GroundShader := preload("full_ground.gdshader")
 const WaterShader := preload("full_water.gdshader")
 
-const FIELD_ORIGIN := Vector2(-14, -12)
-const FIELD_SIZE := Vector2(92, 74)
-const FIELD_PIXELS := Vector2i(460, 370)
 const SHORE_REACH := 4.0
 const SHADE := Color(0.51, 0.50, 0.80)
 const MOON := Color(1.10, 1.10, 1.18)
@@ -40,6 +37,12 @@ var _coast := PackedVector2Array()
 var _cap: PackedVector2Array
 var _wet_cap: PackedVector2Array
 var _base: float
+var _field_origin := Vector2(-14, -12)
+var _field_size := Vector2(92, 74)
+var _field_pixels := Vector2i(460, 370)
+var _cliffs: Array[Rect2] = []
+var _cliff_height: float
+var _bridge := Rect2()
 var _pixels := PackedByteArray()
 var _wear := PackedByteArray()
 
@@ -47,7 +50,25 @@ var _wear := PackedByteArray()
 func _init(map: Dictionary) -> void:
 	_base = float(map.base_height)
 	water_y = float(map.water_height)
-	var outline := Ground.ring(COAST)
+	var outline := Ground.ring(map.get("coastline", COAST))
+	if map.has("coastline"):
+		_field_origin = Vector2(-27, -27)
+		_field_size = Vector2(map.width, map.depth) + Vector2(65, 54)
+		_field_pixels = Vector2i(_field_size * 4.0)
+		var bridge: Array = map.bridge_rect
+		_bridge = Rect2(bridge[0], bridge[1], bridge[2], bridge[3])
+		_cliff_height = float(map.cliff_height)
+		for entry: Array in map.cliff_rects:
+			var rect := Rect2(entry[0], entry[1], entry[2], entry[3])
+			if rect.position.x == 0:
+				rect.size.x = rect.end.x - outline[0].x
+				rect.position.x = outline[0].x
+			elif rect.end.x == float(map.width):
+				rect.end.x = outline[-1].x
+			if rect.position.y == 0:
+				rect.position.y = -145.0
+				rect.end.y = entry[1] + entry[3]
+			_cliffs.append(rect)
 	_coast.append(outline[0])
 	for i in range(1, outline.size() - 1):
 		var point := outline[i]
@@ -58,25 +79,26 @@ func _init(map: Dictionary) -> void:
 		_coast.append(next)
 	_coast.append(outline[-1])
 	_cap = _coast.duplicate()
-	_cap.append(Vector2(outline[-1].x, -145.0))
-	_cap.append(Vector2(outline[0].x, -145.0))
+	var northern_edge := -192.0 if map.has("coastline") else -145.0
+	_cap.append(Vector2(outline[-1].x, northern_edge))
+	_cap.append(Vector2(outline[0].x, northern_edge))
 	var toe := Ink.inset(_cap, -0.35)
 	_wet_cap = _cap.duplicate()
 	for i in range(1, _coast.size() - 1):
 		_wet_cap[i] = _cap[i].lerp(toe[i], 0.82)
-	_pixels.resize(FIELD_PIXELS.x * FIELD_PIXELS.y * 4)
-	_wear.resize(FIELD_PIXELS.x * FIELD_PIXELS.y)
+	_pixels.resize(_field_pixels.x * _field_pixels.y * 4)
+	_wear.resize(_field_pixels.x * _field_pixels.y)
 	for palette in [_ground, _paving]:
 		palette.cool_shade = SHADE
 		palette.moon_white = MOON
 
 
-func height_at(_point: Vector2) -> float:
-	return _base
+func height_at(point: Vector2) -> float:
+	return _cliff_height if _cliffs.any(func(rect): return rect.has_point(point)) else _base
 
 
 func is_dry(point: Vector2) -> bool:
-	return _inside_scanline(point.x, _scanline(_cap, point.y))
+	return _bridge.has_point(point) or _inside_scanline(point.x, _scanline(_cap, point.y))
 
 
 func _scanline(rim: PackedVector2Array, z: float) -> PackedFloat32Array:
@@ -114,14 +136,14 @@ func wear(at: Vector2, radii: Vector2, strength: float) -> void:
 
 
 func _stamp(center: Vector2, radii: Vector2, strength: float, channel: int) -> void:
-	var ratio := Vector2(FIELD_PIXELS) / FIELD_SIZE
-	var low := Vector2i(((center - radii - FIELD_ORIGIN) * ratio).floor()).max(Vector2i.ZERO)
-	var high := Vector2i(((center + radii - FIELD_ORIGIN) * ratio).ceil()).min(FIELD_PIXELS)
+	var ratio := Vector2(_field_pixels) / _field_size
+	var low := Vector2i(((center - radii - _field_origin) * ratio).floor()).max(Vector2i.ZERO)
+	var high := Vector2i(((center + radii - _field_origin) * ratio).ceil()).min(_field_pixels)
 	for z in range(low.y, high.y):
 		for x in range(low.x, high.x):
-			var p := FIELD_ORIGIN + (Vector2(x, z) + Vector2(0.5, 0.5)) / ratio
+			var p := _field_origin + (Vector2(x, z) + Vector2(0.5, 0.5)) / ratio
 			var d := ((p - center) / radii).length_squared()
-			var index := z * FIELD_PIXELS.x + x
+			var index := z * _field_pixels.x + x
 			var value := roundi((1.0 - smoothstep(0.18, 1.0, d)) * strength * 255.0)
 			if channel < 0:
 				_wear[index] = maxi(_wear[index], value)
@@ -133,28 +155,56 @@ func _stamp(center: Vector2, radii: Vector2, strength: float, channel: int) -> v
 func install(parent: Node3D, map: Dictionary) -> void:
 	_ground.top(_cap, _base, GRASS)
 	_shore_band()
+	for cliff in _cliffs:
+		_draw_cliff(cliff)
 	_pave(map)
 	var field := _light_field()
 	ground_material.shader = GroundShader
 	ground_material.set_shader_parameter("paint_shore", true)
 	ground_material.set_shader_parameter("wear_field", ImageTexture.create_from_image(
-		Image.create_from_data(FIELD_PIXELS.x, FIELD_PIXELS.y, false, Image.FORMAT_R8, _wear)))
+		Image.create_from_data(_field_pixels.x, _field_pixels.y, false, Image.FORMAT_R8, _wear)))
 	water_material.shader = WaterShader
 	var paving_material := ShaderMaterial.new()
 	paving_material.shader = GroundShader
 	for material in [ground_material, paving_material, water_material]:
 		material.set_shader_parameter("field", field)
-		material.set_shader_parameter("field_origin", FIELD_ORIGIN)
-		material.set_shader_parameter("field_size", FIELD_SIZE)
+		material.set_shader_parameter("field_origin", _field_origin)
+		material.set_shader_parameter("field_size", _field_size)
 	for material in [ground_material, paving_material]:
 		material.set_shader_parameter("grid_size", Vector2(map.width, map.depth))
+		if map.has("plaza_rect"):
+			material.set_shader_parameter("town_center", _rect_center(map.plaza_rect))
+			material.set_shader_parameter("landing_center", _rect_center(map.approach_rect) + Vector2(0, 7))
+	if map.has("dock_rect"):
+		ground_material.set_shader_parameter("beach_start", float(map.depth) - 12.0)
+		water_material.set_shader_parameter("harbor_center", _rect_center(map.dock_rect) + Vector2(12, 0))
+		water_material.set_shader_parameter("reflection_origin", Vector2(map.width - 8.0, 34.0))
 	ground_mesh = Land.add_mesh(parent, "Mainland", _ground.surface(ground_material))
 	paving_mesh = Land.add_mesh(parent, "CourtyardPaving", _paving.surface(paving_material))
 	var sea := PlaneMesh.new()
-	sea.size = Vector2(280, 280)
+	sea.size = Vector2(360, 360)
 	sea.material = water_material
 	water_mesh = Land.add_mesh(parent, "MoonlitSea", sea)
 	water_mesh.position = Vector3(float(map.width) * 0.5, water_y, float(map.depth) * 0.5)
+
+
+func _draw_cliff(rect: Rect2) -> void:
+	var rim := PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y)])
+	for x in range(floori(rect.end.x), ceili(rect.position.x), -3):
+		rim.append(Vector2(x, rect.end.y - absf(sin(x * 1.13)) * 0.38))
+	rim.append(Vector2(rect.position.x, rect.end.y))
+	_ground.top(rim, _cliff_height, Color("#456462"))
+	for i in range(1, rim.size()):
+		var a := rim[i]
+		var b := rim[(i + 1) % rim.size()]
+		var normal := Vector3(a.y - b.y, 0, b.x - a.x)
+		_ground.face([Vector3(a.x, _base, a.y), Vector3(b.x, _base, b.y),
+			Vector3(b.x, _cliff_height, b.y), Vector3(a.x, _cliff_height, a.y)],
+			-normal, Color("#686984").lightened(0.06 * sin(i * 2.19)))
+
+
+func _rect_center(rect: Array) -> Vector2:
+	return Vector2(rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5)
 
 
 func _shore_band() -> void:
@@ -171,20 +221,20 @@ func _shore_band() -> void:
 
 func _light_field() -> ImageTexture:
 	var distances := PackedFloat32Array()
-	distances.resize(FIELD_PIXELS.x * FIELD_PIXELS.y)
+	distances.resize(_field_pixels.x * _field_pixels.y)
 	distances.fill(SHORE_REACH * SHORE_REACH)
-	var ratio := Vector2(FIELD_PIXELS) / FIELD_SIZE
+	var ratio := Vector2(_field_pixels) / _field_size
 	var reach := Vector2.ONE * SHORE_REACH
 	for i in range(_coast.size() - 1):
 		var a := _wet_cap[i]
 		var b := _wet_cap[i + 1]
-		var low := Vector2i(((a.min(b) - reach - FIELD_ORIGIN) * ratio).floor()).max(Vector2i.ZERO)
-		var high := Vector2i(((a.max(b) + reach - FIELD_ORIGIN) * ratio).ceil()).min(FIELD_PIXELS)
+		var low := Vector2i(((a.min(b) - reach - _field_origin) * ratio).floor()).max(Vector2i.ZERO)
+		var high := Vector2i(((a.max(b) + reach - _field_origin) * ratio).ceil()).min(_field_pixels)
 		for z in range(low.y, high.y):
 			for x in range(low.x, high.x):
-				var point := FIELD_ORIGIN + (Vector2(x, z) + Vector2(0.5, 0.5)) / ratio
+				var point := _field_origin + (Vector2(x, z) + Vector2(0.5, 0.5)) / ratio
 				var closest := Geometry2D.get_closest_point_to_segment(point, a, b)
-				var index := z * FIELD_PIXELS.x + x
+				var index := z * _field_pixels.x + x
 				distances[index] = minf(distances[index], point.distance_squared_to(closest))
 	var grass := FastNoiseLite.new()
 	grass.seed = 111
@@ -195,12 +245,12 @@ func _light_field() -> ImageTexture:
 	detail.seed = 117
 	detail.fractal_type = FastNoiseLite.FRACTAL_NONE
 	detail.frequency = 0.84
-	for z in FIELD_PIXELS.y:
-		var world_z := FIELD_ORIGIN.y + (z + 0.5) / ratio.y
+	for z in _field_pixels.y:
+		var world_z := _field_origin.y + (z + 0.5) / ratio.y
 		var shore_edges := _scanline(_wet_cap, world_z)
-		for x in FIELD_PIXELS.x:
-			var i := z * FIELD_PIXELS.x + x
-			var p := Vector2(FIELD_ORIGIN.x + (x + 0.5) / ratio.x, world_z)
+		for x in _field_pixels.x:
+			var i := z * _field_pixels.x + x
+			var p := Vector2(_field_origin.x + (x + 0.5) / ratio.x, world_z)
 			var on_land := _inside_scanline(p.x, shore_edges)
 			var magnitude := sqrt(distances[i]) / SHORE_REACH
 			_pixels[i * 4 + 2] = roundi((0.5 - magnitude * 0.5 if on_land else 0.5 + magnitude * 0.5) * 255.0)
@@ -209,12 +259,17 @@ func _light_field() -> ImageTexture:
 			var tint := grass.get_noise_2dv(p + warp) * 0.92 + edge * 0.105
 			_pixels[i * 4 + 3] = roundi(clampf(0.5 + tint * 0.53, 0.0, 1.0) * 255.0)
 	return ImageTexture.create_from_image(Image.create_from_data(
-		FIELD_PIXELS.x, FIELD_PIXELS.y, false, Image.FORMAT_RGBA8, _pixels))
+		_field_pixels.x, _field_pixels.y, false, Image.FORMAT_RGBA8, _pixels))
 
 
 func _pave(map: Dictionary) -> void:
 	var plaza := Ground.ring([[26.2,18.65],[28.9,18.28],[33.8,18.42],[35.1,19.48],
 		[34.78,21.34],[34.98,22.31],[32.8,23.16],[30.5,22.89],[27.31,22.95],[25.9,21.4]])
+	if map.has("plaza_rect"):
+		var r: Array = map.plaza_rect
+		var rect := Rect2(r[0], r[1], r[2], r[3]).grow(-0.18)
+		plaza = PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y),
+			rect.end, Vector2(rect.position.x, rect.end.y)])
 	var court := Rect2(map.keep_courtyard[0], map.keep_courtyard[1],
 		map.keep_courtyard[2], map.keep_courtyard[3]).grow(-0.23)
 	var keep := PackedVector2Array([court.position + Vector2(0.44, 0), Vector2(court.end.x - 0.48, court.position.y),

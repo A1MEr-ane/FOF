@@ -50,6 +50,7 @@ var repaired_cells := 0
 var topology_events: Array = []
 var battle_cells := {}
 var deployment_profiles := {}
+var city_cells := PackedByteArray()
 var deployment_cache := {}
 var deployment_city: Array[Rect2] = []
 var deployment_footprints: Array[Rect2] = []
@@ -70,6 +71,9 @@ var edge_cost: int
 var lookahead_cells: int
 var lookahead_path := PackedInt32Array()
 var lateral_lookahead: float
+var wall_archer_cells := PackedByteArray()
+var parapet_cells := PackedByteArray()
+var parapet_sight := PackedByteArray()
 
 func setup(params: Dictionary) -> void:
 	cfg = params.map
@@ -102,9 +106,17 @@ func setup(params: Dictionary) -> void:
 	for r in cfg.wall_rects:
 		for t in rect_cells(r):
 			blocked[index(t)] = 1
-	for r in cfg.get("blocked_rects", []) + cfg.get("scenery_rects", []):
+	for r in cfg.get("blocked_rects", []) + cfg.get("scenery_rects", []) + cfg.get("cliff_rects", []):
 		for t in rect_cells(r):
 			blocked[index(t)] = 1
+	if cfg.has("wall_archer_platforms"):
+		wall_archer_cells.resize(land.size())
+		parapet_cells.resize(land.size())
+		for rect in cfg.wall_archer_platforms:
+			for t in rect_cells(rect):
+				wall_archer_cells[index(t)] = 1
+		for t in rect_cells(cfg.outer_wall_rects[1]):
+			parapet_cells[index(t)] = 1
 	setup_elevation(params)
 	refresh_walkability()
 	refresh_clearance()
@@ -138,11 +150,11 @@ func setup(params: Dictionary) -> void:
 	var openings := rect_cells(cfg.gate_rect) + rect_cells(cfg.weak_rect)
 	for wall in params.phase_b.get("breakable_walls", []):
 		openings.append_array(rect_cells(wall.rect))
-	var city := setup_deployment(params, openings)
+	city_cells = setup_deployment(params, openings)
 	# 关卡可战斗区域允许经过可破门/薄弱墙；普通墙仍阻断。
 	var frontier: Array = []
 	for i in land.size():
-		if land[i] != 0 and blocked[i] == 0 and city[i] == 0:
+		if land[i] != 0 and blocked[i] == 0 and city_cells[i] == 0:
 			battle_cells[i] = true
 			frontier.append(i)
 	var cursor := 0
@@ -205,6 +217,12 @@ func joined(a: Vector2i, b: Vector2i) -> bool:
 func battle_reachable(p: Vector3) -> bool:
 	return is_walkable_at(p) and battle_cells.has(index(tile(p)))
 
+func inside_city(p: Vector3) -> bool:
+	if not cfg.has("cliff_rects"):
+		return zone_at(p) in ["plaza", "keep"]
+	var t := tile(p)
+	return in_bounds(t) and city_cells[index(t)] == 2
+
 # 路线时间探针仍使用这个入口，起点与机器人遵循同一判定。
 func edge_deploy_point(hint: Vector3) -> Vector3:
 	return nearest_deploy_point(hint)
@@ -236,7 +254,7 @@ func deployment_region_at(p: Vector3, kind := "ghost") -> int:
 
 func deployment_area(kind: String) -> DeploymentArea:
 	var profile: Dictionary = deployment_profiles.get(kind, {})
-	var allow_city: bool = profile.get("allow_city", false)
+	var allow_city: bool = cfg.get("city_deployment", true) and profile.get("allow_city", false)
 	var allow_water: bool = profile.get("allow_water", false)
 	var scale := float(profile.get("buffer_scale", 1.0))
 	var key := [allow_city, allow_water, scale]
@@ -272,6 +290,12 @@ func setup_deployment(params: Dictionary, openings: Array) -> PackedByteArray:
 	for t: Vector2i in openings:
 		walls[index(t)] = 1
 	var remaining: Array = cfg.wall_rects.duplicate()
+	if cfg.has("cliff_rects"):
+		# 天然边界与独立的东北短墙同样参与封城。
+		for rect in cfg.outer_wall_rects + cfg.cliff_rects:
+			for t in rect_cells(rect):
+				walls[index(t)] = 1
+		remaining.clear()
 	var added_wall := true
 	while added_wall:
 		added_wall = false
@@ -291,7 +315,7 @@ func setup_deployment(params: Dictionary, openings: Array) -> PackedByteArray:
 			continue
 		var start := tile(vec(zone.center))
 		if in_bounds(start) and land[index(start)] != 0 and city[index(start)] == 0:
-			city[index(start)] = 1
+			city[index(start)] = 2
 			frontier.append(index(start))
 	var cursor := 0
 	while cursor < frontier.size():
@@ -301,7 +325,7 @@ func setup_deployment(params: Dictionary, openings: Array) -> PackedByteArray:
 		for delta: Vector2i in DIRS:
 			var q := t + delta
 			if in_bounds(q) and land[index(q)] != 0 and city[index(q)] == 0:
-				city[index(q)] = 1
+				city[index(q)] = 2
 				frontier.append(index(q))
 		cursor += 1
 
@@ -330,7 +354,7 @@ func setup_deployment(params: Dictionary, openings: Array) -> PackedByteArray:
 			var entrance := vec(anchor)
 			deployment_footprints.append(Rect2(entrance.x - 1.3, entrance.z - 1.65, 2.6, 1.7))
 	var port := vec(cfg.port)
-	deployment_footprints.append(Rect2(port.x - 0.39, port.z - 1.1, 3.68, 2.2))
+	deployment_footprints.append(footprint_rect(cfg.dock_rect) if cfg.has("dock_rect") else Rect2(port.x - 0.39, port.z - 1.1, 3.68, 2.2))
 	for group: Dictionary in params.get("garrisons", []):
 		if int(group.count) <= 0:
 			continue
@@ -629,6 +653,10 @@ func refresh_walkability() -> void:
 			walkable_cells[i] = int(open)
 			blocked_in_row += int(not open)
 			blocked_prefix[row + stride + x + 1] = blocked_prefix[row + x + 1] + blocked_in_row
+	if not parapet_cells.is_empty():
+		parapet_sight = walkable_cells.duplicate()
+		for i in parapet_cells.size():
+			parapet_sight[i] |= parapet_cells[i]
 
 func refresh_clearance() -> void:
 	clear_cells.resize(land.size())
@@ -657,7 +685,8 @@ func line_clear(a: Vector3, b: Vector3, mounted := false, ranged := false, avoid
 	if mounted and mounted_cells[index(goal)] == 0:
 		return false
 	var flat := level_height <= 0 and not mounted
-	var cells := clear_cells if avoid_edges else walkable_cells
+	var over_parapet := ranged and not wall_archer_cells.is_empty() and wall_archer_cells[index(here)] != 0
+	var cells := clear_cells if avoid_edges else parapet_sight if over_parapet else walkable_cells
 	# On flat terrain, two walkable orthogonal neighbors always share an edge.
 	if here == goal or (level_height <= 0 and absi(here.x - goal.x) + absi(here.y - goal.y) == 1):
 		return true
@@ -675,7 +704,7 @@ func line_clear(a: Vector3, b: Vector3, mounted := false, ranged := false, avoid
 			# The starting cell may be at the edge when stepping away from a wall.
 			var obstacles := prefix[lower + right] - prefix[lower + left] - prefix[upper + right] + prefix[upper + left]
 			return obstacles == 1 and clear_cells[index(here)] == 0
-		if here.x == goal.x or here.y == goal.y:
+		if not over_parapet and (here.x == goal.x or here.y == goal.y):
 			return false
 	var delta := Vector2(b.x - a.x, b.z - a.z)
 	var step := Vector2i(signf(delta.x), signf(delta.y))

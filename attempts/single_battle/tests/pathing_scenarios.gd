@@ -1,15 +1,17 @@
 extends "res://attempts/single_battle/tests/behavior_scenario.gd"
 
+const MAP_FIXTURE := Assets.NAVIGATION
 const BEACH_COLUMNS := 5
 const BEACH_UNITS := 20
 const BEACH_SPACING := 0.52
-const BEACH_START := Vector3(29.5, 0, 43.1)
-const MIDFIELD_Z := 36.5
+const BEACH_START := Vector3(46.0, 0, 61.1)
+const MIDFIELD_Z := 54.5
+const SOUTH_WALL_EDGE := 47.0
 const WALL_DISTANCE := 0.5
-const WALL_START := Vector3(17.5, 0, 29.25)
-const WALL_GOAL := Vector3(26.5, 0, 29.75)
-const OPEN_START := Vector3(32.5, 0, 42.5)
-const OPEN_GOAL := Vector3(22.5, 0, 38.5)
+const WALL_START := Vector3(32.5, 0, 47.25)
+const WALL_GOAL := Vector3(41.5, 0, 47.75)
+const OPEN_START := Vector3(49.0, 0, 60.5)
+const OPEN_GOAL := Vector3(39.0, 0, 56.5)
 const MIN_SPREAD := 6.0
 const MAX_WALL_SHARE := 0.10
 # Degrees/second from the same fixture on the parent revision.
@@ -26,7 +28,9 @@ var last_heading := Vector3.ZERO
 func build() -> void:
 	make_world({"structures": {"gate_auto_open": false, "gate_hp": 500}})
 	if label == "P01":
-		sentinel()
+		var guard = add("shield", 1, zone_center("keep"), "keep")
+		guard.speed = 0.0
+		guard.hp = 1000.0
 		for i in BEACH_UNITS:
 			var p := beach_position(i)
 			check(w.can_deploy(p, "ghost"), "海滩夹具的出发点必须允许部署")
@@ -61,7 +65,7 @@ func observe() -> void:
 	if label == "P02":
 		if not w.phase_b.at_structure(unit):
 			samples += 1
-			if unit.nav_pos.z - 29.0 < WALL_DISTANCE:
+			if unit.nav_pos.z - SOUTH_WALL_EDGE < WALL_DISTANCE:
 				near_wall += 1
 		return
 	var heading: Vector3 = unit.facing

@@ -4,6 +4,8 @@ render_mode unshaded, shadows_disabled, fog_disabled, cull_back;
 uniform sampler2D field : filter_linear, repeat_disable;
 uniform vec2 field_origin;
 uniform vec2 field_size;
+uniform vec2 harbor_center = vec2(29.0, 25.0);
+uniform vec2 reflection_origin = vec2(62.3, 21.0);
 uniform float ripple_clock = 0.0;
 uniform vec3 deep : source_color = vec3(0.090, 0.157, 0.295);
 uniform vec3 blue : source_color = vec3(0.147, 0.287, 0.5);
@@ -24,11 +26,11 @@ void fragment() {
 	vec2 p = world_xz;
 	vec2 uv = (p - field_origin) / field_size;
 	float distance = texture(field, uv).b * 8.0 - 4.0;
-	vec2 basin = (p - vec2(29.0, 25.0)) / vec2(42.0, 38.0);
+	vec2 basin = (p - harbor_center) / vec2(42.0, 38.0);
 	vec3 water = mix(deep, blue, exp(-dot(basin, basin)) * 0.89);
 	water = mix(water, shallows, (1.0 - smoothstep(0.06, 3.15, distance)) * 0.77);
 
-	float moon_x = 62.3 - (p.y - 21.0) * 0.55;
+	float moon_x = reflection_origin.x - (p.y - reflection_origin.y) * 0.55;
 	float reflection = (p.x - moon_x) / (1.25 + max(0.0, p.y) * 0.018);
 	// Only the narrow moonlit strip needs animated ripples and sparkles.
 	if (abs(reflection) < 3.0 && distance > 1.3 && p.y > -14.0 && p.y < 71.0) {

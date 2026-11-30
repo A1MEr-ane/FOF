@@ -170,4 +170,6 @@ func start_watch(id: String) -> void:
 
 
 func fixture_for(id: String) -> String:
-	return ELEVATION_FIXTURE if id in ELEVATION_CASES else ""
+	if id in ELEVATION_CASES:
+		return ELEVATION_FIXTURE
+	return PATHING.MAP_FIXTURE if TABLE[id].script == PATHING else ""

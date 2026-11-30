@@ -31,6 +31,10 @@ func setup(world) -> void:
 	enabled = cfg.get("enabled", false)
 	analysis = enabled or main.params.get("analysis", {}).get("enabled", false)
 	if enabled and cfg.get("walls", true):
+		if cfg.breach_target == "weak":
+			# 巨人策略也可选择通用薄弱墙；攻击与拓扑仍共用同一墙体状态。
+			var hp := float(world.params.structures.weak_hp)
+			walls.weak = {"rect": world.params.map.weak_rect, "hp": hp, "max_hp": hp, "broken": false}
 		for wall in cfg.breakable_walls:
 			walls[wall.id] = {"rect": wall.rect, "hp": float(wall.hp), "max_hp": float(wall.hp), "broken": false}
 			structure_rects[wall.id] = wall.rect
@@ -435,14 +439,20 @@ func attack_structures(dt: float) -> void:
 			wall.hp -= amount
 			stats(u.kind).structure_damage += amount
 		if id == "gate": main.gate_hp = wall.hp
-		elif id == "weak": main.weak_hp = wall.hp
+		elif id == "weak":
+			main.weak_hp = wall.hp
+			if walls.has("weak"):
+				walls.weak.hp = wall.hp
 		if wall.hp <= 0.000001:
 			wall.broken = true
 			work.breached_at = main.time
 			if id == "gate":
 				main.terrain.gate_broken = true
 				main.terrain.gate_open = true
-			elif id == "weak": main.terrain.weak_broken = true
+			elif id == "weak":
+				main.terrain.weak_broken = true
+				if walls.has("weak"):
+					walls.weak.broken = true
 			main.terrain.change(wall.rect, true, main.time, id + "_breached")
 			main.director.travel_map.change(wall.rect, true, main.time, id + "_breached")
 			var center := Vector3(float(wall.rect[0]) + float(wall.rect[2]) * 0.5, 0, float(wall.rect[1]) + float(wall.rect[3]) * 0.5)

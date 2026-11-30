@@ -33,7 +33,7 @@ var _fixed_view := false
 
 func _ready() -> void:
 	var params: Dictionary = Params.data.duplicate(true)
-	var layout_error := BattleAssets.apply_terrain(params, {})
+	var layout_error := BattleAssets.apply_terrain(params, {"terrain": BattleAssets.LEGACY_NAVIGATION})
 	if not layout_error.is_empty():
 		_fail(layout_error)
 		return
