@@ -181,7 +181,7 @@ func unit_order(u) -> void:
 		record({"event": "arrive", "unit": u.id, "from": u.mission_from, "to": u.assigned, "reason": "mission_arrival", "estimated_arrival_at": snappedf(u.expected_arrival, 0.001), "actual_arrival_at": snappedf(main.time, 0.001), "actual_travel_seconds": snappedf(main.time - u.departed_at, 0.001), "arrival_error_seconds": snappedf(main.time - u.expected_arrival, 0.001), "locked_until": snappedf(u.mission_lock_until, 0.001)})
 	u.slot = u.anchor
 func perceived(ghost) -> bool:
-	if not main.phase_b.visible(ghost):
+	if ghost.entrance_until >= 0.0 or not main.phase_b.visible(ghost):
 		return false
 	if main.params.director.global_perception:
 		return true

@@ -62,6 +62,7 @@ var radius: float
 var speed: float
 var previous_pos := Vector3.ZERO
 var spawn_time := 0.0
+var entrance_until := -1.0
 var initial_route := "main"
 var victory_eligible := false
 var target_key := ""
@@ -328,7 +329,7 @@ func can_see_enemy(victim, distance := -1.0) -> bool:
 		and terrain.line_clear(nav_pos, victim.nav_pos, false, ranged))
 
 func tick(dt: float) -> void:
-	if not alive:
+	if not alive or entrance_until >= 0.0:
 		return
 	now = State.now
 	if falling_until >= 0.0:
@@ -488,7 +489,15 @@ func tick_fall(dt: float) -> void:
 		knockback_source = null
 
 func targetable() -> bool:
-	return alive and cave_until < 0.0 and falling_until < 0.0
+	return alive and entrance_until < 0.0 and cave_until < 0.0 and falling_until < 0.0
+
+func finish_entrance() -> void:
+	entrance_until = -1.0
+	sense_dirty = true
+	progress_at = main.time
+	if kind == "assassin":
+		detected = false
+		clear_since = -1.0
 
 func move_scale() -> float:
 	return float(main.params.spell.frenzy.speed_scale) if main.time < frenzy_until else 1.0

@@ -52,6 +52,7 @@ var view = null
 var sim_rng := RandomNumberGenerator.new()
 var art_rng := RandomNumberGenerator.new()
 var units: Array = []
+var entrances: Array[Soldier] = []
 var sides: Array = [{"units": []}, {"units": []}]
 var fine_spatial := Spatial.new()
 var spatial_stale := true
@@ -133,7 +134,8 @@ func _ready() -> void:
 	if not validate_params():
 		return
 	seed_value = int(args.get("seed", "7"))
-	strategy = args.get("strategy", "mixed" if headless else "manual")
+	var default_strategy := "mixed" if headless else "main_gate" if args.get("capture") == "t105" else "manual"
+	strategy = args.get("strategy", default_strategy)
 	if strategy in ["assassin_first", "giant_breach", "prep_control"] and not params.get("phase_b", {}).get("enabled", false):
 		fail("准备策略需要开启 phase_b")
 		return
@@ -186,6 +188,10 @@ func validate_params() -> bool:
 		fail("deployment.building_buffer 必须为有限的非负数")
 		return false
 	for kind in params.units:
+		var seconds = params.units[kind].get("entrance_seconds", 0.0)
+		if not (seconds is float or seconds is int) or not is_finite(float(seconds)) or float(seconds) < 0.0:
+			fail("units.%s.entrance_seconds 必须为有限的非负数" % kind)
+			return false
 		var profile = params.units[kind].get("deploy_profile", {})
 		if not profile is Dictionary:
 			fail("units.%s.deploy_profile 必须为对象" % kind)
@@ -269,7 +275,9 @@ func _process(delta: float) -> void:
 		count = mini(int(params.simulation.max_frame_steps), floori(accumulator / float(params.simulation.step)))
 		accumulator -= count * float(params.simulation.step)
 	for n in count:
-		if capture_mode and view != null and (view.shot_pending or (view.capture_preset in ["t98", "t100", "t102"] and view.next_shot_due())):
+		if capture_mode and view != null and (view.shot_pending or (view.capture_preset in ["t98", "t100", "t102", "t105"] and view.next_shot_due())):
+			if view.capture_preset == "t105":
+				accumulator = 0.0
 			break
 		if finished and not capture_mode:
 			break
@@ -310,6 +318,11 @@ func simulate() -> void:
 		apply_inputs()
 	if finished:
 		return
+	for i in range(entrances.size() - 1, -1, -1):
+		var unit := entrances[i]
+		if time + 0.000001 >= unit.entrance_until:
+			unit.finish_entrance()
+			entrances.remove_at(i)
 	phase_b.sample_peaks()
 	rebuild_spatial()
 	if phase_b.update_abilities():
@@ -318,7 +331,7 @@ func simulate() -> void:
 	director.tick()
 	update_gate()
 	for u: Soldier in units:
-		if not u.alive or u.falling_until >= 0.0:
+		if not u.alive or u.falling_until >= 0.0 or u.entrance_until >= 0.0:
 			continue
 		u.waiting_for_passage = false
 		if u.faction == 0:
@@ -420,10 +433,13 @@ func regenerate(dt: float) -> void:
 	fire = minf(float(params.economy.capacity), fire + amount)
 	resource_event(before, "regeneration")
 
-func spawn(kind: String, faction: int, pos: Vector3, zone: String, victory_eligible: bool = true):
+func spawn(kind: String, faction: int, pos: Vector3, zone: String, victory_eligible: bool = true, entrance_seconds := 0.0):
 	var u = Soldier.new()
 	u.setup(self, units.size(), kind, faction, pos, zone)
 	u.victory_eligible = faction == 1 and victory_eligible
+	if entrance_seconds > 0.0:
+		u.entrance_until = time + entrance_seconds
+		entrances.append(u)
 	units.append(u)
 	sides[faction].units.append(u)
 	spawned[faction] += 1
@@ -461,7 +477,8 @@ func deploy(pos: Vector3, kind: String = "ghost", route_hint: String = "", focus
 	fire -= cost
 	fire_spent += cost
 	resource_event(before, "deployment")
-	var u = spawn(kind, 0, pos, terrain.zone_at(pos))
+	var u = spawn(kind, 0, pos, terrain.zone_at(pos), false, float(params.units[kind].entrance_seconds))
+	effect("entrance", u.nav_pos, u.nav_pos, 0.24, kind)
 	u.focus_archers = focus
 	u.route = route_hint if valid_route(u, route_hint) else choose_route(u, false)
 	if phase_b.cliff_shortcut(u):
@@ -517,16 +534,16 @@ func cast_spell(pos: Vector3) -> bool:
 	effect(name, pos, pos, 0.65)
 	return true
 
-func effect(kind: String, from: Vector3, to: Vector3, seconds: float) -> void:
+func effect(kind: String, from: Vector3, to: Vector3, seconds: float, unit_kind := "") -> void:
 	next_effect_id += 1
-	effects.append({"id": next_effect_id, "kind": kind, "from": from, "to": to, "start": time, "end": time + seconds})
+	effects.append({"id": next_effect_id, "kind": kind, "from": from, "to": to, "start": time, "end": time + seconds, "unit_kind": unit_kind})
 
 func refresh_rally_members() -> void:
 	rally_members.clear()
 	if rally_until <= time or outcome != Outcome.ACTIVE:
 		return
 	for u in sides[0].units:
-		if u.alive and u.cave_until < 0 and u.rally_received != rally_serial and ((u.rallying and u.rally_order == rally_serial) or u.distance_to(rally_pos) <= float(params.economy.rally_radius)):
+		if u.alive and u.cave_until < 0 and u.entrance_until < 0 and u.rally_received != rally_serial and ((u.rallying and u.rally_order == rally_serial) or u.distance_to(rally_pos) <= float(params.economy.rally_radius)):
 			rally_members.append(u.id)
 
 func valid_route(u, route: String) -> bool:
@@ -847,7 +864,7 @@ func attack_structures(dt: float) -> void:
 		return
 	var attackers := {"gate": 0, "weak": 0}
 	for u in sides[0].units:
-		if not u.alive or u.cave_until >= 0 or time < maxf(u.stun_until, u.rise_until) or u.enemy_dist < float(params.combat.chase_radius):
+		if not u.targetable() or time < maxf(u.stun_until, u.rise_until) or u.enemy_dist < float(params.combat.chase_radius):
 			continue
 		if attackers.has(u.objective) and phase_b.at_structure(u):
 			attackers[u.objective] += 1
@@ -898,7 +915,7 @@ func update_gate() -> void:
 	if terrain.gate_open and time >= gate_close_at:
 		var in_gate := false
 		for u in units:
-			if u.alive and terrain.in_rect(u.nav_pos, params.map.gate_rect):
+			if u.alive and u.entrance_until < 0.0 and terrain.in_rect(u.nav_pos, params.map.gate_rect):
 				in_gate = true
 		if not in_gate:
 			terrain.gate_open = false
@@ -911,7 +928,7 @@ func update_captures(dt: float) -> void:
 	for z in params.map.zones:
 		counts[z.id] = [0, 0]
 	for u in units:
-		if not u.alive or u.cave_until >= 0:
+		if not u.targetable():
 			continue
 		var zone: String = terrain.capture_zone_at(u.nav_pos)
 		if counts.has(zone) and u.falling_until < 0.0:
@@ -1007,7 +1024,7 @@ func on_death(u) -> void:
 			resource_event(before, "kill_reward")
 
 func fire_arrow(archer, target) -> void:
-	if retreat_started or not target.alive:
+	if retreat_started or not target.targetable():
 		return
 	record_contact(target, archer)
 	if sim_rng.randf() <= float(params.units.archer.accuracy):
@@ -1065,6 +1082,7 @@ func spawn_spark(pos: Vector3) -> void:
 
 func _exit_tree() -> void:
 	bolts.clear()
+	entrances.clear()
 	hooks.clear()
 	for u in units:
 		u.dispose()
