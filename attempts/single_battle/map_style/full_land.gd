@@ -45,6 +45,7 @@ var _cliff_height: float
 var _bridge := Rect2()
 var _pixels := PackedByteArray()
 var _wear := PackedByteArray()
+var _paving_at: Dictionary[Vector2i, Array] = {}
 
 
 func _init(map: Dictionary) -> void:
@@ -95,6 +96,16 @@ func _init(map: Dictionary) -> void:
 
 func height_at(point: Vector2) -> float:
 	return _cliff_height if _cliffs.any(func(rect): return rect.has_point(point)) else _base
+
+
+func paving_lift(point: Vector2) -> float:
+	var tile := Vector2i(point.floor())
+	if not _paving_at.has(tile):
+		return 0.0
+	for slab: Array in _paving_at[tile]:
+		if Geometry2D.is_point_in_polygon(point, slab[0]):
+			return slab[1]
+	return 0.0
 
 
 func is_dry(point: Vector2) -> bool:
@@ -316,6 +327,13 @@ func _slabs(rim: PackedVector2Array, stride: Vector2, base_color: Color, seed: i
 					if Geometry2D.triangulate_polygon(stone).is_empty():
 						continue
 					_paving.top(stone, _base + height, color)
+					var slab_bounds := Rect2(clipped[0], Vector2.ZERO)
+					for point in clipped:
+						slab_bounds = slab_bounds.expand(point)
+					for tile_z in range(floori(slab_bounds.position.y), ceili(slab_bounds.end.y)):
+						for tile_x in range(floori(slab_bounds.position.x), ceili(slab_bounds.end.x)):
+							var slabs: Array = _paving_at.get_or_add(Vector2i(tile_x, tile_z), [])
+							slabs.append([clipped, height])
 					for i in clipped.size():
 						var j := (i + 1) % clipped.size()
 						_paving.face([_at(clipped[i], 0.014), _at(clipped[j], 0.014),

@@ -771,7 +771,15 @@ func refresh_units(alpha: float) -> void:
 		if action != "hurt" and actor.has("hurt_started"):
 			actor.erase("hurt_started")
 		var point := u.previous_pos.lerp(u.nav_pos, alpha)
-		var position: Vector3 = field.display_position(point)
+		var surface := Vector3.INF
+		if main.terrain.is_land_at(point):
+			surface = field.walking_surface(point)
+		var position := point
+		if surface.is_finite():
+			# Sample the floor at the actual drawn point. Air and cliff
+			# traversal retain their independent elevation and reaction arc.
+			position = surface if u.alive and u.falling_until < 0.0 and u.cave_until < 0.0 else field.display_position(point)
+		var yaw := update_model_yaw(actor, u.facing, alpha)
 		var height := float(main.params.view.sprite_heights[u.kind])
 		var reaction := display_reaction(u, action, clock, point, height, alpha)
 		if reaction.x >= 0.0 and not dying:
@@ -792,17 +800,27 @@ func refresh_units(alpha: float) -> void:
 		if action == "launch":
 			lean = deg_to_rad(float(view_params.reactions.launch_lean_degrees)) * sin(clampf(reaction.x, 0.0, 1.0) * PI)
 		if modeled:
-			var surface := Vector3.INF
-			if main.terrain.is_land_at(point):
-				surface = field.display_position(ground(point))
 			if action == "idle" and stealth:
 				action = "stealth"
-			units3d.push(u, action, model_phase(u, action, clock, height), position, surface, height, stealth, flash, squash, lean)
+			units3d.push(u, action, model_phase(u, action, clock, height, alpha),
+				position, surface, height, stealth, flash, squash, lean, yaw)
 		else:
-			refresh_sprite(u, actor.sprite, action, clock, height, stealth, flash, squash, lean)
+			refresh_sprite(u, actor.sprite, action, clock, height, stealth, flash, squash, lean, yaw)
 	if units3d != null:
 		units3d.end_frame()
 	corpses.update(corpse_time, revived)
+
+func update_model_yaw(actor: Dictionary, intent: Vector3, alpha: float) -> float:
+	var desired := atan2(intent.x, intent.z)
+	var clock := float(main.time) - float(main.params.simulation.step) * (1.0 - alpha)
+	var elapsed := maxf(0, clock - float(actor.get("yaw_clock", clock)))
+	var yaw := float(actor.get("yaw", desired))
+	var max_turn := deg_to_rad(float(view_params.motion.turn_degrees_per_second)) * elapsed
+	yaw = wrapf(yaw + clampf(angle_difference(yaw, desired), -max_turn, max_turn), -PI, PI)
+	actor["yaw_clock"] = clock
+	actor["yaw"] = yaw
+	return yaw
+
 
 func display_reaction(u: Soldier, action: String, clock: float, point: Vector3, height: float, alpha: float) -> Vector4:
 	var settings: Dictionary = view_params.reactions
@@ -844,7 +862,7 @@ func display_reaction(u: Soldier, action: String, clock: float, point: Vector3, 
 	return Vector4(air, lift, landed, squash)
 
 func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, height: float,
-		stealth: bool, flash: float, squash: float, lean: float) -> void:
+		stealth: bool, flash: float, squash: float, lean: float, yaw: float) -> void:
 	var sprite_action := "idle" if action in ["spawn", "launch", "land"] else action
 	if action in ["fall", "down", "rise", "reassemble"]:
 		var clip: String = Sprites.CLIP_NAMES.get(action, action)
@@ -856,7 +874,7 @@ func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, 
 		squash = lerpf(1.0, float(view_params.reactions.down_height), smoothstep(0.0, action_seconds(u, "death", false), clock))
 	var art := sprites.appearance(u.kind, sprite_action, 0.0 if sprite_action != action else clock)
 	var texture: Texture2D = art.texture
-	var facing: Vector3 = -u.facing if not art.faces_right else u.facing
+	var facing := Vector3(sin(yaw), 0, cos(yaw)) * (1.0 if art.faces_right else -1.0)
 	var flipped := camera.basis.x.dot(facing) < 0
 	var foot: Vector2 = art.foot
 	var offset := Vector2(texture.get_width() * 0.5 - foot.x, foot.y - texture.get_height() * 0.5)
@@ -890,11 +908,11 @@ func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, 
 		tint = tint.lerp(effect_color("weakness"), 0.35)
 	sprite.modulate = tint.lerp(Color(hurt_color, tint.a), flash)
 
-func model_phase(u: Soldier, action: String, clock: float, height: float) -> float:
+func model_phase(u: Soldier, action: String, clock: float, height: float, alpha := 1.0) -> float:
 	match action:
 		"spawn": return clock
 		"idle": return fposmod(clock, 1.0)
-		"walk", "retreat", "stealth", "charge": return fposmod(u.walked / height + float(u.id) * 0.13, 1.0)
+		"walk", "retreat", "stealth", "charge": return fposmod(lerpf(u.previous_walked, u.walked, alpha) / height + float(u.id) * 0.13, 1.0)
 	return clock / action_seconds(u, action, true)
 
 func action_seconds(u: Soldier, action: String, modeled: bool) -> float:

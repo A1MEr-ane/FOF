@@ -440,6 +440,13 @@
       "screen_distance": 1.6
     }
   },
+  "melee_spacing": {
+    "engage_distance": 5.0,
+    "attackers_per_target": 3,
+    "slot_retry_seconds": 0.2,
+    "slot_reach_fraction": 0.80,
+    "approach_width": 1.1
+  },
   "combat": {
     "sense_radius": 10,
     "chase_radius": 2.7,

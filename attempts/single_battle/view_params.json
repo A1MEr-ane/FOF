@@ -1,4 +1,7 @@
 {
+  "motion": {
+    "turn_degrees_per_second": 168.0
+  },
   "corpses": {
     "limit": 150,
     "hold_seconds": 40.0,

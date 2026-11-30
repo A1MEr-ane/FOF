@@ -3,6 +3,11 @@ extends "behavior_scenario.gd"
 const Battle := preload("../main.tscn")
 const GATE_HP := 250
 const ASSAULT_COUNT := 12
+const REPLAY_BASELINE := {
+	7: "d73c3857944ef3f5359e01df45bda16f423da10d9ba571e4afd09fa84d6ba1a4",
+	11: "d900b221a4fc57f934d8a9a9e520de2719293c9a44e2d413f6a4baaa2fe0e38d",
+	23: "154816fb69e23e94c444b6c746baa581fc0c566542513d44c14d928c092347b1",
+}
 
 var gate_arrival := {}
 var first_attack := {}
@@ -229,11 +234,13 @@ func check_deployment() -> void:
 
 
 func check_speed() -> void:
-	for seed_value in [7, 11, 23]:
+	for seed_value in REPLAY_BASELINE:
 		var normal := speed_replay(seed_value, 1.0)
 		var fast := speed_replay(seed_value, 2.0)
 		check(not normal.is_empty() and normal == fast, "seed %d 的完整结果在 1× 与 2× 必须一致" % seed_value)
-		note("seed %d · 完整 JSON SHA-256 %s" % [seed_value, normal.sha256_text()])
+		var digest := normal.sha256_text()
+		check(digest == REPLAY_BASELINE[seed_value], "seed %d 的完整结果与 T116 基准不同" % seed_value)
+		note("seed %d · 完整 JSON SHA-256 %s" % [seed_value, digest])
 
 
 func speed_replay(seed_value: int, multiplier: float) -> String:

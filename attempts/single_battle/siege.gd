@@ -16,8 +16,13 @@ enum Outcome { ACTIVE, WON, LOST }
 enum Presentation { BATTLE, RETREAT, COMPLETE }
 const DEFAULT_PARAMS := "res://attempts/single_battle/siege_params.json"
 const NO_UNITS: Array = []
+const MELEE_DIRECTIONS := [
+	Vector3(1, 0, 0), Vector3(0.5, 0, 0.8660254), Vector3(-0.5, 0, 0.8660254),
+	Vector3(-1, 0, 0), Vector3(-0.5, 0, -0.8660254), Vector3(0.5, 0, -0.8660254),
+]
 
 var phase_b := PhaseB.new()
+var melee_spacing: Dictionary
 var spell_uses := 0
 var spell_casts: Array = []
 var bolts: Array = []
@@ -43,6 +48,7 @@ var params: Dictionary:
 	set(value):
 		params = value
 		combat = value.combat
+		melee_spacing = value.melee_spacing
 		sense_steps = int(combat.get("sense_steps", ceili(float(combat.sense_seconds) / float(value.simulation.step))))
 var args := {}
 var terrain := Map.new()
@@ -114,10 +120,10 @@ func _ready() -> void:
 	if headless and capture_mode:
 		fail("--capture 需要窗口渲染，headless 没有可截图视口")
 		return
-	if args.get("capture") in ["t106", "t112", "t114"]:
+	if args.get("capture") in ["t106", "t112", "t114", "t116"]:
 		set_process(false)
 		# 复用行为夹具回放，通用展示层无需认识这个截图预设。
-		var script: String = {"t106": "crowd_capture", "t112": "pathing_capture", "t114": "siege_fixes_capture"}[args.capture]
+		var script: String = {"t106": "crowd_capture", "t112": "pathing_capture", "t114": "siege_fixes_capture", "t116": "t116_capture"}[args.capture]
 		var capture = load("res://attempts/single_battle/tests/" + script + ".gd").new()
 		add_child(capture)
 		capture.call_deferred("start", args)
@@ -383,7 +389,10 @@ func simulate() -> void:
 			u.breach_heading = phase_b.breach_direction(u)
 			has_breach_lane = has_breach_lane or u.breach_heading != Vector3.ZERO
 	for u: Soldier in units:
+		update_melee_slot(u)
+	for u: Soldier in units:
 		u.previous_pos = u.nav_pos
+		u.previous_walked = u.walked
 		u.tick(dt)
 		fine_spatial.moved(u)
 		if u.faction == 0 and u.alive:
@@ -1004,7 +1013,7 @@ func nearby_count(p: Vector3, radius: float, faction: int) -> int:
 		return fine_spatial.count(p, radius, faction)
 	return nearby(p, radius, faction).size()
 
-func nearest_enemy(u: Soldier, radius: float = -1, incumbent: Soldier = null) -> Soldier:
+func nearest_enemy(u: Soldier, radius: float = -1, incumbent: Soldier = null, needs_slot := false) -> Soldier:
 	if spatial_stale:
 		rebuild_spatial()
 	var faction := 1 - u.faction
@@ -1031,6 +1040,9 @@ func nearest_enemy(u: Soldier, radius: float = -1, incumbent: Soldier = null) ->
 				if rank > best_rank or (rank == best_rank and (distance > best_distance
 						or (distance == best_distance and best != null and enemy.id >= best.id))):
 					continue
+				if needs_slot and (enemy.melee_slots.size() >= int(melee_spacing.attackers_per_target)
+						or find_melee_slot(u, enemy) < 0):
+					continue
 				if u.can_track_enemy(enemy, distance):
 					best = enemy
 					best_rank = rank
@@ -1038,6 +1050,106 @@ func nearest_enemy(u: Soldier, radius: float = -1, incumbent: Soldier = null) ->
 					if rank == 0:
 						radius_sq = distance_sq
 	return best
+
+func release_melee_slot(u: Soldier) -> void:
+	if u.melee_target_id >= 0:
+		var target: Soldier = units[u.melee_target_id]
+		target.melee_slots.erase(u.melee_slot_index)
+		u.melee_target_id = -1
+		u.melee_slot_index = -1
+
+
+func update_melee_slot(u: Soldier) -> void:
+	u.melee_spreading = false
+	var target: Soldier = u.enemy
+	var distance := float(melee_spacing.engage_distance)
+	if not u.targetable() or u.retreating or u.ranged or u.rallying or u.waiting_for_passage \
+			or u.crossing_passage or u.structure_attack or u.enemy_dist > distance or target == null \
+			or (u.kind == "giant" and u.objective == u.breach_target and not u.breach_target.is_empty()) \
+			or (u.faction == 1 and not director.city_response and not u.marching and u.enemy_dist > u.chase_radius):
+		release_melee_slot(u)
+		return
+	u.melee_spreading = true
+	if u.melee_target_id == target.id:
+		var aim := melee_slot_position(u, target, u.melee_slot_index)
+		if terrain.is_walkable_at(aim) and terrain.line_clear(target.nav_pos, aim):
+			return
+	release_melee_slot(u)
+	if time + 0.000001 < u.next_melee_slot:
+		return
+	u.next_melee_slot = time + float(melee_spacing.slot_retry_seconds)
+	var slot_index := find_melee_slot(u, target)
+	if slot_index < 0 and not (u.brain.attack.active or u.brain.parry.active or u.brain.clash.active):
+		var other := nearest_enemy(u, distance, null, true)
+		if other != null and other != target:
+			target = other
+			slot_index = find_melee_slot(u, target)
+			u.set_enemy(target)
+			u.update_enemy_geometry()
+	if slot_index >= 0:
+		target.melee_slots[slot_index] = u.id
+		u.melee_target_id = target.id
+		u.melee_slot_index = slot_index
+
+
+func melee_slot_position(u: Soldier, opponent: Soldier, index: int) -> Vector3:
+	return opponent.nav_pos + MELEE_DIRECTIONS[index] * (u.melee_reach(opponent) * float(melee_spacing.slot_reach_fraction))
+
+
+func find_melee_slot(u: Soldier, opponent: Soldier) -> int:
+	if opponent.melee_slots.size() >= int(melee_spacing.attackers_per_target):
+		return -1
+	var incoming := Vector3(u.nav_pos.x - opponent.nav_pos.x, 0, u.nav_pos.z - opponent.nav_pos.z).normalized()
+	var best := -1
+	var best_score := -INF
+	# Try the open side nearest the incoming unit first. Break exact ties
+	# alternately so a centered column fills both sides in stable ID order.
+	for offset in MELEE_DIRECTIONS.size():
+		var i := offset if u.lateral_offset >= 0.0 else posmod(-offset, MELEE_DIRECTIONS.size())
+		if opponent.melee_slots.has(i):
+			continue
+		var score := incoming.dot(MELEE_DIRECTIONS[i])
+		if score <= best_score:
+			continue
+		var aim := melee_slot_position(u, opponent, i)
+		if not terrain.is_walkable_at(aim) or not terrain.line_clear(opponent.nav_pos, aim):
+			continue
+		if u.faction == 1 and not director.city_response and not u.marching \
+				and u.order_dist_to_anchor(aim) > float(combat.defender_leash):
+			continue
+		best = i
+		best_score = score
+	return best
+
+
+func melee_slot_direction(u: Soldier) -> Vector3:
+	if u.melee_target_id != u.enemy.id:
+		# A temporarily full target can be bypassed from either side while
+		# the next assignment searches for a free opponent.
+		var side := Vector3(-u.enemy_dir.z, 0, u.enemy_dir.x) * signf(u.lateral_offset)
+		return terrain.direction(u.nav_pos, u.nav_pos + (u.enemy_dir + side) * 1.2)
+	var heading: Vector3 = MELEE_DIRECTIONS[u.melee_slot_index]
+	var aim := melee_slot_position(u, u.enemy, u.melee_slot_index)
+	var spread := smoothstep(0.85, float(melee_spacing.engage_distance), u.enemy_dist)
+	var mounted := u.kind == "cavalry"
+	# Widen the arrival lanes across the approach, keeping their forward
+	# component pointed at the enemy rather than stopping outside reach.
+	var across := heading - u.enemy_dir * heading.dot(u.enemy_dir)
+	var ahead := aim + across * (float(melee_spacing.approach_width) * spread)
+	if u.enemy_dist < u.melee_reach(u.enemy) * 1.7:
+		# A nearby target can be hit before the flank is fully reached.
+		# Retain the slot direction but avoid orbiting just outside weapon range.
+		ahead = aim.lerp(u.enemy.nav_pos, 0.45)
+	if not terrain.line_clear(u.nav_pos, ahead, mounted):
+		ahead = aim
+	var direction := Vector3(ahead.x - u.nav_pos.x, 0, ahead.z - u.nav_pos.z)
+	if direction.length_squared() < 0.03 * 0.03:
+		return Vector3.ZERO
+	var stride := maxf(0.001, u.speed * float(params.simulation.step) * u.move_scale())
+	if terrain.line_clear(u.nav_pos, ahead, mounted):
+		return direction.limit_length(stride) / stride
+	return terrain.direction(u.nav_pos, aim, false, mounted, u.can_climb).normalized()
+
 
 func separation(u: Soldier) -> Vector3:
 	var radius := float(combat.separation_radius)
