@@ -526,6 +526,16 @@
     "clash_stun": 1,
     "shield_front_dot": 0.5
   },
+  "pathing": {
+    "lookahead_cells": 6,
+    "edge_cost": 2,
+    "lateral_offset": 1.5,
+    "lateral_lookahead": 2.0,
+    "spread_taper_near": 2.5,
+    "spread_taper_far": 7.0,
+    "waiting_offset": 2.6,
+    "waiting_backoff": 2.0
+  },
   "targeting": {
     "think_seconds": 0.75,
     "distance_weight": 1,

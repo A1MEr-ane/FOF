@@ -113,10 +113,11 @@ func _ready() -> void:
 	if headless and capture_mode:
 		fail("--capture 需要窗口渲染，headless 没有可截图视口")
 		return
-	if args.get("capture") == "t106":
+	if args.get("capture") in ["t106", "t112"]:
 		set_process(false)
 		# 复用行为夹具回放，通用展示层无需认识这个截图预设。
-		var capture = load("res://attempts/single_battle/tests/crowd_capture.gd").new()
+		var script := "pathing_capture" if args.capture == "t112" else "crowd_capture"
+		var capture = load("res://attempts/single_battle/tests/" + script + ".gd").new()
 		add_child(capture)
 		capture.call_deferred("start", args)
 		return
@@ -623,24 +624,36 @@ func finish_transit(u) -> bool:
 			return true
 	return false
 
+func passage(route: String, offset := 0.0, origin := Vector3.INF) -> Array[Vector3]:
+	if route == "cave":
+		return [terrain.vec(params.map.cave_a), terrain.vec(params.map.cave_b)]
+	var rect: Array = params.map.gate_rect if route == "main" else params.map.weak_rect
+	var across_x := int(rect[3]) > int(rect[2])
+	var middle := Vector3(float(rect[0]) + float(rect[2]) * 0.5, 0, float(rect[1]) + float(rect[3]) * 0.5)
+	var lane := Vector3.FORWARD if across_x else Vector3.RIGHT
+	var max_offset := (float(rect[3] if across_x else rect[2]) - 1.0) * 0.5
+	var inside := Vector3.RIGHT if across_x else Vector3.FORWARD
+	if (zone_point("keep") - middle).dot(inside) < 0.0:
+		inside = -inside
+	var half_depth := (float(rect[2] if across_x else rect[3]) + 1.0) * 0.5
+	if origin.is_finite():
+		var along := (origin - middle).dot(lane)
+		offset = snappedf(along + max_offset, 1.0) - max_offset
+	middle += lane * clampf(offset, -max_offset, max_offset)
+	return [terrain.nearest(middle - inside * half_depth), terrain.nearest(middle + inside * half_depth)]
+
 func choose_route(u, congestion_change: bool) -> String:
 	var best: String = u.route if valid_route(u, u.route) else ""
-	var best_distance := INF
+	var best_distance := float(params.map.flow_infinity)
 	for route in params.map.routes:
 		if not valid_route(u, route) or (congestion_change and route == u.route):
 			continue
-		var first: Vector3 = terrain.vec(params.map.routes[route][0])
-		if not terrain.is_walkable_at(first):
+		var entrance: Vector3 = passage(route)[0]
+		var distance: float = terrain.distance(u.nav_pos, entrance, false, false, u.can_climb)
+		if distance >= best_distance:
 			continue
-		var distance: float = terrain.distance(u.nav_pos, first)
-		if distance >= float(params.map.flow_infinity) or distance >= best_distance:
+		if congestion_change and nearby_count(entrance, 1.0, u.faction) > 1:
 			continue
-		if congestion_change:
-			if u.distance_to(first) < 1.0 or nearby_count(first, 1.0, u.faction) > 1:
-				continue
-			var alternate: Vector3 = terrain.direction(u.nav_pos, first)
-			if alternate.dot(u.order_dir) > 0.8 * alternate.length() * u.order_dir.length():
-				continue
 		best_distance = distance
 		best = route
 	return best
@@ -649,7 +662,9 @@ func ghost_order(u: Soldier) -> void:
 	if u.cave_until >= 0:
 		return
 	u.rallying = false
+	u.route_front = false
 	if retreat_started:
+		u.objective = ""
 		u.cave_queued_at = -1.0
 		u.slot = u.enemy.nav_pos if u.can_see_enemy(u.enemy) else terrain.vec(params.map.port)
 		return
@@ -676,51 +691,110 @@ func ghost_order(u: Soldier) -> void:
 		if not params.map.routes.has(u.route):
 			u.slot = zone_point("keep")
 			return
-	var cfg: Dictionary = params.targeting
-	if time >= u.next_target:
-		u.next_target = time + float(cfg.think_seconds)
-		var near_approach := terrain.zone_at(u.nav_pos) in ["coast", "highland"] or terrain.in_rect(u.nav_pos, params.map.gate_rect)
-		if near_approach and u.movement_since >= 0 and time - u.movement_since >= float(cfg.reroute_after_seconds) and u.reroutes < int(cfg.max_reroutes) and time >= u.reroute_at:
-			var alternative := choose_route(u, true)
-			if alternative != u.route and u.change_behavior():
-				u.route = alternative
-				if phase_b.analysis: phase_b.choice(u, "reroute")
-				u.stage = 0
-				u.reroutes += 1
-				reroutes += 1
-				u.reroute_at = time + float(cfg.reroute_cooldown_seconds)
-				u.cave_queued_at = -1.0
-				u.recovery_until = -1.0
-				u.movement_since = -1.0
 	var route: Array = params.map.routes[u.route]
-	if route.is_empty():
-		u.slot = zone_point("keep")
+	if route.size() == 1 and u.route != "cave":
+		# Explicit point orders have no intermediate passage.
+		u.slot = terrain.vec(route[0])
+		u.objective = "flag"
+		u.cave_queued_at = -1.0
 		return
-	if u.route == "cave" and u.stage < 2:
-		u.slot = terrain.vec(params.map.cave_a)
+	var revision := terrain.topology_events.size()
+	update_route_plan(u, revision)
+	var inside := terrain.zone_at(u.nav_pos) in ["plaza", "keep"]
+	if u.stage >= 2 or inside:
+		u.stage = 2
+		u.cave_queued_at = -1.0
+		u.objective = "flag"
+		u.slot = u.route_destination
+		u.route_front = true
+		return
+	if reroute_congestion(u):
+		# Compute the new entrance in the same simulation step.
+		u.stage = 0
+		update_route_plan(u, revision)
+	var gate := u.route == "main"
+	if u.passage_wait_until > time and u.passage_wait_revision == revision:
+		u.objective = "waiting"
+		u.slot = u.passage_wait
+		return
+	if u.route == "cave":
+		u.slot = u.route_entrance
 		u.objective = "cave"
-		queue_cave(u, u.slot, terrain.vec(params.map.cave_b))
+		u.route_front = true
+		queue_cave(u, u.route_entrance, u.route_exit)
 		return
 	u.cave_queued_at = -1.0
-	var waypoint: Vector3 = terrain.vec(route[mini(u.stage, route.size() - 1)])
-	if u.stage < route.size() - 1 and u.distance_to(waypoint) < float(cfg.route_waypoint_radius):
-		u.stage += 1
-		waypoint = terrain.vec(route[u.stage])
-	u.objective = "flag"
-	var from_zone: String = terrain.zone_at(u.nav_pos)
-	if u.route == "main" and u.stage > 0 and from_zone == "coast" and not terrain.gate_broken and not terrain.gate_open:
-		u.objective = "gate"
-		waypoint = route_approach(u, params.map.gate_rect, waypoint)
-	elif u.route == "side" and from_zone == "highland" and not terrain.weak_broken and u.stage >= 2:
-		u.objective = "weak"
-		waypoint = route_approach(u, params.map.weak_rect, waypoint)
-	u.slot = waypoint
+	var open := terrain.gate_open if gate else terrain.weak_broken
+	u.objective = "flag" if open else ("gate" if gate else "weak")
+	var rect: Array = params.map.gate_rect if gate else params.map.weak_rect
+	if open and (u.stage == 1 or u.distance_to(u.route_entrance) <= u.arrival_radius or terrain.in_rect(u.nav_pos, rect)):
+		u.stage = 1
+		u.slot = u.route_exit
+	else:
+		u.stage = 0
+		u.slot = u.route_entrance
+	u.route_front = u.stage == 0
 
-func route_approach(u, rect: Array, fallback: Vector3) -> Vector3:
-	if u.route_approach_kind != u.objective or u.route_approach.is_empty():
-		u.route_approach_kind = u.objective
-		u.route_approach = approach_structure(u, rect)
-	return u.route_approach.get("pos", fallback)
+func update_route_plan(u: Soldier, revision: int) -> void:
+	if u.planned_route == u.route and u.planned_revision == revision:
+		return
+	u.planned_route = u.route
+	u.planned_revision = revision
+	var open := terrain.gate_open if u.route == "main" else terrain.weak_broken
+	var entry := passage(u.route, u.lateral_offset, Vector3.INF if open else u.nav_pos)
+	u.route_entrance = entry[0]
+	u.route_exit = entry[1]
+	var route: Array = params.map.routes[u.route]
+	var destination: Vector3 = terrain.nearest(terrain.vec(route[-1])) if not route.is_empty() else zone_point("keep")
+	var forward := destination - entry[0]
+	forward.y = 0.0
+	forward = forward.normalized()
+	var frontage := destination + Vector3(-forward.z, 0, forward.x) * u.lateral_offset
+	u.route_destination = frontage if terrain.line_clear(destination, frontage) else destination
+
+func reroute_congestion(u: Soldier) -> bool:
+	var cfg: Dictionary = params.targeting
+	if time < u.next_target:
+		return false
+	u.next_target = time + float(cfg.think_seconds)
+	if u.movement_since < 0.0 or time - u.movement_since < float(cfg.reroute_after_seconds) or time < u.reroute_at:
+		return false
+	var pathing: Dictionary = params.pathing
+	if u.distance_to(u.route_entrance) > float(pathing.spread_taper_far):
+		return false
+	if u.reroutes < int(cfg.max_reroutes):
+		var alternative := choose_route(u, true)
+		if alternative != u.route and u.change_behavior():
+			u.route = alternative
+			if phase_b.analysis: phase_b.choice(u, "reroute")
+			u.reroutes += 1
+			reroutes += 1
+			u.reroute_at = time + float(cfg.reroute_cooldown_seconds)
+			u.cave_queued_at = -1.0
+			u.recovery_until = -1.0
+			u.movement_since = -1.0
+			u.passage_wait_until = -1.0
+			return true
+	var enter := passage(u.route)
+	var approach := enter[0]
+	var heading := enter[1] - approach
+	if u.route == "cave" and u.distance_to(approach) > u.arrival_radius:
+		heading = approach - u.nav_pos
+	heading.y = 0.0
+	heading = heading.normalized()
+	var flank := Vector3(-heading.z, 0, heading.x) * (1.0 if u.lateral_offset >= 0.0 else -1.0)
+	var spread := float(pathing.waiting_offset) + absf(u.lateral_offset)
+	for side in [flank, -flank]:
+		var wait: Vector3 = approach - heading * float(pathing.waiting_backoff) + side * spread
+		if terrain.line_clear(u.nav_pos, wait) and fine_spatial.enemy_path_clear(u, wait):
+			u.passage_wait = wait
+			u.passage_wait_until = time + float(cfg.reroute_cooldown_seconds)
+			u.passage_wait_revision = terrain.topology_events.size()
+			u.reroute_at = u.passage_wait_until
+			u.cave_queued_at = -1.0
+			u.movement_since = -1.0
+			break
+	return false
 
 func approach_structure(u, rect: Array) -> Dictionary:
 	var best := float(params.map.flow_infinity)

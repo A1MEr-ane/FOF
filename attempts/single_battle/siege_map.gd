@@ -1,5 +1,5 @@
 extends RefCounted
-## 共享反向流场；开口只传播降低的距离，关门只修复依赖该门的路径子树。
+## 共享反向流场，按地面边缘代价选路并在可通行区域平滑移动。
 
 const DIRS := [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
 const DEPLOYMENT_EDGE_NEIGHBORS := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
@@ -40,6 +40,8 @@ var climb_cost := 0.0
 var cave_a: int
 var cave_b: int
 var cave_cost: float
+var cave_start: Vector3
+var cave_end: Vector3
 var gate_open := false
 var gate_broken := false
 var weak_broken := false
@@ -62,6 +64,12 @@ var cell_zones := PackedStringArray()
 var cell_capture_zones := PackedStringArray()
 var walkable_cells := PackedByteArray()
 var blocked_prefix := PackedInt32Array()
+var margin_prefix := PackedInt32Array()
+var clear_cells := PackedByteArray()
+var edge_cost: int
+var lookahead_cells: int
+var lookahead_path := PackedInt32Array()
+var lateral_lookahead: float
 
 func setup(params: Dictionary) -> void:
 	cfg = params.map
@@ -69,6 +77,10 @@ func setup(params: Dictionary) -> void:
 	depth = int(cfg.depth)
 	base_height = float(cfg.base_height)
 	direct_path_sq = float(cfg.direct_path_radius) ** 2
+	edge_cost = int(params.pathing.edge_cost)
+	lookahead_cells = int(params.pathing.lookahead_cells)
+	lookahead_path.resize(lookahead_cells)
+	lateral_lookahead = float(params.pathing.lateral_lookahead)
 	cache_zones()
 	top_height = maxf(float(cfg.highland_height), maxf(float(cfg.keep_height), float(cfg.base_height)))
 	for region: Dictionary in cfg.get("surfaces", []):
@@ -95,11 +107,14 @@ func setup(params: Dictionary) -> void:
 			blocked[index(t)] = 1
 	setup_elevation(params)
 	refresh_walkability()
+	refresh_clearance()
 	flat_height = level_height <= 0 and surfaces.is_empty() and cfg.get("height_rects", []).is_empty() and (
 		float(cfg.base_height) == float(cfg.highland_height) and float(cfg.base_height) == float(cfg.keep_height))
 	cave_a = index(tile(vec(cfg.cave_a)))
 	cave_b = index(tile(vec(cfg.cave_b)))
 	cave_cost = float(cfg.cave_travel_seconds) * float(params.units.ghost.speed)
+	cave_start = point(cave_a)
+	cave_end = point(cave_b)
 	adjacency.resize(land.size())
 	climb_edges.resize(land.size())
 	for i in land.size():
@@ -615,14 +630,34 @@ func refresh_walkability() -> void:
 			blocked_in_row += int(not open)
 			blocked_prefix[row + stride + x + 1] = blocked_prefix[row + x + 1] + blocked_in_row
 
-func line_clear(a: Vector3, b: Vector3, mounted := false, ranged := false) -> bool:
+func refresh_clearance() -> void:
+	clear_cells.resize(land.size())
+	var stride := width + 1
+	margin_prefix.resize(stride * (depth + 1))
+	for z in depth:
+		var margins_in_row := 0
+		for x in width:
+			var i := z * width + x
+			var clear := walkable_cells[i] != 0 and (edge_cost == 0 or (
+				x > 0 and x < width - 1 and z > 0 and z < depth - 1
+				and walkable_cells[i - 1] != 0 and walkable_cells[i + 1] != 0
+				and walkable_cells[i - width] != 0 and walkable_cells[i + width] != 0))
+			clear_cells[i] = int(clear)
+			margins_in_row += int(not clear)
+			var prefix_index := z * stride + x + 1
+			margin_prefix[prefix_index + stride] = margin_prefix[prefix_index] + margins_in_row
+
+func line_clear(a: Vector3, b: Vector3, mounted := false, ranged := false, avoid_edges := false) -> bool:
 	var here := tile(a)
 	var goal := tile(b)
 	if not walkable(goal) or (here != goal and not walkable(here)):
 		return false
+	if avoid_edges and clear_cells[index(goal)] == 0:
+		return false
 	if mounted and mounted_cells[index(goal)] == 0:
 		return false
 	var flat := level_height <= 0 and not mounted
+	var cells := clear_cells if avoid_edges else walkable_cells
 	# On flat terrain, two walkable orthogonal neighbors always share an edge.
 	if here == goal or (level_height <= 0 and absi(here.x - goal.x) + absi(here.y - goal.y) == 1):
 		return true
@@ -633,8 +668,13 @@ func line_clear(a: Vector3, b: Vector3, mounted := false, ranged := false) -> bo
 		var lower := (maxi(here.y, goal.y) + 1) * stride
 		var left := mini(here.x, goal.x)
 		var right := maxi(here.x, goal.x) + 1
-		if blocked_prefix[lower + right] - blocked_prefix[lower + left] == blocked_prefix[upper + right] - blocked_prefix[upper + left]:
+		var prefix := margin_prefix if avoid_edges else blocked_prefix
+		if prefix[lower + right] - prefix[lower + left] == prefix[upper + right] - prefix[upper + left]:
 			return true
+		if avoid_edges and (here.x == goal.x or here.y == goal.y):
+			# The starting cell may be at the edge when stepping away from a wall.
+			var obstacles := prefix[lower + right] - prefix[lower + left] - prefix[upper + right] + prefix[upper + left]
+			return obstacles == 1 and clear_cells[index(here)] == 0
 		if here.x == goal.x or here.y == goal.y:
 			return false
 	var delta := Vector2(b.x - a.x, b.z - a.z)
@@ -653,8 +693,10 @@ func line_clear(a: Vector3, b: Vector3, mounted := false, ranged := false) -> bo
 			var x := here + Vector2i(step.x, 0)
 			var z := here + Vector2i(0, step.y)
 			next += step
+			if avoid_edges and (cells[index(x)] == 0 or cells[index(z)] == 0):
+				return false
 			if flat:
-				if walkable_cells[x.y * width + x.x] == 0 or walkable_cells[z.y * width + z.x] == 0 or walkable_cells[next.y * width + next.x] == 0:
+				if cells[x.y * width + x.x] == 0 or cells[z.y * width + z.x] == 0 or cells[next.y * width + next.x] == 0:
 					return false
 			else:
 				if not can_cross(here, x, mounted, ranged) or not can_cross(here, z, mounted, ranged):
@@ -666,13 +708,15 @@ func line_clear(a: Vector3, b: Vector3, mounted := false, ranged := false) -> bo
 		elif tx < tz:
 			next.x += step.x
 			tx += dx
-			if not (walkable_cells[next.y * width + next.x] != 0 if flat else can_cross(here, next, mounted, ranged)):
+			if not (cells[next.y * width + next.x] != 0 if flat else can_cross(here, next, mounted, ranged)):
 				return false
 		else:
 			next.y += step.y
 			tz += dz
-			if not (walkable_cells[next.y * width + next.x] != 0 if flat else can_cross(here, next, mounted, ranged)):
+			if not (cells[next.y * width + next.x] != 0 if flat else can_cross(here, next, mounted, ranged)):
 				return false
+		if avoid_edges and not flat and cells[index(next)] == 0:
+			return false
 		here = next
 	return true
 
@@ -751,11 +795,11 @@ func _propagate(f: Dictionary, heap: Array) -> int:
 				integer_seeds = false
 				break
 		if integer_seeds:
-			return _propagate_unit_edges(f, heap)
+			return _propagate_ground_edges(f, heap)
 	return _propagate_heap(f, heap)
 
-func _propagate_unit_edges(f: Dictionary, seeds: Array) -> int:
-	# 普通地面边权均为 1。按距离分层、层内按格号排序，与堆的 (距离, 格号) 次序一致。
+func _propagate_ground_edges(f: Dictionary, seeds: Array) -> int:
+	# 地面边权是整数。按距离分层、层内按格号排序，与堆的 (距离, 格号) 次序一致。
 	var buckets := {}
 	var first := -1
 	var last := 0
@@ -775,6 +819,7 @@ func _propagate_unit_edges(f: Dictionary, seeds: Array) -> int:
 	var count := 0
 	var mounted: bool = f.mounted
 	var cursor := first
+	var goal: int = f.goal
 	while cursor <= last:
 		if not buckets.has(cursor):
 			cursor += 1
@@ -782,19 +827,19 @@ func _propagate_unit_edges(f: Dictionary, seeds: Array) -> int:
 		var layer: Array = buckets[cursor]
 		buckets.erase(cursor)
 		layer.sort()
-		var d: float = cursor + 1.0
 		for i in layer:
 			if dist[i] != cursor:
 				continue
 			count += 1
+			var d := cursor + 1 + (edge_cost if clear_cells[i] == 0 and i != goal else 0)
 			for j in adjacency[i]:
 				if blocked[j] == 0 and d < dist[j] and (not mounted or mounted_cells[j] != 0):
 					dist[j] = d
 					next[j] = i
-					if not buckets.has(cursor + 1):
-						buckets[cursor + 1] = []
-					buckets[cursor + 1].append(j)
-					last = maxi(last, cursor + 1)
+					if not buckets.has(d):
+						buckets[d] = []
+					buckets[d].append(j)
+					last = maxi(last, d)
 		cursor += 1
 	f.dist = dist
 	f.next = next
@@ -805,6 +850,7 @@ func _propagate_heap(f: Dictionary, heap: Array) -> int:
 	var dist: PackedFloat64Array = f.dist
 	var next: PackedInt32Array = f.next
 	var cave: bool = f.cave and cfg.cave_enabled
+	var goal: int = f.goal
 	var count := 0
 	while not heap.is_empty():
 		var item := _pop(heap)
@@ -812,7 +858,7 @@ func _propagate_heap(f: Dictionary, heap: Array) -> int:
 		if item[0] != dist[i]:
 			continue
 		count += 1
-		var d: float = item[0] + 1.0
+		var d: float = item[0] + 1.0 + (edge_cost if clear_cells[i] == 0 and i != goal else 0)
 		for j in adjacency[i]:
 			if blocked[j] == 0 and d < dist[j]:
 				dist[j] = d
@@ -889,21 +935,64 @@ func distance(a: Vector3, b: Vector3, cave: bool = false, mounted := false, clim
 		return Vector2(b.x - a.x, b.z - a.z).length()
 	return field(b, cave, mounted, climb).dist[index(tile(a))] if is_walkable_at(a) else float(cfg.flow_infinity)
 
-func direction(a: Vector3, b: Vector3, cave: bool = false, mounted := false, climb := false) -> Vector3:
+func cave_can_shorten(a: Vector3, b: Vector3, direct_length: float) -> bool:
+	# Even a straight line to and from each mouth must pay the transit time.
+	if direct_length <= cave_cost:
+		return false
+	a.y = 0.0
+	b.y = 0.0
+	var limit := direct_length - cave_cost
+	return (a.distance_to(cave_start) + b.distance_to(cave_end) < limit
+		or a.distance_to(cave_end) + b.distance_to(cave_start) < limit)
+
+func direction(a: Vector3, b: Vector3, cave := false, mounted := false, climb := false, structure_goal := false) -> Vector3:
 	var from := tile(a)
 	var to := tile(b)
 	if not walkable(from) or not walkable(to):
 		return Vector3.ZERO
-	if Vector2(a.x - b.x, a.z - b.z).length_squared() <= direct_path_sq and line_clear(a, b, mounted):
-		return Vector3(b.x - a.x, 0, b.z - a.z).limit_length(1.0)
-	var f := field_at(index(to), cave, mounted, climb)
+	var direct := Vector3(b.x - a.x, 0, b.z - a.z)
+	var close := direct.length_squared() <= direct_path_sq
+	if (close or (not climb and (not cave or not cave_can_shorten(a, b, direct.length())))) and line_clear(a, b, mounted, false, not (close and structure_goal)):
+		return direct.limit_length(1.0)
 	var i := index(from)
-	var j: int = f.next[i]
+	var goal := index(to)
+	var f := field_at(goal, cave, mounted, climb)
+	var next: PackedInt32Array = f.next
+	var j := next[i]
 	if j < 0:
-		return Vector3.ZERO
-	if (climb and climb_edges[i].has(j)) or (cave and (i == cave_a and j == cave_b or i == cave_b and j == cave_a)):
-		j = i
-	return (point(j) - Vector3(a.x, 0, a.z)).limit_length(1.0)
+		return direct.limit_length(1.0) if i == goal else Vector3.ZERO
+	if (cave or climb) and not adjacency[i].has(j):
+		return (point(i) - Vector3(a.x, 0, a.z)).limit_length(1.0)
+	var aim := b if j == goal else point(j)
+	# Only shortcut while keeping the field's preferred clearance. The next
+	# edge always remains available through a tight approach or doorway.
+	if clear_cells[j] != 0 and lookahead_cells > 1:
+		lookahead_path[0] = j
+		var length := 1
+		while length < lookahead_cells:
+			var ahead := next[j]
+			if ahead < 0 or clear_cells[ahead] == 0 or ((cave or climb) and not adjacency[j].has(ahead)):
+				break
+			lookahead_path[length] = ahead
+			length += 1
+			j = ahead
+		for step in range(length - 1, 0, -1):
+			var candidate := lookahead_path[step]
+			var p := b if candidate == goal else point(candidate)
+			if line_clear(a, p, mounted, false, true):
+				aim = p
+				break
+	return (aim - Vector3(a.x, aim.y, a.z)).limit_length(1.0)
+
+func spread_direction(a: Vector3, direction: Vector3, offset: float) -> Vector3:
+	if is_zero_approx(offset) or direction == Vector3.ZERO or clear_cells[index(tile(a))] == 0:
+		return direction
+	var forward := direction.normalized()
+	var lateral := Vector3(-forward.z, 0, forward.x) * offset
+	var target := a + forward * lateral_lookahead + lateral
+	if line_clear(a, target, false, false, true):
+		return (target - a).normalized() * direction.length()
+	return direction
 
 func climb_destination(a: Vector3, goal: Vector3, cave: bool) -> Vector3:
 	if not is_walkable_at(a) or not is_walkable_at(goal):
@@ -924,15 +1013,21 @@ func change(rect: Array, open: bool, at: float, reason: String) -> void:
 			changed.append(i)
 	if changed.is_empty():
 		return
+	var previous_clearance := clear_cells.duplicate()
 	refresh_walkability()
+	refresh_clearance()
 	refresh_mounted_cells()
+	var cost_changes: Array = []
+	for i in clear_cells.size():
+		if clear_cells[i] != previous_clearance[i] and walkable_cells[i] != 0 and i not in changed:
+			cost_changes.append(i)
 	# 拓扑改变后丢弃未使用的预热场，首次使用仍等价于当时完整构建。
 	prebuilt.clear()
 	var visits := 0
 	for f in fields.values():
 		var heap: Array = []
 		var affected := false
-		for i in changed:
+		for i in changed + cost_changes:
 			if f.dist[i] < float(cfg.flow_infinity):
 				affected = true
 			if open:
@@ -942,9 +1037,9 @@ func change(rect: Array, open: bool, at: float, reason: String) -> void:
 		if not affected:
 			continue
 		if not open:
-			# 只失效穿过关门格的 successor 子树；其他距离保留。
+			# 关口及邻格涨价，只失效依赖这些格子的子树。
 			var invalid := {}
-			var queue: Array = changed.duplicate()
+			var queue: Array = changed + cost_changes
 			var cursor := 0
 			while cursor < queue.size():
 				var i: int = queue[cursor]
@@ -969,6 +1064,8 @@ func change(rect: Array, open: bool, at: float, reason: String) -> void:
 					if not invalid.has(edge[0]) and f.dist[edge[0]] < float(cfg.flow_infinity):
 						_push(heap, [f.dist[edge[0]], edge[0]])
 		else:
+			for i in cost_changes:
+				_push(heap, [f.dist[i], i])
 			for i in changed:
 				if i == f.goal:
 					f.dist[i] = 0.0
