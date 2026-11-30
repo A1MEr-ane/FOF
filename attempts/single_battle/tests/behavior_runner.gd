@@ -34,6 +34,7 @@ const W03 = preload("res://attempts/single_battle/tests/scenarios/w03_overtake.g
 const W04 = preload("res://attempts/single_battle/tests/scenarios/w04_crowd_bounds.gd")
 const W05 = preload("res://attempts/single_battle/tests/scenarios/w05_shield_line.gd")
 const WATCH_DRIVER = preload("res://attempts/single_battle/tests/watch_driver.gd")
+const FEEDBACK = preload("res://attempts/single_battle/tests/feedback_scenarios.gd")
 const ELEVATION_FIXTURE := "res://attempts/single_battle/tests/fixtures/elevation_test.json"
 const ELEVATION_CASES := ["B05", "E01", "E02", "E03", "E04", "E05", "E06"]
 
@@ -67,6 +68,10 @@ const TABLE := {
 	"W03": {"script": W03, "title": "刺客排队半秒后侧移，三秒内超过巨人", "seconds": 3.0},
 	"W04": {"script": W04, "title": "水边绕行和关闭城门处让位，路径合法且避开敌人", "seconds": 4.0},
 	"W05": {"script": W05, "title": "巨人携丧尸顶开盾兵阵线，禁用横扫和击退", "seconds": 5.5},
+	"F01": {"script": FEEDBACK, "title": "反馈开关不改变三个种子的完整战斗结果", "seconds": 0.0},
+	"F02": {"script": FEEDBACK, "title": "同一步 200 次死亡时粒子池遵守上限并全部回收", "seconds": 0.0},
+	"F03": {"script": FEEDBACK, "title": "城门与可破墙分级，破口震动不影响逻辑镜头", "seconds": 0.0},
+	"F04": {"script": FEEDBACK, "title": "同一单位 0.1 秒内被命中三次只闪白一次", "seconds": 0.0},
 }
 
 var args := {}
@@ -141,6 +146,10 @@ func run_headless() -> void:
 
 func start_watch(id: String) -> void:
 	var info: Dictionary = TABLE[id]
+	if info.script == FEEDBACK:
+		printerr("F01–F04 为无头场景，窗口预设使用 --capture=t107")
+		quit(2)
+		return
 	var scenario = info.script.new()
 	scenario.configure(id, info.title, float(info.seconds), args, fixture_for(id))
 	scenario.build()

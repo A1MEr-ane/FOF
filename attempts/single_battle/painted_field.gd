@@ -10,6 +10,22 @@ const FullMap = preload("res://attempts/single_battle/map_style/full_map.gd")
 const DEPLOYMENT_FLASH_SECONDS := 0.4
 const SHORE_REACH := 3.0
 
+signal structure_hit(id: String, center: Vector3, tangent: Vector3, normal: Vector3, width: float)
+signal structure_breached(id: String, center: Vector3, tangent: Vector3, normal: Vector3, width: float)
+enum Damage { INTACT, CRACKED, SHATTERED, BROKEN }
+
+class DamageMarks extends RefCounted:
+	var center: Vector3
+	var tangent: Vector3
+	var normal: Vector3
+	var width: float
+	var hp: float
+	var maximum: float
+	var stage: Damage
+	var next_chip := 0.0
+	var cracks: MeshInstance3D
+	var chips: MeshInstance3D
+
 var world
 var ink := ShaderMaterial.new()
 var sea := ShaderMaterial.new()
@@ -27,6 +43,7 @@ var deployment_flash_material := ShaderMaterial.new()
 var deployment_flash_area: Map.DeploymentArea
 var deployment_flash_region := -1
 var deployment_flash_left := 0.0
+var damage_marks: Dictionary[String, DamageMarks] = {}
 
 func setup(main) -> void:
 	world = main
@@ -281,6 +298,104 @@ func sync_structure(id: String, state: String) -> void:
 	if last_topology.get(id) != state:
 		imported.set_structure_state(id, state)
 		last_topology[id] = state
+
+func setup_damage() -> void:
+	var material := solid(Color.WHITE)
+	material.vertex_color_use_as_albedo = true
+	for id: String in world.phase_b.structure_rects:
+		var rect: Array = world.phase_b.structure_rects[id]
+		var marks := DamageMarks.new()
+		marks.center = Vector3(float(rect[0]) + float(rect[2]) * 0.5, 0, float(rect[1]) + float(rect[3]) * 0.5)
+		marks.center.y = world.terrain.height_at(marks.center)
+		if grey_tide != null:
+			marks.center.y = grey_tide.land.height_at(Vector2(marks.center.x, marks.center.z))
+		var along_x := float(rect[2]) >= float(rect[3])
+		marks.tangent = Vector3.RIGHT if along_x else Vector3.BACK
+		marks.normal = Vector3.BACK if along_x else Vector3.LEFT
+		marks.width = maxf(float(rect[2]), float(rect[3]))
+		marks.maximum = float(world.params.structures[id + "_hp"]) if id in ["gate", "weak"] else float(world.phase_b.walls[id].max_hp)
+		marks.hp = structure_hp(id)
+		marks.stage = damage_stage(id, marks.hp, marks.maximum)
+		build_damage_marks(id, marks, minf(float(rect[2]), float(rect[3])), material)
+		damage_marks[id] = marks
+	update_damage_marks(0.0)
+
+func structure_hp(id: String) -> float:
+	match id:
+		"gate": return world.gate_hp
+		"weak": return world.weak_hp
+		_: return world.phase_b.walls[id].hp
+
+func damage_stage(id: String, hp: float, maximum: float) -> Damage:
+	var broken: bool
+	match id:
+		"gate": broken = world.terrain.gate_broken
+		"weak": broken = world.terrain.weak_broken
+		_: broken = world.phase_b.walls[id].broken
+	if broken or hp <= 0.000001:
+		return Damage.BROKEN
+	if hp <= maximum * float(world.params.feedback.shattered_fraction):
+		return Damage.SHATTERED
+	if hp <= maximum * float(world.params.feedback.cracked_fraction):
+		return Damage.CRACKED
+	return Damage.INTACT
+
+func update_damage_marks(clock: float) -> void:
+	for id: String in damage_marks:
+		var marks := damage_marks[id]
+		var hp := structure_hp(id)
+		var stage := damage_stage(id, hp, marks.maximum)
+		var closed: bool = stage != Damage.BROKEN and (id != "gate" or not world.terrain.gate_open)
+		marks.cracks.visible = closed and stage >= Damage.CRACKED
+		marks.chips.visible = closed and stage == Damage.SHATTERED
+		if stage == Damage.BROKEN and marks.stage != Damage.BROKEN:
+			structure_breached.emit(id, marks.center, marks.tangent, marks.normal, marks.width)
+		elif closed and hp < marks.hp and clock >= marks.next_chip:
+			marks.next_chip = clock + float(world.params.feedback.chip_interval)
+			structure_hit.emit(id, marks.center, marks.tangent, marks.normal, marks.width)
+		marks.stage = stage
+		marks.hp = hp
+
+func build_damage_marks(id: String, marks: DamageMarks, thickness: float, material: StandardMaterial3D) -> void:
+	var is_gate := id == "gate"
+	var cracks := Ink.new()
+	var chips := Ink.new()
+	var height := 1.64 if grey_tide == null else 2.47 if is_gate else 1.20
+	var dark := Color("#2b202c") if is_gate else Color("#252738")
+	var edge := Color("#dfaa73") if is_gate else Color("#c1c5de")
+	for side: float in [-1.0, 1.0]:
+		var normal := marks.normal * side
+		var offset := thickness * 0.5 + 0.012
+		if grey_tide != null:
+			offset = 0.51 if not is_gate else 0.278 if side > 0.0 else 0.107
+		var face := marks.center + normal * offset
+		var x := marks.tangent * marks.width
+		var y := Vector3.UP * height
+		var a := face - x * 0.30 + y * 0.78
+		var b := face - x * 0.17 + y * 0.64
+		var c := face - x * 0.21 + y * 0.50
+		var d := face - x * 0.05 + y * 0.39
+		cracks.stroke(a, b, 0.078, dark, normal)
+		cracks.stroke(b, c, 0.098, dark, normal)
+		cracks.stroke(c, d, 0.069, dark, normal)
+		cracks.stroke(c, face - x * 0.33 + y * 0.42, 0.056, dark, normal)
+		cracks.stroke(face + x * 0.25 + y * 0.58, face + x * 0.14 + y * 0.44, 0.064, dark, normal)
+		cracks.stroke(face + x * 0.14 + y * 0.44, face + x * 0.21 + y * 0.32, 0.066, dark, normal)
+		face += normal * 0.006
+		var upper := face + x * 0.16 + y * 0.87
+		var middle := face + x * 0.05 + y * 0.58
+		var lower := face + x * 0.21 + y * 0.18
+		chips.quad(upper - x * 0.10, upper + x * 0.05 + y * 0.02,
+			middle + x * 0.07, middle - x * 0.06 - y * 0.07, dark)
+		chips.triangle(upper + x * 0.05 + y * 0.02, middle + x * 0.085 - y * 0.02, middle + x * 0.07, edge)
+		chips.quad(lower - x * 0.17, lower - x * 0.04 + y * 0.19,
+			lower, lower - y * 0.10, dark)
+		chips.triangle(lower - x * 0.17, lower - y * 0.10, lower - x * 0.07 - y * 0.095, edge)
+		chips.stroke(face - x * 0.30 + y * 0.20, middle - x * 0.09, 0.11, dark, normal)
+	marks.cracks = cracks.instance(self, id + "Cracks", material)
+	marks.chips = chips.instance(self, id + "ChippedFaces", material)
+	for mesh in [marks.cracks, marks.chips]:
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func deployment_flash(area: Map.DeploymentArea, region: int, pos: Vector3) -> void:
 	if region == -1:

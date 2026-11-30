@@ -10,6 +10,7 @@ uniform vec3 moon_white = vec3(0.96, 1.05, 1.29);
 uniform vec3 sky_shade = vec3(0.36, 0.40, 0.72);
 varying vec3 facing_world;
 varying vec3 palette;
+varying flat float hurt_flash;
 
 vec3 linear_to_srgb(vec3 value) {
 	return mix(12.92 * value, 1.055 * pow(value, vec3(1.0 / 2.4)) - 0.055,
@@ -22,6 +23,7 @@ void vertex() {
 	}
 	facing_world = MODEL_NORMAL_MATRIX * NORMAL;
 	palette = COLOR.rgb;
+	hurt_flash = INSTANCE_CUSTOM.z;
 }
 
 void fragment() {
@@ -42,5 +44,6 @@ void fragment() {
 	float edge = smoothstep(0.43, 0.84, 1.0 - abs(normalize(NORMAL).z));
 	float backlight = smoothstep(-0.45, 0.32, -light);
 	float rim_mask = (1.0 - step(0.5, UV.x)) * (1.0 - emissive);
-	ALBEDO = mix(base, rim_color.rgb, rim_mask * edge * backlight * rim_strength);
+	vec3 color = mix(base, rim_color.rgb, rim_mask * edge * backlight * rim_strength);
+	ALBEDO = mix(color, vec3(1.0), hurt_flash * 0.9);
 }

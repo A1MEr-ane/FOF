@@ -1,0 +1,238 @@
+extends Node3D
+## 受击与死亡钩子只读。粒子和镜头使用画面时间，随机数属于表现层。
+const Soldier := preload("../siege_unit.gd")
+const UNDEAD_RIM := preload("../battle_units3d.gd").UNDEAD_RIM
+
+enum ParticleKind { SOUL, DUST, CHIP, FRAGMENT, BREACH_DUST }
+
+class Particle extends RefCounted:
+	var sprite := Sprite3D.new()
+	var effect_id := -1
+	var kind: ParticleKind
+	var origin: Vector3
+	var travel: Vector3
+	var elapsed: float
+	var duration: float
+	var size: Vector2
+	var color: Color
+	var turn: float
+
+var config: Dictionary
+var display_position: Callable
+var clock := 0.0
+var hits: Dictionary[int, float] = {}
+var active: Array[Particle] = []
+var available: Array[Particle] = []
+var peak_count := 0
+var rng := RandomNumberGenerator.new()
+var camera_basis := Basis.IDENTITY
+var flame: Texture2D
+var dust: Texture2D
+var shard: Texture2D
+var shake_started := 0.0
+var shake_duration := 0.0
+var shake_amplitude := 0.0
+
+
+func setup(world, tiles: Dictionary, display: Callable) -> void:
+	config = world.params.feedback
+	display_position = display
+	rng.seed = world.seed_value
+	flame = tiles.fire
+	dust = tiles.dust
+	shard = shard_texture()
+	for i in int(config.particle_limit):
+		var particle := Particle.new()
+		particle.sprite.double_sided = false
+		particle.sprite.hide()
+		add_child(particle.sprite)
+		available.append(particle)
+	world.hooks.subscribe("hurt", on_hurt)
+	world.hooks.subscribe("death", on_death)
+
+
+func on_hurt(payload: Dictionary) -> void:
+	var unit: Soldier = payload.unit
+	if clock >= hits.get(unit.id, -INF) + float(config.hurt_interval):
+		hits[unit.id] = clock
+
+
+func flash_strength(id: int) -> float:
+	var age := clock - float(hits.get(id, -INF))
+	var seconds := float(config.hurt_seconds)
+	return 1.0 - smoothstep(seconds * 0.55, seconds, age)
+
+
+func on_death(payload: Dictionary) -> void:
+	var unit: Soldier = payload.unit
+	var origin: Vector3 = display_position.call(unit.nav_pos)
+	var large := unit.kind in ["giant", "cavalry"]
+	var size := float(config.large_death_scale) if large else 1.0
+	if unit.faction == 1:
+		spawn(ParticleKind.SOUL, origin + Vector3.UP * 0.42,
+			Vector3(rng.randf_range(-0.28, 0.28), 1.48, rng.randf_range(-0.22, 0.22)),
+			float(config.soul_seconds), Vector2(0.68, 1.02) * size, UNDEAD_RIM, rng.randf_range(-0.25, 0.25))
+	else:
+		spawn(ParticleKind.DUST, origin + Vector3.UP * 0.17, Vector3(0.19, 0.39, 0.09),
+			float(config.death_dust_seconds), Vector2(0.55, 0.42) * size, Color(1.03, 1.13, 1.33, 0.80), 0.0)
+	if large:
+		shake(float(config.large_death_shake_seconds), float(config.large_death_shake_amplitude))
+
+
+func structure_hit(id: String, center: Vector3, tangent: Vector3, normal: Vector3, width: float) -> void:
+	var origin := center + normal + tangent * rng.randf_range(-0.36, 0.36) * width + Vector3.UP * rng.randf_range(0.4, 0.9)
+	var travel := normal * 0.48 + tangent * rng.randf_range(-0.5, 0.5) + Vector3.UP * 0.22
+	var color := Color("#e4b782") if id == "gate" else Color("#d0d1ec")
+	spawn(ParticleKind.CHIP, origin, travel, float(config.chip_seconds), Vector2(0.49, 0.29), color, rng.randf_range(-0.9, 0.9))
+
+
+func structure_breached(id: String, center: Vector3, tangent: Vector3, normal: Vector3, width: float) -> void:
+	var is_gate := id == "gate"
+	var strength := 1.0 if is_gate else float(config.wall_breach_scale)
+	var fragments := roundi(float(config.breach_fragments) * strength)
+	var color := Color("#bb845e") if is_gate else Color("#9ea6c5")
+	for i in fragments:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var origin := center + tangent * rng.randf_range(-0.43, 0.43) * width + Vector3.UP * rng.randf_range(0.5, 1.9) * strength
+		var travel := (normal * side * rng.randf_range(1.1, 3.1) + tangent * rng.randf_range(-1.4, 1.4)) * strength
+		var size := (Vector2(0.25, 0.97) if is_gate else Vector2(0.47, 0.54)) * rng.randf_range(0.75, 1.3)
+		travel.y = center.y - origin.y + 0.14
+		spawn(ParticleKind.FRAGMENT, origin, travel, float(config.fragment_seconds) * strength,
+			size, color.lightened(rng.randf_range(-0.17, 0.22)), side * rng.randf_range(2.8, 5.8))
+	var puffs := roundi(float(config.breach_dust_count) * strength)
+	for i in puffs:
+		var direction := Vector3(cos(TAU * i / puffs), 0, sin(TAU * i / puffs))
+		var origin := center + Vector3.UP * 0.15 + direction * (width * 0.36 + 0.28)
+		spawn(ParticleKind.BREACH_DUST, origin, (direction * 1.5 + Vector3.UP * 0.28) * strength,
+			float(config.breach_dust_seconds) * strength, Vector2(1.17, 0.58) * strength,
+			Color(1.27, 1.19, 1.14, 0.87), rng.randf_range(-0.3, 0.3))
+	shake(float(config.breach_shake_seconds) * strength, float(config.breach_shake_amplitude) * strength)
+
+
+func shake(seconds: float, amplitude: float) -> void:
+	var remaining := 1.0 - clampf((clock - shake_started) / maxf(shake_duration, 0.001), 0.0, 1.0)
+	if amplitude >= shake_amplitude * remaining * remaining:
+		shake_started = clock
+		shake_duration = seconds
+		shake_amplitude = amplitude
+
+
+func camera_offset() -> Vector2:
+	var elapsed := clock - shake_started
+	if elapsed >= shake_duration:
+		return Vector2.ZERO
+	var envelope := 1.0 - elapsed / shake_duration
+	var angle := elapsed * TAU * float(config.shake_hz)
+	return Vector2(sin(angle), -cos(angle)) * shake_amplitude * envelope * envelope
+
+
+func spawn(kind: ParticleKind, origin: Vector3, travel: Vector3, seconds: float, size: Vector2,
+		color: Color, turn: float) -> void:
+	if seconds <= 0.0:
+		return
+	var particle := take_particle()
+	if particle == null:
+		return
+	particle.kind = kind
+	particle.origin = origin
+	particle.travel = travel
+	particle.elapsed = 0.0
+	particle.duration = seconds
+	particle.size = size
+	particle.color = color
+	particle.turn = turn
+	particle.sprite.texture = flame if kind == ParticleKind.SOUL else shard if kind == ParticleKind.FRAGMENT else dust
+	particle.sprite.pixel_size = 1.0 / particle.sprite.texture.get_width()
+	draw_particle(particle, 0.0)
+	particle.sprite.show()
+
+
+func take_particle() -> Particle:
+	if available.is_empty() and active.is_empty():
+		return null
+	var particle: Particle = active.pop_front() if available.is_empty() else available.pop_back()
+	particle.effect_id = -1
+	active.append(particle)
+	peak_count = maxi(peak_count, active.size())
+	return particle
+
+
+func begin_battle_dust(id: int) -> Particle:
+	var particle := take_particle()
+	if particle != null:
+		particle.effect_id = id
+		particle.sprite.texture = dust
+		particle.sprite.pixel_size = 0.005
+		particle.sprite.show()
+	return particle
+
+
+func end_battle_dust(particle: Particle, id: int) -> void:
+	# An older effect may still reference the slot after a more recent effect took it.
+	if particle.effect_id != id:
+		return
+	particle.effect_id = -1
+	particle.sprite.hide()
+	active.erase(particle)
+	available.append(particle)
+
+
+func advance(delta: float) -> void:
+	clock += delta
+	for id in hits.keys():
+		if clock >= hits[id] + float(config.hurt_interval):
+			hits.erase(id)
+	for i in range(active.size() - 1, -1, -1):
+		var particle := active[i]
+		if particle.effect_id >= 0:
+			continue
+		particle.elapsed += delta
+		if particle.elapsed >= particle.duration:
+			particle.sprite.hide()
+			active.remove_at(i)
+			available.append(particle)
+		else:
+			draw_particle(particle, particle.elapsed / particle.duration)
+
+
+func draw_particle(particle: Particle, age: float) -> void:
+	var sprite := particle.sprite
+	var fade := 1.0 - smoothstep(0.25, 1.0, age)
+	var size := 1.0 + age * 0.75
+	var at := particle.origin + particle.travel * age
+	var turn := particle.turn * age
+	match particle.kind:
+		ParticleKind.SOUL:
+			at.x += sin(age * PI) * 0.12
+			size = 1.0 - 0.78 * age
+			fade = smoothstep(0.0, 0.13, age) * (1.0 - smoothstep(0.55, 1.0, age))
+		ParticleKind.FRAGMENT:
+			var flight := minf(1.0, age / 0.69)
+			at = particle.origin + particle.travel * flight
+			at.y += 1.1 * 4.0 * flight * (1.0 - flight)
+			size = 1.0
+			turn = particle.turn * flight
+			fade = 1.0 - smoothstep(0.68, 1.0, age)
+		ParticleKind.CHIP:
+			size = 1.0 - age * 0.48
+			at.y += sin(age * PI) * 0.18
+	sprite.position = at
+	sprite.basis = camera_basis.rotated(camera_basis.z, turn).scaled_local(
+		Vector3(particle.size.x * size, particle.size.y * size, 1.0))
+	sprite.modulate = Color(particle.color, particle.color.a * fade)
+
+
+static func shard_texture() -> Texture2D:
+	var image := Image.create_empty(32, 32, false, Image.FORMAT_RGBA8)
+	var outline := PackedVector2Array([Vector2(7, 0), Vector2(27, 3), Vector2(32, 11),
+		Vector2(24, 31), Vector2(14, 27), Vector2(1, 30), Vector2(4, 11)])
+	var facet := PackedVector2Array([Vector2(9, 2), Vector2(26, 5), Vector2(29, 10),
+		Vector2(22, 28), Vector2(14, 24), Vector2(4, 28), Vector2(7, 11)])
+	for y in image.get_height():
+		for x in image.get_width():
+			var point := Vector2(x + 0.5, y + 0.5)
+			if Geometry2D.is_point_in_polygon(point, facet):
+				image.set_pixel(x, y, Color("#fff1db") if x < 14 else Color("#a99282"))
+			elif Geometry2D.is_point_in_polygon(point, outline):
+				image.set_pixel(x, y, Color("#382e36"))
+	return ImageTexture.create_from_image(image)

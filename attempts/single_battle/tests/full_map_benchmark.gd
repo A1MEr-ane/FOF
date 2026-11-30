@@ -18,6 +18,7 @@ func _initialize() -> void:
 func run() -> void:
 	var cpu := OS.get_cmdline_user_args().has("--cpu")
 	var sprites := OS.get_cmdline_user_args().has("--sprites")
+	var stress := OS.get_cmdline_user_args().has("--feedback-stress")
 	if not cpu and (DisplayServer.get_name() == "headless" or RenderingServer.get_current_rendering_driver_name() == "dummy"):
 		printerr("T105 FPS requires a graphical Godot session")
 		quit(2)
@@ -56,6 +57,11 @@ func run() -> void:
 		world.set_process(false)
 		measure_simulation(world)
 		return
+	var feedback = world.view.feedback
+	if stress and feedback == null:
+		printerr("T107 feedback stress requires feedback to be enabled")
+		quit(2)
+		return
 	await process_frame
 	var warmup := Time.get_ticks_usec()
 	while Time.get_ticks_usec() - warmup < WARMUP_USEC:
@@ -64,8 +70,19 @@ func run() -> void:
 	var minimum_visible := UNIT_COUNT
 	var minimum_modeled := UNIT_COUNT
 	var started := Time.get_ticks_usec()
+	var next_burst := started
+	var unit_index := 0
 	while Time.get_ticks_usec() - started < SAMPLE_USEC:
 		await RenderingServer.frame_post_draw
+		var now := Time.get_ticks_usec()
+		if stress and now >= next_burst:
+			# Synthetic visual events keep all 300 combatants alive and the pool busy.
+			for i in int(feedback.config.particle_limit):
+				var unit = world.units[unit_index % UNIT_COUNT]
+				feedback.on_death({"unit": unit})
+				feedback.on_hurt({"unit": unit})
+				unit_index += 1
+			next_burst = now + 250_000
 		frames += 1
 		minimum_visible = mini(minimum_visible, world.view.actors.size())
 		minimum_modeled = mini(minimum_modeled, world.view.units3d.visible_count if world.view.units3d != null else 0)
@@ -74,6 +91,8 @@ func run() -> void:
 	print("T105 FPS: %.2f avg, %d frames in %.2fs, %d units, %d minimum actors, %d minimum 3D models, %s, %s, %s" % [
 		fps, frames, seconds, UNIT_COUNT, minimum_visible, minimum_modeled, root.size,
 		RenderingServer.get_current_rendering_driver_name(), "sprites" if sprites else "3D + fallback"])
+	if feedback != null:
+		print("T107 FEEDBACK: enabled, stress=%s, peak=%d/%d" % [stress, feedback.peak_count, int(feedback.config.particle_limit)])
 	var rendered_expected_mode := minimum_modeled == 0 if sprites else minimum_modeled >= needed
 	quit(0 if fps >= MIN_FPS and minimum_visible == UNIT_COUNT and rendered_expected_mode else 1)
 
