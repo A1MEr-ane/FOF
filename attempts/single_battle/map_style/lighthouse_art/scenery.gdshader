@@ -22,6 +22,5 @@ void fragment() {
 		float joint = smoothstep(0.41, 0.5, seam) * detail;
 		pigment *= 1.0 - 0.29 * joint;
 	}
-	float distance_fog = smoothstep(0.0, 27.0, -world_position.z) * 0.51;
-	ALBEDO = mix(pigment, vec3(0.012, 0.022, 0.034), distance_fog);
+	ALBEDO = pigment;
 }

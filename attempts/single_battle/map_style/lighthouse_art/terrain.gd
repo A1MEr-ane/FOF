@@ -4,9 +4,13 @@ const Map := preload("../../siege_map.gd")
 const MeshBatch := preload("geometry.gd")
 const GROUND := preload("terrain.gdshader")
 const SEA := preload("sea.gdshader")
-const GRASS := Color("#56664e")
-const ROCK := Color("#67636a")
-const MOSS := Color("#656e50")
+const GRASS := [Color("#54704e"), Color("#687e4b"), Color("#435f53")]
+const SAND := Color("#ad977a")
+const WET_SAND := Color("#726775")
+const ROAD := Color("#a79272")
+const RUT := Color("#7e6c5d")
+const ROCK := Color("#484559")
+const ROAD_BIN := 4
 const FOREST_DEPTH := 28.0
 const FOREST_MARGIN := 96.0
 const WALKABLE_EDGE_SHIFT := 0.29
@@ -16,13 +20,12 @@ const CORNERS := [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.ONE, Vector2i.DOWN]
 const FIELD_SCALE := 2
 const FIELD_MARGIN := 4
 const SHORE_REACH := 5.2
-const ROAD_TRANSITION := 0.33
 const COVE_STEPS := 16
 const GALLERY_STEPS := 8
 const PLATFORM_LIFT := 0.071
 const DOCK_LIFT := 0.055
 
-# The polygon edges come from the elevation grid. These curves only paint the walkable tops.
+# The trail curves style the visual mesh and share no data with navigation.
 const TRAILS := [
 	[1.32, [[32, 65], [32.7, 57], [34, 53], [34, 50], [35.6, 47], [38.4, 45],
 		[40.7, 41], [42.1, 36], [41.5, 32], [41.5, 28], [42.4, 26], [46.2, 25.8],
@@ -52,7 +55,18 @@ var gallery_stairs: Rect2
 var dock: Rect2
 var platforms: Array[Rect2] = []
 var rim_cells := PackedByteArray()
-var cliff_feet: Array[Vector3] = []
+class CliffEdge:
+	var top_a: Vector3
+	var top_b: Vector3
+	var foot_a: Vector3
+	var foot_b: Vector3
+	var outward: Vector3
+	var sea: bool
+
+var cliffs: Array[CliffEdge] = []
+var road_bins: Dictionary[Vector2i, Array] = {}
+var detailed_tiles := PackedByteArray()
+var ramp_bounds: Array[Rect2] = []
 var surf_rocks: Array[Vector2] = []
 var rng := RandomNumberGenerator.new()
 
@@ -73,25 +87,25 @@ func _init(terrain: Map, forest_entry: float) -> void:
 	for i in range(1, field.size(), 4):
 		field[i] = 255
 	rim_cells.resize(map.land.size())
-
-
-func install(parent: Node3D) -> void:
-	var batch := MeshBatch.new()
-	make_land(batch)
-	var first_detail := batch.vertex_count()
-	finish_ramps(batch)
-	batch.mark_ground_detail(first_detail)
+	detailed_tiles.resize(map.land.size())
 	for trail: Array in TRAILS:
 		paint_trail(float(trail[0]), trail[1])
 	paint_trail(1.34, [[entry_x, -3.0], [entry_x, 4], [entry_x - 0.48, 9], [entry_x - 2.9, 13]])
 	for ramp: Dictionary in map.ramps:
 		var rect := MeshBatch.rect(ramp.rect)
+		ramp_bounds.append(rect)
 		var axis := int(ramp.axis == "z")
 		var start := rect.get_center()
 		var end := start
 		start[axis] = rect.position[axis] + 0.32
 		end[axis] = rect.end[axis] - 0.32
 		stamp_road(start, end, minf(1.35, rect.size[1 - axis] * 0.5))
+
+
+func install(parent: Node3D) -> void:
+	var batch := MeshBatch.new()
+	make_land(batch)
+	finish_ramps(batch)
 	for rock in surf_rocks:
 		stamp_shore(rock, rock, 0.32)
 	var texture := ImageTexture.create_from_image(Image.create_from_data(field_size.x, field_size.y,
@@ -102,17 +116,6 @@ func install(parent: Node3D) -> void:
 		material.set_shader_parameter("field", texture)
 		material.set_shader_parameter("field_origin", Vector2.ONE * -FIELD_MARGIN)
 		material.set_shader_parameter("field_size", Vector2(field_size) / FIELD_SCALE)
-	ground_material.set_shader_parameter("base_height", map.base_height)
-	var mottling := FastNoiseLite.new()
-	mottling.seed = 127034
-	mottling.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	mottling.fractal_type = FastNoiseLite.FRACTAL_NONE
-	mottling.frequency = 0.086
-	ground_material.set_shader_parameter("mottling",
-		ImageTexture.create_from_image(mottling.get_seamless_image(128, 128)))
-	ground_material.set_shader_parameter("forest_entry_x", entry_x)
-	ground_material.set_shader_parameter("yard_min", courtyard.position)
-	ground_material.set_shader_parameter("yard_max", courtyard.end)
 	water_material.set_shader_parameter("shore_reach", SHORE_REACH)
 	ground = batch.install(parent, "崖壁与台地", ground_material)
 
@@ -129,39 +132,124 @@ func install(parent: Node3D) -> void:
 
 func make_land(batch: MeshBatch) -> void:
 	var edges := find_edges()
-	var flat := PackedInt32Array()
-	flat.resize(map.land.size())
+	# Fill the shore-distance data before shading the vertex colors of the sand.
 	for z in map.depth:
 		for x in map.width:
 			var tile := Vector2i(x, z)
-			var index := map.index(tile)
-			if map.land[index] == 0:
-				continue
-			var outline: Array[Vector3] = []
-			var warped := false
-			for corner: Vector2i in CORNERS:
-				var at := tile + corner
-				var offset := corner_offsets[corner_index(at)]
-				outline.append(at_in_tile(tile, Vector2(at) + offset))
-				warped = warped or offset != Vector2.ZERO
+			var mask := edges[map.index(tile)]
 			for side in 4:
-				if edges[index] & (1 << side):
-					var next := (side + 1) % 4
-					draw_cliff(batch, tile, side, outline[side], outline[next])
-			if edges[index] == 0 and not warped and map.ramp_ids[index] < 0:
-				flat[index] = map.levels[index] + 1
-			else:
-				var center := at_in_tile(tile, Vector2(tile) + Vector2.ONE * 0.5)
-				for i in outline.size():
-					batch.face([center, outline[i], outline[(i + 1) % outline.size()]], Vector3.UP, GRASS, true)
-	merge_flats(batch, flat)
+				if mask & (1 << side):
+					cliff_edge(batch, tile, side, corner_at(tile, side), corner_at(tile, (side + 1) % 4))
+	for z in map.depth:
+		for x in map.width:
+			var tile := Vector2i(x, z)
+			if is_land(tile):
+				draw_top(batch, tile)
 	var north := map.top_height
-	# The mainland extends behind the playable grid. Only the canopy and its floor
-	# meet the horizon, with no vertical faces at the edges of this extension.
 	batch.face([Vector3(-FOREST_MARGIN, north, -FOREST_DEPTH),
 		Vector3(map.width + FOREST_MARGIN, north, -FOREST_DEPTH),
-		Vector3(map.width, north, 0), Vector3(0, north, 0)], Vector3.UP, GRASS, true)
+		Vector3(map.width, north, 0), Vector3(0, north, 0)], Vector3.UP, GRASS[2], true)
+	draw_forest_trail(batch)
 
+
+func corner_at(tile: Vector2i, side: int) -> Vector3:
+	var corner: Vector2i = tile + CORNERS[side]
+	return at_in_tile(tile, Vector2(corner) + corner_offsets[corner_index(corner)])
+
+
+func draw_top(batch: MeshBatch, tile: Vector2i) -> void:
+	var nw := corner_at(tile, 0)
+	var ne := corner_at(tile, 1)
+	var se := corner_at(tile, 2)
+	var sw := corner_at(tile, 3)
+	var is_ramp := map.ramp_ids[map.index(tile)] >= 0
+	var base := map.levels[map.index(tile)] == 0
+	if detailed_tiles[map.index(tile)] != 0:
+		var points := PackedVector3Array()
+		var pigments := PackedColorArray()
+		for z in 5:
+			for x in 5:
+				var p := nw.lerp(ne, x * 0.25).lerp(sw.lerp(se, x * 0.25), z * 0.25)
+				append_top_sample(points, pigments, p, base, is_ramp)
+		for z in 4:
+			for x in 4:
+				var i := z * 5 + x
+				if (x + z) % 2 == 0:
+					top_tri(batch, points, pigments, i, i + 1, i + 6)
+					top_tri(batch, points, pigments, i, i + 6, i + 5)
+				else:
+					top_tri(batch, points, pigments, i, i + 1, i + 5)
+					top_tri(batch, points, pigments, i + 1, i + 6, i + 5)
+		return
+	var points := PackedVector3Array()
+	var pigments := PackedColorArray()
+	var outline := [nw, ne, se, sw]
+	for side in 4:
+		var neighbor: Vector2i = tile + SIDES[side]
+		var steps := 4 if is_land(neighbor) and detailed_tiles[map.index(neighbor)] != 0 else 1
+		for step in steps:
+			var start: Vector3 = outline[side]
+			append_top_sample(points, pigments, start.lerp(outline[(side + 1) % 4], float(step) / steps), base, is_ramp)
+	if points.size() == 4:
+		top_tri(batch, points, pigments, 0, 1, 2)
+		top_tri(batch, points, pigments, 0, 2, 3)
+	else:
+		var count := points.size()
+		append_top_sample(points, pigments, (nw + ne + se + sw) * 0.25, base, is_ramp)
+		for side in count:
+			top_tri(batch, points, pigments, count, side, (side + 1) % count)
+
+
+func append_top_sample(points: PackedVector3Array, pigments: PackedColorArray, p: Vector3,
+		beach: bool, is_ramp: bool) -> void:
+	var at := Vector2(p.x, p.z)
+	var road := road_profile(at)
+	var swell := ground_relief(at)
+	var tone := 0.5 + 0.5 * sin(at.x * 0.29 + sin(at.y * 0.36) * 1.68)
+	var grass: Color = GRASS[0].lerp(GRASS[1] if tone > 0.52 else GRASS[2], absf(tone - 0.52) * 1.75)
+	var pixel := field_pixel(at)
+	var wet := float(field[(pixel.y * field_size.x + pixel.x) * 4 + 1]) / 255.0
+	var paint := (WET_SAND.lerp(SAND, smoothstep(0.035, 0.57, wet)) if beach else grass)
+	paint = paint.lerp(ROAD.lerp(RUT, road.y * 0.83), road.x)
+	if courtyard.has_point(at):
+		var hem := (at - courtyard.position).min(courtyard.end - at)
+		var slab := smoothstep(0.0, 0.92, minf(hem.x, hem.y)) * (0.79 + 0.08 * sin(at.x * 0.94 + at.y * 1.15))
+		paint = paint.lerp(Color("#77768a"), slab)
+	# Ramps keep a shared, planar lip with their neighbouring land and stair treads.
+	var relief_weight := 0.0 if is_ramp else ramp_clearance(at)
+	p.y += relief_weight * (swell - road.x * 0.032)
+	points.append(p)
+	pigments.append(paint.lightened(swell * 1.25) if swell > 0.0 else paint.darkened(-swell * 1.65))
+
+
+func ramp_clearance(at: Vector2) -> float:
+	var weight := 1.0
+	for rect in ramp_bounds:
+		var outside := (rect.position - at).max(at - rect.end).max(Vector2.ZERO)
+		weight = minf(weight, smoothstep(0.0, 0.58, maxf(outside.x, outside.y)))
+	return weight
+
+
+static func ground_relief(at: Vector2) -> float:
+	return 0.015 * sin(at.x * 1.87 + at.y * 0.91) + 0.007 * sin(at.x * 0.71 - at.y * 2.12)
+
+
+static func top_tri(batch: MeshBatch, p: PackedVector3Array, colors: PackedColorArray,
+		a: int, b: int, c: int) -> void:
+	batch.face([p[a], p[b], p[c]], Vector3.UP, Color.WHITE, true, true,
+		PackedColorArray([colors[a], colors[b], colors[c]]))
+
+
+func draw_forest_trail(batch: MeshBatch) -> void:
+	for i in int(FOREST_DEPTH * 2.0):
+		var z := -i * 0.5
+		var a := entry_x + 1.34 * sin(maxf(0.0, -z - 2.7) * 0.072)
+		var b := entry_x + 1.34 * sin(maxf(0.0, -z - 2.2) * 0.072)
+		var p := Vector3(a, map.top_height + 0.019, z)
+		var q := Vector3(b, map.top_height + 0.02, z - 0.5)
+		var width := 1.25 + 0.09 * sin(z * 2.0)
+		batch.face([p - Vector3.RIGHT * width, p + Vector3.RIGHT * width,
+			q + Vector3.RIGHT * width, q - Vector3.RIGHT * width], Vector3.UP, ROAD, true)
 
 func find_edges() -> PackedByteArray:
 	var edges := PackedByteArray()
@@ -219,42 +307,49 @@ func find_edges() -> PackedByteArray:
 	return edges
 
 
-func draw_cliff(batch: MeshBatch, tile: Vector2i, side: int, a: Vector3, b: Vector3) -> void:
+func cliff_edge(batch: MeshBatch, tile: Vector2i, side: int, a: Vector3, b: Vector3) -> void:
 	var direction: Vector2i = SIDES[side]
 	var neighbor := tile + direction
-	var sea := not is_land(neighbor)
-	var a_floor := a
-	var b_floor := b
-	a_floor.y = map.water_height - 0.23 if sea else minf(a.y, map.height_in_tile(neighbor, a))
-	b_floor.y = map.water_height - 0.23 if sea else minf(b.y, map.height_in_tile(neighbor, b))
-	var drop := maxf(a.y - a_floor.y, b.y - b_floor.y)
+	var edge := CliffEdge.new()
+	edge.sea = not is_land(neighbor)
+	edge.top_a = a
+	edge.top_b = b
+	edge.foot_a = a
+	edge.foot_b = b
+	edge.foot_a.y = map.water_height - 0.23 if edge.sea else minf(a.y, map.height_in_tile(neighbor, a))
+	edge.foot_b.y = map.water_height - 0.23 if edge.sea else minf(b.y, map.height_in_tile(neighbor, b))
+	edge.outward = Vector3(direction.x, 0, direction.y)
+	var drop := maxf(a.y - edge.foot_a.y, b.y - edge.foot_b.y)
 	if drop < 0.014:
 		return
-	var center := a_floor.lerp(b_floor, 0.5)
-	var outward := Vector3(direction.x, 0, direction.y)
-	if sea:
+	if edge.sea:
 		stamp_shore(Vector2(a.x, a.z), Vector2(b.x, b.z))
-	if drop > 0.84 and direction != Vector2i.UP and rng.randf() < 0.29:
-		cliff_feet.append(Vector3(center.x, maxf(map.water_height, center.y), center.z) + outward * 0.21)
-	# Skip north faces that stay back-facing even at the battle camera's yaw.
-	var span := b - a
-	if direction == Vector2i.UP and span.x > absf(span.z) * 0.14:
+	if drop > 0.64 or edge.sea:
+		cliffs.append(edge)
+	if drop <= 0.64:
+		batch.face([edge.foot_a, edge.foot_b, b + Vector3.UP * 0.024, a + Vector3.UP * 0.024],
+			edge.outward, WET_SAND)
 		return
-	var a_tint := cliff_color(tile + CORNERS[side])
-	var b_tint := cliff_color(tile + CORNERS[(side + 1) % 4])
-	var upper_a := a_floor.lerp(a, 0.81 + 0.15 * coastline_wave(Vector2(a.x + a.y, a.z)))
-	var upper_b := b_floor.lerp(b, 0.81 + 0.15 * coastline_wave(Vector2(b.x + b.y, b.z)))
-	batch.face([upper_a, upper_b, b, a], outward, ROCK, false, true,
-		PackedColorArray([a_tint, b_tint, b_tint.lerp(MOSS, 0.66), a_tint.lerp(MOSS, 0.66)]))
-	batch.face([a_floor, b_floor, upper_b, upper_a], outward, ROCK, false, true,
-		PackedColorArray([a_tint.darkened(0.22), b_tint.darkened(0.22), b_tint, a_tint]))
+	# Adjacent faces reuse the same corner breaks below the turf.
+	var corner_a: Vector2i = tile + CORNERS[side]
+	var corner_b: Vector2i = tile + CORNERS[(side + 1) % 4]
+	var shoulder_a := cliff_break(edge.foot_a, a, corner_a, 0.68, 0.11)
+	var shoulder_b := cliff_break(edge.foot_b, b, corner_b, 0.68, 0.11)
+	var rim_a := cliff_break(edge.foot_a, a, corner_a, 0.93, 0.045)
+	var rim_b := cliff_break(edge.foot_b, b, corner_b, 0.93, 0.045)
+	var pigment := ROCK.lerp(Color("#666780"), 0.15 + coastline_wave(Vector2(tile)))
+	batch.face([edge.foot_a, edge.foot_b, shoulder_b, shoulder_a], edge.outward, pigment.darkened(0.11))
+	batch.face([shoulder_a, shoulder_b, rim_b, rim_a], edge.outward, pigment)
+	batch.face([rim_a, rim_b, b + Vector3.UP * 0.024, a + Vector3.UP * 0.024],
+		edge.outward, pigment.lerp(GRASS[2], 0.59))
 
 
-func cliff_color(corner: Vector2i) -> Color:
+func cliff_break(footing: Vector3, top: Vector3, corner: Vector2i, level: float, push: float) -> Vector3:
+	var waviness := coastline_wave(Vector2(corner))
 	var normal := corner_normals[corner_index(corner)].normalized()
-	var moon := normal.dot(Vector2(-0.79, 0.31))
-	return ROCK.lightened(0.17 + moon * 0.10 + coastline_wave(Vector2(corner)) * 0.24)
-
+	var drop := top.y - footing.y
+	var point := footing.lerp(top, level + waviness * 0.19)
+	return point + Vector3(normal.x, 0, normal.y) * minf(1.0, drop) * (push + waviness * 0.26)
 
 func corner_index(corner: Vector2i) -> int:
 	return corner.y * (map.width + 1) + corner.x
@@ -266,34 +361,6 @@ func is_land(tile: Vector2i) -> bool:
 
 static func coastline_wave(p: Vector2) -> float:
 	return 0.16 * sin(p.x * 0.68 + p.y * 0.39) + 0.11 * sin(p.y * 1.41 - p.x * 0.79)
-
-
-func merge_flats(batch: MeshBatch, flat: PackedInt32Array) -> void:
-	for z in map.depth:
-		for x in map.width:
-			var tile := Vector2i(x, z)
-			var level := flat[map.index(tile)]
-			if level == 0:
-				continue
-			var end_x := x + 1
-			while end_x < map.width and flat[z * map.width + end_x] == level:
-				end_x += 1
-			var end_z := z + 1
-			while end_z < map.depth:
-				var matches := true
-				for column in range(x, end_x):
-					if flat[end_z * map.width + column] != level:
-						matches = false
-						break
-				if not matches:
-					break
-				end_z += 1
-			for row in range(z, end_z):
-				for column in range(x, end_x):
-					flat[row * map.width + column] = 0
-			var y := map.base_height + float(level - 1) * map.level_height
-			batch.face([Vector3(x, y, z), Vector3(end_x, y, z), Vector3(end_x, y, end_z), Vector3(x, y, end_z)],
-				Vector3.UP, GRASS, true)
 
 
 func finish_ramps(batch: MeshBatch) -> void:
@@ -366,18 +433,34 @@ func paint_trail(radius: float, points: Array) -> void:
 
 
 func stamp_road(a: Vector2, b: Vector2, radius: float) -> void:
-	var bounds := Rect2(a.min(b), (b - a).abs()).grow(radius + ROAD_TRANSITION)
-	var from := field_pixel(bounds.position)
-	var to := field_pixel(bounds.end)
-	for y in range(from.y, to.y + 1):
-		for x in range(from.x, to.x + 1):
-			var p := field_point(x, y)
-			var d := p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b))
-			var weight := 1.0 - smoothstep(radius - ROAD_TRANSITION, radius + ROAD_TRANSITION, d)
-			var k := (y * field_size.x + x) * 4
-			field[k] = maxi(field[k], roundi(weight * 255.0))
-			var rut := 1.0 - smoothstep(0.045, 0.15, absf(d - radius * 0.37))
-			field[k + 3] = maxi(field[k + 3], roundi(rut * weight * 255.0))
+	var bounds := Rect2(a.min(b), (b - a).abs()).grow(radius + 0.72)
+	var first := Vector2i((bounds.position / ROAD_BIN).floor())
+	var last := Vector2i((bounds.end / ROAD_BIN).floor())
+	var segment := [a, b, radius]
+	for z in range(first.y, last.y + 1):
+		for x in range(first.x, last.x + 1):
+			road_bins.get_or_add(Vector2i(x, z), []).append(segment)
+	var min_tile := Vector2i(bounds.position.floor()).max(Vector2i.ZERO)
+	var max_tile := Vector2i(bounds.end.floor()).min(Vector2i(map.width - 1, map.depth - 1))
+	for z in range(min_tile.y, max_tile.y + 1):
+		for x in range(min_tile.x, max_tile.x + 1):
+			detailed_tiles[z * map.width + x] = 1
+
+
+func road_profile(at: Vector2) -> Vector2:
+	var key := Vector2i((at / ROAD_BIN).floor())
+	var result := Vector2.ZERO
+	var closest := INF
+	for segment: Array in road_bins.get(key, []):
+		var radius: float = segment[2]
+		var d := at.distance_to(Geometry2D.get_closest_point_to_segment(at, segment[0], segment[1]))
+		var cover := 1.0 - smoothstep(radius - 0.11, radius + 0.16, d)
+		if cover <= 0.0 or cover < result.x or (cover == result.x and d / radius >= closest):
+			continue
+		closest = d / radius
+		var rut := 1.0 - smoothstep(0.09, 0.24, absf(d - radius * 0.38))
+		result = Vector2(cover, rut)
+	return result
 
 
 func stamp_shore(a: Vector2, b: Vector2, inset := 0.0) -> void:
@@ -413,11 +496,6 @@ func field_pixel(p: Vector2) -> Vector2i:
 
 func field_point(x: int, y: int) -> Vector2:
 	return (Vector2(x, y) + Vector2.ONE * 0.5) / FIELD_SCALE - Vector2.ONE * FIELD_MARGIN
-
-
-func on_road(p: Vector2) -> bool:
-	var pixel := field_pixel(p)
-	return field[(pixel.y * field_size.x + pixel.x) * 4] > 90
 
 
 func surface_lift(p: Vector3) -> float:

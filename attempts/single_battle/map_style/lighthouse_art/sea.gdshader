@@ -8,11 +8,11 @@ uniform vec2 field_origin;
 uniform vec2 field_size;
 uniform float shore_reach;
 uniform float ripple_clock;
-uniform vec3 deep : source_color = vec3(0.066, 0.12, 0.23);
+uniform vec3 deep : source_color = vec3(0.04, 0.13, 0.25);
 uniform vec3 swell : source_color = vec3(0.12, 0.23, 0.37);
 uniform vec3 shallows : source_color = vec3(0.23, 0.40, 0.48);
 uniform vec3 foam : source_color = vec3(0.73, 0.81, 0.86);
-uniform vec3 fog : source_color = vec3(0.092, 0.145, 0.25);
+uniform vec3 fog : source_color = vec3(0.045, 0.10, 0.20);
 
 varying vec2 world_xz;
 
@@ -43,7 +43,7 @@ void fragment() {
 	}
 	float dock_glint = coast.y * ripple * ripple * ripple;
 	water += vec3(0.26, 0.10, 0.022) * dock_glint;
-	float distance_fog = smoothstep(27.0, 76.0, length((p - vec2(48.0, 34.0)) * vec2(0.79, 1.0))) * 0.48;
+	float distance_fog = smoothstep(27.0, 76.0, length((p - vec2(48.0, 34.0)) * vec2(0.79, 1.0))) * 0.15;
 	water = mix(water, fog, distance_fog);
 	ALBEDO = lighthouse_sweep(water, water + vec3(0.12, 0.075, 0.035) * ripple, p, 1.0);
 }

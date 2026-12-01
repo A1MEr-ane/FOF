@@ -18,15 +18,6 @@ func install(parent: Node3D, label: String, material: Material) -> MeshInstance3
 	return node
 
 
-func vertex_count() -> int:
-	return _points.size()
-
-
-func mark_ground_detail(first: int) -> void:
-	for i in range(first, _uvs.size()):
-		_uvs[i] = Vector2.ONE
-
-
 func surface(material: Material) -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -44,25 +35,6 @@ func roof_course(points: Array[Vector3], normal: Vector3, color: Color, course: 
 	face(points, normal, color)
 	for i in range(first, _uvs.size()):
 		_uvs[i] = Vector2(1.0, float(course % 2))
-
-func install_instances(parent: Node3D, label: String, material: Material,
-		transforms: Array[Transform3D], tints: Array[Color] = []) -> void:
-	if transforms.is_empty():
-		return
-	var instances := MultiMesh.new()
-	instances.transform_format = MultiMesh.TRANSFORM_3D
-	instances.use_colors = not tints.is_empty()
-	instances.mesh = surface(material)
-	instances.instance_count = transforms.size()
-	for i in transforms.size():
-		instances.set_instance_transform(i, transforms[i])
-		if instances.use_colors:
-			instances.set_instance_color(i, tints[i])
-	var node := MultiMeshInstance3D.new()
-	node.name = label
-	node.multimesh = instances
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(node)
 
 func box(center: Vector3, size: Vector3, color: Color, axes := Basis.IDENTITY, glow := false) -> void:
 	var half := size * 0.5

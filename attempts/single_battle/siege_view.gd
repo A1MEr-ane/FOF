@@ -11,6 +11,7 @@ const FeedbackFx = preload("res://attempts/single_battle/units3d/feedback_fx.gd"
 const Soldier = preload("siege_unit.gd")
 const BattleHud = preload("hud/battle_hud.gd")
 const Occlusion := preload("camera/building_occlusion.gd")
+const CliffSilhouettes := preload("camera/cliff_silhouettes.gd")
 const LighthouseCombat := preload("fx/lighthouse_combat.gd")
 const Blood = preload("units3d/battle_blood.gd")
 const VIEW_PARAMS := "res://attempts/single_battle/view_params.json"
@@ -41,6 +42,7 @@ var observer := Observer.new()
 var sprites := Sprites.new()
 var units3d: Units3D
 var feedback: FeedbackFx
+var cliff_silhouettes: CliffSilhouettes
 var lighthouse_fx: LighthouseCombat
 var fence_hit_at := -INF
 var hurt_color: Color
@@ -117,7 +119,10 @@ func setup(world) -> void:
 	observer.setup(main)
 	camera = BattleCamera.new()
 	add_child(camera)
-	camera.setup(main.terrain, main.params.view)
+	var camera_config: Dictionary = main.params.view
+	if main.terrain.lighthouse and not main.args.has("graybox"):
+		camera_config = camera_config.merged({"camera_pitch": view_params.lighthouse.camera_pitch}, true)
+	camera.setup(main.terrain, camera_config)
 	var environment := WorldEnvironment.new()
 	environment.environment = Environment.new()
 	environment.environment.background_mode = Environment.BG_COLOR
@@ -135,6 +140,9 @@ func setup(world) -> void:
 		units3d = Units3D.new()
 		add_child(units3d)
 		units3d.setup(main.params.view.sprite_heights, hurt_color, Color(view_params.frenzy.unit_tint), main.terrain.lighthouse)
+	if field.lighthouse_art != null:
+		var contour_parent: Node3D = units3d if units3d != null else self
+		cliff_silhouettes = CliffSilhouettes.new(contour_parent, field.lighthouse_art.land.cliffs)
 	blood = Blood.new()
 	add_child(blood)
 	blood.setup(view_params.blood, field.blood_surface, main.seed_value)
@@ -183,11 +191,12 @@ func setup(world) -> void:
 			if main.bot != null:
 				main.bot.next_deploy = 1.0
 		screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path(default_dir)))
-		if (capture_preset == "t129" and main.terrain.lighthouse) or capture_preset in [
+		var lighthouse_capture: bool = main.terrain.lighthouse and capture_preset in ["t129", "t131"]
+		if lighthouse_capture or capture_preset in [
 				"t115", "t118", "t120", "t121", "t124", "t125", "t126", "t127"]:
 			main.set_process(false)
 			screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path("res://shots/" + capture_preset)))
-			var script := "lighthouse_t129_capture" if capture_preset == "t129" else capture_preset + "_capture"
+			var script := ("lighthouse_" if lighthouse_capture else "") + capture_preset + "_capture"
 			var driver = load("res://attempts/single_battle/tests/" + script + ".gd").new()
 			add_child(driver)
 			driver.call_deferred("run", self)
@@ -524,6 +533,8 @@ func mouse_world(screen: Vector2, include_blocked := false, include_water := fal
 
 func refresh(alpha := 1.0) -> void:
 	observer.poll()
+	if field.lighthouse_art != null:
+		field.lighthouse_art.dressing_batches.refresh(camera)
 	if lighthouse_fx != null:
 		lighthouse_fx.camera_axes = camera.basis
 	field.sync(camera.basis)
@@ -756,6 +767,8 @@ func refresh_units(alpha: float) -> void:
 	if units3d != null:
 		units3d.begin_frame(main.units)
 	occlusion.start_frame(get_viewport().get_camera_3d())
+	if cliff_silhouettes != null:
+		cliff_silhouettes.start_frame(occlusion)
 	var now: float = main.time + finished_visual_time
 	var step := float(main.params.simulation.step)
 	var visual_time := now + (alpha - 1.0) * step
@@ -889,19 +902,45 @@ func refresh_units(alpha: float) -> void:
 			actor.last_clock = clock
 			actor.last_phase = phase
 			actor.last_yaw = yaw
+		var behind_cliff := cliff_silhouettes != null and u.alive and not stealth \
+			and cliff_silhouettes.hidden(position, height, occlusion)
 		if modeled:
 			# The lighthouse silhouette reads the negative half of the instance flash channel.
 			units3d.push(model, u, action, phase, position, surface, height, stealth,
 				-0.25 * beam_flash if beam_flash > 0.0 else flash, squash, lean, yaw,
 				death_progress if u.faction == 0 else -death_progress, frenzy, shadow_scale)
+			if behind_cliff:
+				cliff_silhouettes.push_model(model, u.faction)
 		else:
 			refresh_sprite(u, actor.sprite, action, clock, height, stealth, flash, squash, lean, yaw, death_progress, frenzy)
+			update_cliff_sprite(actor, behind_cliff, u.faction)
 			if lighthouse_fx != null:
 				lighthouse_fx.refresh_sprite_effects(actor, surface, height, shadow_scale, death_progress, beam_flash)
 	if units3d != null:
 		units3d.end_frame()
 	blood.update(now)
 	occlusion.finish_frame()
+	if cliff_silhouettes != null:
+		cliff_silhouettes.finish_frame()
+
+func update_cliff_sprite(actor: Dictionary, behind: bool, faction: int) -> void:
+	var contour: Sprite3D = actor.get("cliff_sprite")
+	if not behind:
+		if contour != null:
+			contour.hide()
+		return
+	if contour == null:
+		contour = sprite_node(actor.root)
+		contour.no_depth_test = true
+		actor.cliff_sprite = contour
+	var sprite: Sprite3D = actor.sprite
+	contour.texture = sprite.texture
+	contour.pixel_size = sprite.pixel_size
+	contour.offset = sprite.offset
+	contour.flip_h = sprite.flip_h
+	contour.transform = sprite.transform
+	contour.modulate = Color("#a4eade87") if faction == 0 else Color("#f6d6ae87")
+	contour.show()
 
 func unit_frenzy_tint(unit: Soldier, actor: Dictionary, point: Vector3, now: float) -> float:
 	if not unit.alive or unit.faction != 0:
