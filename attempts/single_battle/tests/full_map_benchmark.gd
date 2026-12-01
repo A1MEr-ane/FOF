@@ -1,6 +1,6 @@
 extends SceneTree
-## godot --path . --disable-vsync --script res://attempts/single_battle/tests/full_map_benchmark.gd
-## godot --headless --path . --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --cpu
+## godot --path . --disable-vsync --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --map=greytide
+## godot --headless --path . --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --map=greytide --cpu
 ## godot --path . --disable-vsync --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --map=lighthouse
 ## --perf-breakdown logs server-wide counts for every sampled frame.
 ## --hide-render=decorations|beam|units|sea ablates one layer of painted Lighthouse.
@@ -45,6 +45,7 @@ func run() -> void:
 	root.size = Vector2i(1280, 720)
 	var startup := Time.get_ticks_usec()
 	var world = Battle.instantiate()
+	world.args.map = "greytide"
 	root.add_child(world)
 	var ready_at := Time.get_ticks_usec()
 	var lighthouse := args.has("--map=lighthouse")

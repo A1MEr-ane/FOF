@@ -51,11 +51,11 @@ func check_replay() -> void:
 
 func replay(seed_value: int, enabled: bool) -> String:
 	w = Battle.instantiate()
-	w.args = {"strategy": "mixed", "seed": str(seed_value)}
+	w.args = {"map": "greytide", "strategy": "mixed", "seed": str(seed_value)}
 	Engine.get_main_loop().root.add_child(w)
 	w.set_process(false)
-	check(w.seed_value == seed_value and w.strategy == "mixed" and w.view == null,
-		"回放必须使用指定 seed、默认整图和无头入口")
+	check(w.seed_value == seed_value and w.strategy == "mixed" and w.view == null and not w.terrain.lighthouse,
+		"回放必须使用指定 seed、灰潮港整图和无头入口")
 	if enabled:
 		attach_feedback()
 	var delta := float(w.params.simulation.step)

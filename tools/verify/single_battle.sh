@@ -28,6 +28,7 @@ import tempfile
 
 root, godot, runner = sys.argv[1:]
 scene = 'res://attempts/single_battle/main.tscn'
+greytide_map = '--map=greytide'
 legacy = '--terrain=res://attempts/single_battle/map_style/grey_tide.json'
 prefix = b'SINGLE_BATTLE '
 
@@ -99,20 +100,26 @@ with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
         sys.exit('SINGLE BATTLE FAIL: Lighthouse art and graybox checks failed')
     print('T126 MAP: art and lamp alignment, graybox retained')
 
+    demo_flow = run(logs, 'demo-flow', '--script', 'res://attempts/single_battle/tests/demo_flow.gd', '--', '--strategy=manual')
+    if b'T135 DEMO FLOW: 0 failures' not in demo_flow:
+        print(b'\n'.join(demo_flow).decode(errors='replace'), file=sys.stderr)
+        sys.exit('SINGLE BATTLE FAIL: Lighthouse demo flow checks failed')
+    print('T135 DEMO FLOW: 0 failures')
+
     water = run(logs, 'water-profile', '--script', 'res://attempts/single_battle/tests/presentation.gd',
                 '--', legacy, '--test-water-deploy', '--params=res://attempts/single_battle/tests/water_deploy_profile.json')
     if b'T98 WATER PROFILE: 0 failures' not in water:
         sys.exit('SINGLE BATTLE FAIL: water profile summary missing')
     print('T98 WATER PROFILE: 0 failures')
 
-    greytide = run(logs, 'greytide-v2', '--script', 'res://attempts/single_battle/tests/greytide_v2.gd')
+    greytide = run(logs, 'greytide-v2', '--script', 'res://attempts/single_battle/tests/greytide_v2.gd', '--', greytide_map)
     if b'T113 GREY TIDE: 0 failures' not in greytide or sum(line.startswith(b'T113 TIME ') for line in greytide) != 7:
         sys.exit('SINGLE BATTLE FAIL: Grey Tide v2 closure or timing results missing')
     for line in greytide:
         if line.startswith(b'T113 '):
             print(line.decode())
 
-    replay_args = ('--', '--strategy=mixed', '--seed=7')
+    replay_args = ('--', greytide_map, '--strategy=mixed', '--seed=7')
     outputs = [
         run(logs, 'replay-default', scene, *replay_args),
         run(logs, 'replay-camera', '--script', 'res://attempts/single_battle/tests/camera_replay.gd', *replay_args),

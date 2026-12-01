@@ -1,5 +1,5 @@
 extends SceneTree
-## godot --path . --rendering-method gl_compatibility --script res://attempts/single_battle/tests/capture_elevation.gd -- --strategy=mixed --seed=7
+## godot --path . --rendering-method gl_compatibility --script res://attempts/single_battle/tests/capture_elevation.gd -- --map=greytide --strategy=mixed --seed=7
 
 const Battle := preload("res://attempts/single_battle/main.tscn")
 const OUT := "res://shots/t97"
@@ -14,6 +14,7 @@ func capture() -> void:
 		return
 	root.size = Vector2i(1440, 900)
 	var world = Battle.instantiate()
+	world.args.map = "greytide"
 	root.add_child(world)
 	world.set_process(false)
 	var view = world.view
