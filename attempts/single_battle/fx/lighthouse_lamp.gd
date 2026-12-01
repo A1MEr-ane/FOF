@@ -27,6 +27,7 @@ var opacity := 1.0
 var warning_strength := 0.0
 var last_sweep_time := -INF
 var last_sweep_strength := -1.0
+var sweep_visible := true
 
 
 func setup(battle, point: Vector3, material: StandardMaterial3D, settings: Dictionary,
@@ -62,7 +63,6 @@ func setup(battle, point: Vector3, material: StandardMaterial3D, settings: Dicti
 	quad.center_offset = Vector3(0, -0.5, 0)
 	air = add_surface(quad, air_material)
 	air.position = lamp
-	air.custom_aabb = AABB(Vector3.ONE * -2.0, Vector3.ONE * 4.0)
 	halo = add_surface(QuadMesh.new(), air_material)
 	halo.set_instance_shader_parameter("halo", true)
 	var smoke_material := ShaderMaterial.new()
@@ -97,6 +97,9 @@ func sync(camera_axes: Basis) -> void:
 		var first := 1.0 - smoothstep(0.05, 0.22, absf(remaining - 0.92))
 		var second := 1.0 - smoothstep(0.035, 0.15, absf(remaining - 0.43))
 		opacity *= 1.0 - 0.89 * maxf(first, second)
+	if not sweep_visible:
+		on = false
+		opacity = 0.0
 	var axis := Vector2.from_angle(world.beam_angle)
 	if now != last_sweep_time or opacity != last_sweep_strength:
 		last_sweep_time = now
@@ -120,7 +123,7 @@ func sync(camera_axes: Basis) -> void:
 				surface.set_shader_parameter("warning_radius", warning_radius)
 		if on:
 			air_material.set_shader_parameter("strength", opacity)
-			var ray := Vector3(axis.x * sweep_reach, world.terrain.water_height - lamp.y - 3.2, axis.y * sweep_reach)
+			var ray := Vector3(axis.x * sweep_reach, world.terrain.water_height + 1.4 - lamp.y, axis.y * sweep_reach)
 			var across := Vector3(-axis.y, 0, axis.x)
 			air.basis = Basis(across * sweep_reach * tan(half_angle) * 2.0, -ray, across.cross(-ray).normalized())
 	if on:
@@ -132,7 +135,7 @@ func sync(camera_axes: Basis) -> void:
 	for i in smoke.size():
 		var puff := smoke[i]
 		var age := (now - fade_end) / 3.5 - float(i) / smoke.size()
-		puff.visible = not on and age >= 0.0
+		puff.visible = world.beam_strength <= 0.0 and age >= 0.0
 		if puff.visible:
 			age = fposmod(age, 1.0)
 			var size := lerpf(0.7, 3.2, age)
