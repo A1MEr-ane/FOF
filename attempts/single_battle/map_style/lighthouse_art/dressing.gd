@@ -85,9 +85,9 @@ func plant_forest(parent: Node3D, opaque: Material) -> void:
 	var broadleaf: Array[Transform3D] = []
 	var tints: Array[Color] = []
 	var distant: Array[Transform3D] = []
-	for row in 9:
+	for row in 8:
 		var z := 7.1 - row * (2.38 + row * 0.34)
-		var minimum_x := minf(0.0, z * 0.87)
+		var minimum_x := minf(0.0, z * 1.55)
 		var gap := 2.6 + row * 0.46
 		for column in ceili((map.width - minimum_x * 2.0) / gap):
 			var x := minimum_x + (column + 0.38 + (0.34 if row % 2 == 0 else 0.0)) * gap

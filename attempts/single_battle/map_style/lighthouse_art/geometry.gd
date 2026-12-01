@@ -9,16 +9,22 @@ func _init() -> void:
 	moon_white = Color(0.88, 0.96, 1.15)
 
 
-func install(parent: Node3D, label: String, material: Material, ground_detail := false) -> MeshInstance3D:
-	if ground_detail:
-		for i in _uvs.size():
-			_uvs[i] = Vector2(1.0, 1.0)
+func install(parent: Node3D, label: String, material: Material) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.name = label
 	node.mesh = surface(material)
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(node)
 	return node
+
+
+func vertex_count() -> int:
+	return _points.size()
+
+
+func mark_ground_detail(first: int) -> void:
+	for i in range(first, _uvs.size()):
+		_uvs[i] = Vector2.ONE
 
 
 func surface(material: Material) -> ArrayMesh:

@@ -37,6 +37,7 @@ func _init(root: Node3D, terrain: ArtTerrain, settings: Dictionary) -> void:
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	lamp_material.albedo_color = Color(settings.lamp_color)
+	lamp_material.vertex_color_use_as_albedo = true
 	flag_material.albedo_color = Color(settings.banner_defender)
 
 
@@ -105,8 +106,19 @@ func build_tower(rect: Rect2, gallery: Rect2, height: float) -> void:
 	var chamber := foot + Vector3.UP * (height - 1.04)
 	var glass_radius := radius * 0.61
 	var glass := MeshBatch.new()
-	glass.cylinder(chamber + Vector3.UP * 0.12, glass_radius * 0.98, glass_radius * 0.98, 1.03,
-		Color.WHITE, 12, true)
+	var panes := MeshBatch.ring(12, Vector2.ONE * glass_radius * 0.98)
+	var glass_heights := [0.12, 0.56, 0.78, 1.15]
+	var glass_tints := [Color("#9a765c"), Color("#eed5b1"), Color("#f3dfc2"), Color("#9a765c")]
+	for i in panes.size():
+		var next := (i + 1) % panes.size()
+		var a := chamber + Vector3(panes[i].x, 0.0, panes[i].y)
+		var b := chamber + Vector3(panes[next].x, 0.0, panes[next].y)
+		for row in range(glass_heights.size() - 1):
+			var low := Vector3.UP * float(glass_heights[row])
+			var high := Vector3.UP * float(glass_heights[row + 1])
+			glass.face([a + low, b + low, b + high, a + high], (a + b) * 0.5 - chamber,
+				Color.WHITE, false, true, PackedColorArray([
+					glass_tints[row], glass_tints[row], glass_tints[row + 1], glass_tints[row + 1]]))
 	glass.install(parent, "灯室玻璃与灯芯", lamp_material)
 	batch.cylinder(chamber + Vector3.UP * 0.04, glass_radius * 1.055, glass_radius * 1.055,
 		0.12, OAK, 12)

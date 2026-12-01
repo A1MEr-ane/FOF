@@ -10,6 +10,8 @@ const MODEL_DIR := "res://assets/models/units/"
 const UNDEAD_RIM := Color("#55dac1")
 const DEFENDER_RIM := Color("#e7bb76")
 const SHADOW_LIFT := 0.075
+const INSTANCE_ARRAY_FORMAT := (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (
+	Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 const ZOMBIE_MODELS := ["ghost", "zombie_stocky", "zombie_hunched"]
 const ZOMBIE_RUN_CYCLES := 3
 const ZOMBIE_RUN_VARIANTS := 3
@@ -84,6 +86,7 @@ class Model extends RefCounted:
 	var stealth: Batch
 	var shadow: Batch
 	var airborne_shadow: Batch
+	var shadow_quad_scale := Vector3.ONE
 	var scale_factor := 1.0
 	var atlas_rows := 0
 	var root_up := PackedVector3Array()
@@ -93,6 +96,8 @@ class Model extends RefCounted:
 		return (span.x + clampf(phase, 0.0, 1.0) * span.y) / float(atlas_rows)
 
 var models: Dictionary[String, Model] = {}
+var shared_shadows: Array[Batch] = []
+var shadow_batches: Array[Batch] = []
 var visible_count := 0
 var unit_count := -1
 var sample_tilt := false
@@ -100,6 +105,8 @@ var frame_max_tilt := 0.0
 
 
 func setup(heights: Dictionary, hurt_color: Color, frenzy_color: Color, lighthouse := false) -> void:
+	if lighthouse:
+		shared_shadows = make_shadows(Vector2.ONE)
 	var folders := Sprites.FOLDERS.merged({
 		"pike": "pikeman", "zombie_stocky": "zombie_stocky", "zombie_hunched": "zombie_hunched",
 	})
@@ -135,7 +142,6 @@ func setup(heights: Dictionary, hurt_color: Color, frenzy_color: Color, lighthou
 			body_material.set_shader_parameter("rim_wrap", 0.62)
 			outline.set_shader_parameter("ink_color", Color("#262e3c"))
 			outline.set_shader_parameter("width_px", 1.5)
-		body_material.next_pass = outline
 		for material: ShaderMaterial in [body_material, outline]:
 			# The showcase shader accepts a per-instance phase. Without travel or a
 			# running clock, use that phase to address any row in the pose atlas.
@@ -146,20 +152,69 @@ func setup(heights: Dictionary, hurt_color: Color, frenzy_color: Color, lighthou
 			var bounds := model.mesh.get_aabb()
 			material.set_shader_parameter("dissolve_origin", bounds.get_center())
 			material.set_shader_parameter("dissolve_extent", bounds.size * 0.5)
-		model.body = Batch.new(self, model.mesh, body_material, true)
+		var render_mesh := split_outline_surface(model.mesh, body_material, outline) if lighthouse and kind != "assassin" else null
+		if render_mesh != null:
+			model.body = Batch.new(self, render_mesh, null, true)
+		else:
+			body_material.next_pass = outline
+			model.body = Batch.new(self, model.mesh, body_material, true)
 		if kind == "assassin":
 			model.stealth = Batch.new(self, model.mesh, body_material, true, 0.47)
-		var quad := QuadMesh.new()
-		quad.orientation = PlaneMesh.FACE_Y
-		quad.size = Vector2(2.10, 1.58) if kind == "giant" else Vector2(1.9, 1.2) if kind == "cavalry" else Vector2(1.26, 0.96)
-		var mark := ShaderMaterial.new()
-		mark.shader = GROUND_MARK
-		mark.set_shader_parameter("ink", Color("#22243e"))
-		model.shadow = Batch.new(self, quad, mark, false)
-		var air_mark := mark.duplicate() as ShaderMaterial
-		air_mark.set_shader_parameter("clearance", 0.85)
-		model.airborne_shadow = Batch.new(self, quad, air_mark, false)
+		var size := Vector2(2.10, 1.58) if kind == "giant" else Vector2(1.9, 1.2) if kind == "cavalry" else Vector2(1.26, 0.96)
+		var shadows := shared_shadows if lighthouse else make_shadows(size)
+		model.shadow = shadows[0]
+		model.airborne_shadow = shadows[1]
+		if lighthouse:
+			model.shadow_quad_scale = Vector3(size.x, 1.0, size.y)
 		models[kind] = model
+
+
+func make_shadows(size: Vector2) -> Array[Batch]:
+	var quad := QuadMesh.new()
+	quad.orientation = PlaneMesh.FACE_Y
+	quad.size = size
+	var mark := ShaderMaterial.new()
+	mark.shader = GROUND_MARK
+	mark.set_shader_parameter("ink", Color("#22243e"))
+	var air_mark := mark.duplicate() as ShaderMaterial
+	air_mark.set_shader_parameter("clearance", 0.85)
+	var batches: Array[Batch] = [Batch.new(self, quad, mark, false), Batch.new(self, quad, air_mark, false)]
+	shadow_batches.append_array(batches)
+	return batches
+
+
+static func split_outline_surface(source: ArrayMesh, body: ShaderMaterial, outline: ShaderMaterial) -> ArrayMesh:
+	# Fully masked triangles previously reached the GPU twice and were collapsed
+	# by the ink vertex shader. Give only the remaining triangles the ink pass.
+	var arrays := source.surface_get_arrays(0)
+	if arrays[Mesh.ARRAY_INDEX] == null:
+		return null
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	if indices.is_empty():
+		return null
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var hull := PackedInt32Array()
+	var detail := PackedInt32Array()
+	for i in range(0, indices.size(), 3):
+		var a := indices[i]
+		var b := indices[i + 1]
+		var c := indices[i + 2]
+		var target := detail if minf(uv[a].x, minf(uv[b].x, uv[c].x)) > 0.5 else hull
+		target.append(a)
+		target.append(b)
+		target.append(c)
+	if hull.is_empty() or detail.is_empty():
+		return null
+	var mesh := ArrayMesh.new()
+	var ink_body := body.duplicate() as ShaderMaterial
+	ink_body.next_pass = outline
+	arrays[Mesh.ARRAY_INDEX] = hull
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, INSTANCE_ARRAY_FORMAT)
+	mesh.surface_set_material(0, ink_body)
+	arrays[Mesh.ARRAY_INDEX] = detail
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, INSTANCE_ARRAY_FORMAT)
+	mesh.surface_set_material(1, body)
+	return mesh
 
 
 func bake(source: Node3D, fps: int, kind: String) -> Model:
@@ -311,9 +366,7 @@ static func instanced_mesh(source: ArrayMesh, kind: String) -> ArrayMesh:
 	if kind == "assassin":
 		recolor_assassin(arrays, source.get_aabb())
 	var mesh := ArrayMesh.new()
-	var flags := (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (
-		Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, INSTANCE_ARRAY_FORMAT)
 	return mesh
 
 
@@ -347,10 +400,10 @@ func begin_frame(units: Array) -> void:
 		unit_count = units.size()
 	for model: Model in models.values():
 		model.body.count = 0
-		model.shadow.count = 0
-		model.airborne_shadow.count = 0
 		if model.stealth != null:
 			model.stealth.count = 0
+	for batch in shadow_batches:
+		batch.count = 0
 
 
 func allocate_for(units: Array) -> void:
@@ -362,10 +415,13 @@ func allocate_for(units: Array) -> void:
 	for model: Model in models.values():
 		var count: int = by_model.get(model, 0)
 		model.body.allocate(count)
-		model.shadow.allocate(count)
-		model.airborne_shadow.allocate(count)
+		if shared_shadows.is_empty():
+			model.shadow.allocate(count)
+			model.airborne_shadow.allocate(count)
 		if model.stealth != null:
 			model.stealth.allocate(count)
+	for batch in shared_shadows:
+		batch.allocate(units.size())
 
 
 func model_for(unit: Soldier) -> Model:
@@ -390,11 +446,11 @@ func end_frame() -> void:
 	for model: Model in models.values():
 		visible_count += model.body.count
 		model.body.flush()
-		model.shadow.flush()
-		model.airborne_shadow.flush()
 		if model.stealth != null:
 			visible_count += model.stealth.count
 			model.stealth.flush()
+	for batch in shadow_batches:
+		batch.flush()
 
 
 func push(model: Model, unit: Soldier, action: String, phase: float, position: Vector3, ground: Vector3,
@@ -442,7 +498,7 @@ func push(model: Model, unit: Soldier, action: String, phase: float, position: V
 		var shrink := smoothstep(-height * 0.75, -0.02, position.y - ground.y) * (1.0 - absf(death))
 		if shrink > 0.001:
 			var size := model.scale_factor * shrink * shadow_scale
-			mark.push(Transform3D(Basis(Vector3.UP, yaw).scaled_local(Vector3(size, 1.0, size)),
+			mark.push(Transform3D(Basis(Vector3.UP, yaw).scaled_local(model.shadow_quad_scale * Vector3(size, 1.0, size)),
 				ground + Vector3.UP * SHADOW_LIFT))
 
 
