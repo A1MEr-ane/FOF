@@ -81,7 +81,7 @@ func verify() -> void:
 
 func check_entrance_behavior() -> void:
 	var scenario := EntranceScenario.new()
-	scenario.configure("U05", "出场保护、守军威胁和出场后激活", 1.2, {})
+	scenario.configure("U05", "出场保护、守军威胁和出场后激活", EntranceScenario.DURATION, {})
 	scenario.run_headless()
 	scenario.print_result()
 	failures += scenario.failures.size()

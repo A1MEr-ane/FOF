@@ -2,6 +2,8 @@ extends "res://attempts/single_battle/tests/behavior_scenario.gd"
 ## Units deploy through the public entry point, with a guard able to shoot the landing point.
 
 const ENTRANCE_SECONDS := {"ghost": 0.4, "giant": 1.0, "assassin": 0.3, "lich": 0.6}
+# 展示与行为测试共用观察窗，覆盖丧尸出场结束后的完整拉弓。
+const DURATION := 2.0
 
 var guard
 var zombie

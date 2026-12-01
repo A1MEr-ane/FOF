@@ -9,15 +9,19 @@ const NO_CELL := Vector2i(2147483647, 2147483647)
 const NO_KEY := Vector3i(0, -1, 0)
 
 var bins: Dictionary[Vector3i, Array] = {}
+var giant_bins: Dictionary[Vector3i, Array] = {}
 var coarse_bins: Dictionary[Vector3i, Array] = {}
 var coarse_min: Array[Vector2i] = [NO_CELL, NO_CELL]
 var coarse_max: Array[Vector2i] = [-NO_CELL, -NO_CELL]
+# 只查询本步有破阵巨人的格子。跨格时登记新格，逐格检查仍以实时细网格为准。
+var breach_cells: Array[Vector3i] = []
 var counts := [0, 0]
 var max_radius := [0.0, 0.0]
 var members: Array = []
 var keys: Array[Vector3i] = []
 var snapshot: Array[Vector2i] = []
 var contacts: Array[int] = []
+var contact_forces := PackedVector3Array()
 var candidate_ids: Array[int] = []
 var neighbor_distances: Array[Vector2] = []
 var cell_size := 1.0
@@ -31,6 +35,7 @@ func rebuild(units: Array, fine_size: float, legacy_size: float) -> void:
 	cell_size = fine_size
 	coarse_size = legacy_size
 	bins.clear()
+	giant_bins.clear()
 	coarse_bins.clear()
 	coarse_min.fill(NO_CELL)
 	coarse_max.fill(-NO_CELL)
@@ -41,6 +46,7 @@ func rebuild(units: Array, fine_size: float, legacy_size: float) -> void:
 	members = units
 	keys.resize(units.size())
 	snapshot.resize(units.size())
+	contact_forces.resize(units.size())
 	rank_stride = units.size() + 1
 	for u: Soldier in units:
 		var id := u.id
@@ -55,6 +61,10 @@ func rebuild(units: Array, fine_size: float, legacy_size: float) -> void:
 		if not bins.has(k):
 			bins[k] = []
 		bins[k].append(u)
+		if u.kind == "giant":
+			if not giant_bins.has(k):
+				giant_bins[k] = []
+			giant_bins[k].append(u)
 		var coarse := Vector2i(floori(p.x / coarse_size), floori(p.z / coarse_size))
 		var coarse_key := Vector3i(coarse.x, faction, coarse.y)
 		snapshot[id] = coarse
@@ -84,7 +94,26 @@ func moved(u: Soldier) -> void:
 	if not bins.has(k):
 		bins[k] = []
 	bins[k].append(u)
+	if u.kind == "giant":
+		if old != NO_KEY:
+			giant_bins[old].erase(u)
+			if giant_bins[old].is_empty():
+				giant_bins.erase(old)
+		if not giant_bins.has(k):
+			giant_bins[k] = []
+		giant_bins[k].append(u)
 	keys[id] = k
+	if u.breach_heading != Vector3.ZERO:
+		track_breach_cell(u)
+
+func track_breach_cell(u: Soldier) -> void:
+	var k := keys[u.id] if u.id < keys.size() else key(u.nav_pos, u.faction)
+	if k != NO_KEY:
+		# Vector3i 按 (z, x, 阵营) 排序，保持原格子遍历次序。
+		var cell := Vector3i(k.z, k.x, k.y)
+		var i := breach_cells.bsearch(cell)
+		if i == breach_cells.size() or breach_cells[i] != cell:
+			breach_cells.insert(i, cell)
 
 func blocks_movement(u: Soldier, terrain: Map, slack: float) -> bool:
 	var faction := u.faction
@@ -140,26 +169,34 @@ func yield_to_breach(u: Soldier, terrain: Map, direction: Vector3, stride: float
 	var heading := Vector3.ZERO
 	var lateral := 0.0
 	var width := 0.0
-	for z in range(floori((p.z - length) / cell_size), floori((p.z + length) / cell_size) + 1):
-		for x in range(floori((p.x - length) / cell_size), floori((p.x + length) / cell_size) + 1):
-			for giant: Soldier in bins.get(Vector3i(x, u.faction, z), NO_UNITS):
-				if giant.breach_heading == Vector3.ZERO or giant.mass <= u.mass or not giant.targetable():
-					continue
-				var q := giant.nav_pos
-				var offset := Vector3(p.x - q.x, 0, p.z - q.z)
-				var along := offset.dot(giant.breach_heading)
-				var dist_sq := offset.length_squared()
-				if along <= 0 or dist_sq >= nearest:
-					continue
-				var side := Vector3(-giant.breach_heading.z, 0, giant.breach_heading.x)
-				var across := offset.dot(side)
-				var lane := u.radius + giant.radius + margin
-				if absf(across) > lane + stride or not terrain.line_clear(p, q):
-					continue
-				nearest = dist_sq
-				heading = side
-				lateral = across
-				width = lane
+	var low := Vector2i(floori((p.x - length) / cell_size), floori((p.z - length) / cell_size))
+	var high := Vector2i(floori((p.x + length) / cell_size), floori((p.z + length) / cell_size))
+	var faction := u.faction
+	var start := breach_cells.bsearch(Vector3i(low.y, -NO_CELL.x, 0))
+	for i in range(start, breach_cells.size()):
+		var cell := breach_cells[i]
+		if cell.x > high.y:
+			break
+		if cell.y < low.x or cell.y > high.x or cell.z != faction:
+			continue
+		for giant: Soldier in giant_bins.get(Vector3i(cell.y, faction, cell.x), NO_UNITS):
+			if giant.breach_heading == Vector3.ZERO or giant.mass <= u.mass or not giant.targetable():
+				continue
+			var q := giant.nav_pos
+			var offset := Vector3(p.x - q.x, 0, p.z - q.z)
+			var along := offset.dot(giant.breach_heading)
+			var dist_sq := offset.length_squared()
+			if along <= 0 or dist_sq >= nearest:
+				continue
+			var side := Vector3(-giant.breach_heading.z, 0, giant.breach_heading.x)
+			var across := offset.dot(side)
+			var lane := u.radius + giant.radius + margin
+			if absf(across) > lane + stride or not terrain.line_clear(p, q):
+				continue
+			nearest = dist_sq
+			heading = side
+			lateral = across
+			width = lane
 	if heading == Vector3.ZERO:
 		return direction
 	var sign := signf(lateral) if absf(lateral) > 0.000001 else (1.0 if u.id % 2 == 0 else -1.0)
@@ -227,25 +264,25 @@ func separate(u: Soldier, terrain: Map, radius: float, slack: float, strength: f
 					if other_id == id:
 						continue
 					var q := other.nav_pos
-					var d_sq := Vector2(q.x - p.x, q.z - p.z).length_squared()
+					var delta := Vector3(p.x - q.x, 0, p.z - q.z)
+					var d_sq := delta.length_squared()
 					if d_sq > radius_sq or not other.targetable():
 						continue
 					var coarse := snapshot[other_id]
 					if coarse.x < low.x or coarse.x > high.x or coarse.y < low.y or coarse.y > high.y:
 						continue
+					var d := delta.length()
+					var desired := body_radius + other.radius + slack
+					if d >= desired or (not flat and not terrain.line_clear(p, q)):
+						continue
 					var rank: int = (coarse.y - low.y) * columns + coarse.x - low.x
 					contacts.append(rank * rank_stride + other_id)
+					contact_forces[other_id] = contact_force(u, other, delta, d, desired, strength)
 		# 按粗格快照及单位 ID 累加，保留原浮点运算顺序。
 		if contacts.size() > 1:
 			contacts.sort()
 		for rank in contacts:
-			var other: Soldier = members[rank % rank_stride]
-			var q := other.nav_pos
-			var delta := Vector3(p.x - q.x, 0, p.z - q.z)
-			var d := delta.length()
-			var desired := body_radius + other.radius + slack
-			if d < desired and (flat or terrain.line_clear(p, q)):
-				force += contact_force(u, other, delta, d, desired, strength)
+			force += contact_forces[rank % rank_stride]
 	return force
 
 func _collect(p: Vector3, radius: float, faction: int, legacy: bool, ordered: bool) -> void:

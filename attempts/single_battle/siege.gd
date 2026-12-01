@@ -372,6 +372,7 @@ func simulate() -> void:
 	director.tick()
 	update_gate()
 	has_breach_lane = false
+	fine_spatial.breach_cells.clear()
 	for u: Soldier in units:
 		if not u.alive or u.falling_until >= 0.0 or u.entrance_until >= 0.0:
 			continue
@@ -387,7 +388,9 @@ func simulate() -> void:
 		u.sense_order()
 		if u.kind == "giant":
 			u.breach_heading = phase_b.breach_direction(u)
-			has_breach_lane = has_breach_lane or u.breach_heading != Vector3.ZERO
+			if u.breach_heading != Vector3.ZERO:
+				has_breach_lane = true
+				fine_spatial.track_breach_cell(u)
 	for u: Soldier in units:
 		update_melee_slot(u)
 	for u: Soldier in units:
@@ -710,6 +713,7 @@ func ghost_order(u: Soldier) -> void:
 			u.rally_received = rally_serial
 		elif terrain.distance(u.nav_pos, rally_pos, phase_b.can_cave(u), false, phase_b.can_climb(u)) < float(params.map.flow_infinity):
 			u.rallying = true
+			u.cancel_windup()
 			u.rally_order = rally_serial
 			u.slot = rally_pos
 			u.objective = "rally"
@@ -1038,10 +1042,17 @@ func nearest_enemy(u: Soldier, radius: float = -1, incumbent: Soldier = null, ne
 		return null
 	var best := incumbent
 	var best_distance := u.distance_to(best.nav_pos) if best != null else INF
-	var best_rank := u.target_rank(best, best_distance) if best != null else u.preferences.size()
+	var best_rank := u.preferences.size()
+	var defender := u.faction == 1
+	var best_score := u.defender_target_score(best, best_distance) if defender and best != null else -INF
+	var switch_score := best_score * float(params.targeting.defender_switch_ratio) if best_score > -INF else -INF
+	if best != null and not defender:
+		best_rank = u.target_rank(best, best_distance)
 	var p := u.nav_pos
 	var size := fine_spatial.coarse_size
 	var search := u.sense_range if radius < 0.0 else minf(radius, u.sense_range)
+	if defender and (u.marching or u.order_dist_to_anchor(p) > float(combat.defender_leash)):
+		search = minf(search, float(combat.defender_leash))
 	var radius_sq := search * search
 	var low := Vector2i(floori((p.x - search) / size), floori((p.z - search) / size)).max(fine_spatial.coarse_min[faction])
 	var high := Vector2i(floori((p.x + search) / size), floori((p.z + search) / size)).min(fine_spatial.coarse_max[faction])
@@ -1053,6 +1064,16 @@ func nearest_enemy(u: Soldier, radius: float = -1, incumbent: Soldier = null, ne
 				if distance_sq > radius_sq:
 					continue
 				var distance := sqrt(distance_sq)
+				if defender:
+					if enemy == incumbent or not enemy.targetable() or not u.can_engage(enemy, distance):
+						continue
+					var score := u.defender_target_score(enemy, distance)
+					if score < switch_score or score < best_score or (score == best_score and best != null and enemy.id >= best.id):
+						continue
+					if u.can_track_enemy(enemy, distance):
+						best_score = score
+						best = enemy
+					continue
 				var rank := u.target_rank(enemy, distance)
 				if rank > best_rank or (rank == best_rank and (distance > best_distance
 						or (distance == best_distance and best != null and enemy.id >= best.id))):
@@ -1080,7 +1101,7 @@ func update_melee_slot(u: Soldier) -> void:
 	u.melee_spreading = false
 	var target: Soldier = u.enemy
 	var distance := float(melee_spacing.engage_distance)
-	if not u.targetable() or u.retreating or u.ranged or u.rallying or u.waiting_for_passage \
+	if not u.targetable() or u.retreating or u.ranged or u.kind == "pike" or u.rallying or u.waiting_for_passage \
 			or u.crossing_passage or u.structure_attack or u.enemy_dist > distance or target == null \
 			or (u.kind == "giant" and u.objective == u.breach_target and not u.breach_target.is_empty()) \
 			or (u.faction == 1 and not director.city_response and not u.marching and u.enemy_dist > u.chase_radius):
@@ -1096,7 +1117,7 @@ func update_melee_slot(u: Soldier) -> void:
 		return
 	u.next_melee_slot = time + float(melee_spacing.slot_retry_seconds)
 	var slot_index := find_melee_slot(u, target)
-	if slot_index < 0 and not (u.brain.attack.active or u.brain.parry.active or u.brain.clash.active):
+	if slot_index < 0 and u.faction == 0 and not (u.brain.attack.active or u.brain.parry.active or u.brain.clash.active):
 		var other := nearest_enemy(u, distance, null, true)
 		if other != null and other != target:
 			target = other
@@ -1196,7 +1217,7 @@ func attack_structures(dt: float) -> void:
 		return
 	var attackers := {"gate": 0, "weak": 0}
 	for u in sides[0].units:
-		if not u.targetable() or time < maxf(u.stun_until, u.rise_until) or u.enemy_dist < float(params.combat.chase_radius):
+		if not u.targetable() or time < maxf(maxf(u.stun_until, u.stagger_until), u.rise_until) or u.enemy_dist < float(params.combat.chase_radius):
 			continue
 		if attackers.has(u.objective) and phase_b.at_structure(u):
 			attackers[u.objective] += 1
@@ -1328,6 +1349,7 @@ func start_retreat() -> void:
 			u.marching = false
 			u.enemy = null
 			u.charge_target = null
+			u.cancel_windup()
 			u.brain.idle.set_true()
 			u.dangerous = false
 
@@ -1364,6 +1386,7 @@ func fire_arrow(archer, target) -> void:
 	if retreat_started or not target.targetable():
 		return
 	record_contact(target, archer)
+	note("archer_arrow")
 	if sim_rng.randf() <= float(params.units.archer.accuracy):
 		var delta: Vector3 = target.nav_pos - archer.nav_pos
 		var cfg: Dictionary = params.units.archer

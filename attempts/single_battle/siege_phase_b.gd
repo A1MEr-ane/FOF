@@ -256,13 +256,36 @@ func breach_direction(u: Soldier) -> Vector3:
 	return u.order_way
 
 func special_tick(u) -> void:
-	var config: Dictionary = main.params.units[u.kind]
+	var config: Dictionary = u.unit_stats
 	u.apply_order()
 	if u.kind == "lich":
 		lich_tick(u, config)
 		return
 	var breaching: bool = u.kind == "giant" and u.objective == u.breach_target and not u.breach_target.is_empty()
-	if u.kind == "giant" and main.time >= u.next_special and sweep(u, config):
+	if u.pending_attack == "sweep":
+		if u.anim_t + 0.000001 >= u.attack_windup:
+			u.cancel_windup()
+			sweep(u, config, true)
+		return
+	if u.pending_attack in ["attack", "backstab"]:
+		var victim = u.attack_target
+		if u.can_see_enemy(victim) and u.distance_to(victim.nav_pos) <= u.melee_reach(victim):
+			u.look(victim.nav_pos - u.nav_pos)
+			if u.kind != "giant":
+				u.walk_dir = Vector3.ZERO
+			if u.anim_t + 0.000001 >= u.attack_windup:
+				var backstab: bool = u.pending_attack == "backstab"
+				u.cancel_windup()
+				u.next_melee = main.time + float(config.recovery) / u.attack_scale(victim.nav_pos)
+				reveal(u, "attack")
+				if backstab:
+					main.effect("backstab", victim.nav_pos, victim.nav_pos, 0.32)
+					main.note("backstab")
+				hit(u, victim, victim.hp if backstab else float(config.damage), float(config.knockback), float(config.stun), backstab)
+			return
+		u.cancel_windup()
+		u.play("idle")
+	if u.kind == "giant" and main.time >= maxf(u.next_special, u.next_melee) and sweep(u, config, false):
 		return
 	if not u.can_see_enemy(u.enemy) or breaching:
 		return
@@ -270,7 +293,7 @@ func special_tick(u) -> void:
 		u.walk_dir = main.melee_slot_direction(u)
 		u.look(u.enemy_dir)
 		return
-	var reach: float = float(config.melee_range) + u.radius + u.enemy.radius
+	var reach: float = u.melee_reach(u.enemy)
 	var pushing: bool = u.kind == "giant" and u.mass > u.enemy.mass and u.walk_dir != Vector3.ZERO
 	if u.enemy_dist <= reach:
 		# 仍在推进的重兵可以边打边顶，不为贴身攻击清空行军方向。
@@ -278,14 +301,8 @@ func special_tick(u) -> void:
 			u.walk_dir = Vector3.ZERO
 		u.look(u.enemy_dir)
 		if main.time >= u.next_melee:
-			u.next_melee = main.time + float(config.cooldown) / u.attack_scale(u.enemy.nav_pos)
 			var backstab: bool = u.kind == "assassin" and not u.detected and u.enemy.kind == "archer"
-			u.play("backstab" if backstab else "attack")
-			reveal(u, "attack")
-			if backstab:
-				main.effect("backstab", u.enemy.nav_pos, u.enemy.nav_pos, 0.32)
-				main.note("backstab")
-			hit(u, u.enemy, u.enemy.hp if backstab else float(config.damage), float(config.knockback), float(config.stun), backstab)
+			u.start_windup("backstab" if backstab else "attack", u.enemy, float(config.windup))
 	elif not u.crossing_passage and (not pushing or u.walk_dir.dot(u.enemy_dir) < 0.9):
 		# Maintain the push through a line when the target already lies ahead.
 		# Closing along a new heading would steer the giant between shieldmen.
@@ -294,12 +311,17 @@ func special_tick(u) -> void:
 		var slot_approach: bool = u.melee_spreading and (u.kind != "assassin" or u.enemy.melee_slots.size() > 1)
 		u.walk_dir = main.melee_slot_direction(u) if slot_approach else u.enemy_dir
 
-func sweep(u, cfg: Dictionary) -> bool:
+func sweep(u, cfg: Dictionary, release: bool) -> bool:
 	var victims: Array = []
 	for enemy in main.nearby(u.nav_pos, float(cfg.sweep_radius), 1):
 		if main.terrain.line_clear(u.nav_pos, enemy.nav_pos) and not enemy.retreating:
 			victims.append(enemy)
-	if victims.size() < int(cfg.sweep_min_enemies):
+	if not release:
+		if victims.size() < int(cfg.sweep_min_enemies):
+			return false
+		u.start_windup("sweep", null, float(cfg.sweep_windup))
+		return true
+	if victims.is_empty():
 		return false
 	var threshold := cos(deg_to_rad(float(cfg.sweep_angle) * 0.5))
 	var direction: Vector3 = u.facing
@@ -321,10 +343,10 @@ func sweep(u, cfg: Dictionary) -> bool:
 			best = count
 			direction = axis
 	var aim: Vector3 = u.nav_pos + direction * float(cfg.sweep_radius)
-	u.next_special = main.time + float(cfg.sweep_cooldown) / u.attack_scale(aim)
+	u.next_special = main.time + float(cfg.sweep_recovery) / u.attack_scale(aim)
+	u.next_melee = main.time + float(cfg.recovery) / u.attack_scale(aim)
 	stats(u.kind).sweeps += 1
 	u.look(direction)
-	u.play("sweep")
 	main.effect("sweep", u.nav_pos, u.nav_pos + direction, 0.32)
 	for enemy in victims:
 		if direction.dot(flat_direction(u.nav_pos, enemy.nav_pos)) >= threshold:
@@ -332,6 +354,18 @@ func sweep(u, cfg: Dictionary) -> bool:
 	return true
 
 func lich_tick(u, cfg: Dictionary) -> void:
+	var victim = u.attack_target if u.pending_attack == "cast" else u.enemy
+	if u.pending_attack == "cast":
+		if not u.can_see_enemy(victim) or u.distance_to(victim.nav_pos) > u.ranged_reach(victim) or main.retreat_started:
+			u.cancel_windup()
+			u.play("idle")
+		elif u.anim_t + 0.000001 >= u.attack_windup:
+			u.cancel_windup()
+			u.next_special = main.time + float(cfg.recovery) / u.attack_scale()
+			var flight: float = u.distance_to(victim.nav_pos) / float(cfg.bolt_speed)
+			main.bolts.append({"source": u, "from": u.nav_pos, "to": victim.nav_pos, "end": main.time + flight})
+			main.effect("fire_bolt", u.nav_pos, victim.nav_pos, flight)
+			main.note("lich_bolt")
 	if u.can_see_enemy(u.enemy):
 		u.look(u.enemy_dir)
 		var reach: float = u.ranged_reach(u.enemy)
@@ -341,13 +375,8 @@ func lich_tick(u, cfg: Dictionary) -> void:
 			u.walk_dir = Vector3.ZERO
 		else:
 			u.walk_dir = u.enemy_dir
-		if u.enemy_dist <= reach and main.time >= u.next_special and not main.retreat_started:
-			u.next_special = main.time + float(cfg.cooldown) / u.attack_scale()
-			var flight: float = u.enemy_dist / float(cfg.bolt_speed)
-			main.bolts.append({"source": u, "from": u.nav_pos, "to": u.enemy.nav_pos, "end": main.time + flight})
-			main.effect("fire_bolt", u.nav_pos, u.enemy.nav_pos, flight)
-			u.play("cast")
-			main.note("lich_bolt")
+		if u.pending_attack == "" and u.enemy_dist <= reach and main.time >= u.next_special and not main.retreat_started:
+			u.start_windup("cast", u.enemy, float(cfg.windup))
 		return
 	var ahead: Vector3 = u.order_dir.normalized()
 	if ahead == Vector3.ZERO or main.retreat_started:
@@ -403,23 +432,27 @@ func at_structure(u: Soldier) -> bool:
 	return Vector2(pos.x, pos.z).distance_to(p) <= attack_range and terrain.line_clear(pos, Vector3(p.x, 0, p.y).move_toward(pos, 0.001))
 
 func attack_structures(dt: float) -> void:
-	for u: Soldier in main.sides[0].units:
-		u.structure_attack = false
 	var targets := {"gate": {"rect": main.params.map.gate_rect, "hp": main.gate_hp, "broken": main.terrain.gate_open}, "weak": {"rect": main.params.map.weak_rect, "hp": main.weak_hp, "broken": main.terrain.weak_broken}}
 	targets.merge(walls)
-	var units: Array = main.sides[0].units
 	var now: float = main.time
 	var chase := float(main.params.combat.chase_radius)
+	var candidates := {}
+	for u: Soldier in main.sides[0].units:
+		u.structure_attack = false
+		if not targets.has(u.objective) or not u.targetable() or u.kind == "lich" or now < maxf(maxf(u.stun_until, u.stagger_until), u.rise_until):
+			continue
+		if u.kind != "giant" and u.enemy_dist < chase:
+			continue
+		if not candidates.has(u.objective):
+			candidates[u.objective] = []
+		candidates[u.objective].append(u)
 	for id in targets:
 		var wall: Dictionary = targets[id]
 		if wall.broken:
 			continue
 		var attackers: Array = []
-		for u: Soldier in units:
-			if u.objective != id or not u.targetable() or u.kind == "lich" or now < maxf(u.stun_until, u.rise_until):
-				continue
-			if u.kind != "giant" and u.enemy_dist < chase:
-				continue
+		# A wall processed earlier in this step can open the line to this one.
+		for u: Soldier in candidates.get(id, []):
 			if at_structure(u):
 				attackers.append(u)
 		if attackers.size() < (int(main.params.structures.weak_min_attackers) if id == "weak" else 1):
@@ -435,8 +468,9 @@ func attack_structures(dt: float) -> void:
 				dps *= float(main.params.units.giant.structure_multiplier)
 			dps *= u.attack_scale()
 			if main.time >= u.next_structure_pose:
-				u.next_structure_pose = main.time + (float(main.params.units.giant.cooldown) if u.kind == "giant" else 0.85) / u.attack_scale()
-				if not u.brain.attack.active:
+				var giant: Dictionary = main.params.units.giant
+				u.next_structure_pose = main.time + (float(giant.windup) + float(giant.recovery) if u.kind == "giant" else 0.85) / u.attack_scale()
+				if not u.brain.attack.active and u.pending_attack == "":
 					u.play("slam" if u.kind == "giant" else "attack")
 				main.effect("dust", u.nav_pos, u.nav_pos, 0.39)
 				reveal(u, "structure")

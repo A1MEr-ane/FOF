@@ -93,7 +93,7 @@ func check_seed_results() -> void:
 		var normal := replay(seed_value, false)
 		var fast := replay(seed_value, true)
 		check(normal == fast, "seed %d 1× 与 2× 的完整 JSON 不同" % seed_value)
-		check(normal.sha256_text() == BASELINE[seed_value], "seed %d 的完整 JSON 与 T120 基准不同" % seed_value)
+		check(normal.sha256_text() == BASELINE[seed_value], "seed %d 的完整 JSON 与 T122 基准不同" % seed_value)
 		note("seed %d · 1× / 2× · JSON SHA-256 %s" % [seed_value, normal.sha256_text()])
 
 
