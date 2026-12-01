@@ -175,6 +175,8 @@ func build_fallback() -> void:
 			var tile := Vector2i(x, z)
 			if map.land[map.index(tile)] != 0:
 				paint_tile(land, tile)
+	if map.lighthouse:
+		paint_graybox_mainland(land)
 	for route in (cfg.routes if map.level_height <= 0 else {}):
 		var points: Array = cfg.routes[route]
 		for i in range(1, points.size()):
@@ -261,7 +263,7 @@ func build_fallback() -> void:
 func build_lighthouse_art() -> void:
 	lighthouse_art = LighthouseMap.new()
 	add_child(lighthouse_art)
-	lighthouse_art.setup(world.terrain, lighthouse_view)
+	lighthouse_art.setup(world.terrain, lighthouse_view, float(world.params.reinforcements.spawn[0]) + 0.5)
 	var land := lighthouse_art.land
 	var settlement := lighthouse_art.settlement
 	ground_mesh = land.ground
@@ -303,7 +305,9 @@ func build_lighthouse() -> void:
 		var p := Vector3(rect[0] + rect[2] * 0.5, 0, rect[1] + rect[3] * 0.5)
 		p.y = map.height_at(p) + 0.025
 		ground_props.block(p, Vector3(rect[2], 0.05, rect[3]), Color("#a39b89"))
-	for x in range(2, 92, 3):
+	for x in range(2, map.width, 3):
+		if absf(x - float(world.params.reinforcements.spawn[0])) < 4.0:
+			continue
 		var p := Vector3(x, 0, 2.8 + sin(x * 2.3) * 1.4)
 		p.y = map.height_at(p)
 		ground_props.block(p + Vector3.UP * 0.9, Vector3(0.4, 1.8, 0.4), Color("#594f49"))
@@ -315,6 +319,16 @@ func build_lighthouse() -> void:
 	lamp.setup(world, light.position, lantern, lighthouse_view, projection)
 	beam_ground = null
 	build_courtyard_flags()
+
+func paint_graybox_mainland(mesh: Ink) -> void:
+	var map: Map = world.terrain
+	var y := map.top_height
+	mesh.quad(Vector3(-100, y, -105), Vector3(map.width + 100, y, -105),
+		Vector3(map.width, y, 0), Vector3(0, y, 0), Color("#333e3b"))
+	var road_x := float(world.params.reinforcements.spawn[0]) + 0.5
+	var road_y := y + 0.025
+	mesh.quad(Vector3(road_x - 2, road_y, -28), Vector3(road_x + 2, road_y, -28),
+		Vector3(road_x + 1.3, road_y, 9), Vector3(road_x - 1.3, road_y, 9), Color("#746653"))
 
 func build_courtyard_flags() -> void:
 	var rect: Array = world.params.map.keep_courtyard
@@ -352,6 +366,10 @@ func paint_tile(mesh, tile: Vector2i) -> void:
 		color = Color(lighthouse_view.terrace_colors[map.levels[index]])
 		if map.ramp_ids[index] >= 0:
 			color = Color(lighthouse_view.ramp_color)
+		elif tile.y < 6 and map.blocked[index] != 0:
+			color = Color("#485550")
+		elif not map.rock_cells.is_empty() and map.rock_cells[index] != 0:
+			color = Color(lighthouse_view.cliff_color).lightened(0.16)
 		elif map.zone_at(p) == "reef":
 			color = Color(lighthouse_view.reef_color)
 	elif map.level_height > 0:
@@ -383,6 +401,8 @@ func paint_tile(mesh, tile: Vector2i) -> void:
 		if corners.any(func(c: Vector3): return c.y <= map.base_height + map.level_height):
 			beam_ground.quad(corners[0], corners[1], corners[2], corners[3], Color.WHITE)
 	for direction: Vector2i in map.DIRS:
+		if map.lighthouse and tile.y == 0 and direction == Vector2i.UP:
+			continue
 		var q := tile + direction
 		var edge := p + Vector3(direction.x, 0, direction.y) * 0.5
 		edge.y = y

@@ -41,17 +41,24 @@ func run(battle_view: View) -> void:
 
 func show_beam() -> void:
 	var beach := Vector3(47.5, 0, 56.5)
+	var lamp = view.field.lamp
+	view.refresh()
+	check(is_zero_approx(lamp.warning_strength), "无亡灵将被扫到时隐藏预告弧")
 	var unit = world.spawn("ghost", 0, beach, "coast")
 	pin(unit)
 	view.camera.set_pose(Vector3(55.5, 0, 35.0), 55)
 	var period := float(world.lighthouse.beam_period)
+	var offset := Vector2(beach.x, beach.z) - Vector2(world.beam_origin)
+	var entry := fposmod(offset.angle() - float(lamp.half_angle), TAU) / TAU * period
+	advance_to(entry - 0.8)
+	view.refresh()
+	check(lamp.warning_strength > 0.0 and is_equal_approx(lamp.warning_radius, offset.length())
+		and Vector2.from_angle(lamp.warning_angle).is_equal_approx(offset.normalized()),
+		"预告弧位于 1.5 秒内将被光束扫到的亡灵处")
 	while unit.beam_seen_until < 0.0 and world.time < period:
 		world.simulate()
 	view.refresh()
-	var lamp = view.field.lamp
-	var entry: float = world.beam_angle + deg_to_rad(float(world.lighthouse.beam_angle_degrees)) * 0.5
-	check(lamp.warning_strength > 0.0 and is_equal_approx((lamp.warning_angle - entry) * period / TAU, 1.5),
-		"预告线位于 1.5 秒后的光束前沿")
+	check(is_zero_approx(lamp.warning_strength), "已扫到的唯一亡灵不再触发预告弧")
 	check(view.actors[unit.id].get("lighthouse_cue") == "eye" and view.actors[unit.id].lighthouse_glyph.visible,
 		"光束实际照中亡灵时显示眼睛")
 	await shot("02-beam-warning-eye.png")
@@ -85,7 +92,8 @@ func show_oil() -> void:
 	advance_to(fade_end + 1.20)
 	view.camera.set_pose(Vector3(77.8, 0, 11.5), 22.0)
 	view.refresh()
-	check(not lamp.air.visible and lamp.ground_surfaces.all(func(node): return not node.visible), "油库灭灯隐藏空中和地面光束")
+	check(not lamp.air.visible and not lamp.halo.visible and is_zero_approx(lamp.warning_strength)
+		and lamp.ground_surfaces.all(func(node): return not node.visible), "油库灭灯隐藏空中光楔、地面光斑、光晕和预告弧")
 	check(lamp.smoke.any(func(node): return node.visible) and lamp.lantern.albedo_color.is_equal_approx(Color(lamp.config.ember_color)),
 		"熄灯显示黑烟与红色余烬")
 	await shot("03-lantern-out.png")

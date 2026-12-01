@@ -9,8 +9,8 @@ var land: ArtTerrain
 var settlement: Settlement
 
 
-func setup(map: SiegeMap, settings: Dictionary) -> void:
-	land = ArtTerrain.new(map)
+func setup(map: SiegeMap, settings: Dictionary, entry_x: float) -> void:
+	land = ArtTerrain.new(map, entry_x)
 	settlement = Settlement.new(self, land, settings)
 	var dressing := Dressing.new(land)
 	settlement.build(map.cfg)

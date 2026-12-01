@@ -1,7 +1,7 @@
 extends "res://attempts/single_battle/map_style/mesh_palette.gd"
 ## Flat-shaded construction shared by the terrain and the coastal buildings.
 
-const OPAQUE := preload("../occluder.gdshader")
+const OPAQUE := preload("scenery.gdshader")
 
 
 func _init() -> void:
@@ -33,6 +33,30 @@ func surface(material: Material) -> ArrayMesh:
 	indexed.set_material(material)
 	return indexed.commit()
 
+func roof_course(points: Array[Vector3], normal: Vector3, color: Color, course: int) -> void:
+	var first := _uvs.size()
+	face(points, normal, color)
+	for i in range(first, _uvs.size()):
+		_uvs[i] = Vector2(1.0, float(course % 2))
+
+func install_instances(parent: Node3D, label: String, material: Material,
+		transforms: Array[Transform3D], tints: Array[Color] = []) -> void:
+	if transforms.is_empty():
+		return
+	var instances := MultiMesh.new()
+	instances.transform_format = MultiMesh.TRANSFORM_3D
+	instances.use_colors = not tints.is_empty()
+	instances.mesh = surface(material)
+	instances.instance_count = transforms.size()
+	for i in transforms.size():
+		instances.set_instance_transform(i, transforms[i])
+		if instances.use_colors:
+			instances.set_instance_color(i, tints[i])
+	var node := MultiMeshInstance3D.new()
+	node.name = label
+	node.multimesh = instances
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(node)
 
 func box(center: Vector3, size: Vector3, color: Color, axes := Basis.IDENTITY, glow := false) -> void:
 	var half := size * 0.5

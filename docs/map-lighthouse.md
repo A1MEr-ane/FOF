@@ -146,6 +146,27 @@ godot --path . --disable-vsync --script res://attempts/single_battle/tests/full_
 godot --path . res://attempts/single_battle/main.tscn -- --map=lighthouse --capture=t125
 ```
 
+### T127 大陆岬角【定】
+
+北缘 L3 从 x0 连到 x96，森林和土路延伸到画面外。原有可走台地和坡道以矩形定义。新增的 `elevation.rock_terraces` 从高到低按多边形栅格化，只填原先为空的格，形成挡路的岩坡和较低的沿岸礁石。西滩南缘由数段沙滩组成，部署点仍可从水面直接登陆。
+
+| 位置 | 当前格坐标 |
+|---|---|
+| 北缘增援 | `(74,1)`，土路净宽区为 x72–77，穿过森林接岬顶院子 |
+| 中层坡脚 | L2 向东南延伸至 `(55,29,7,3)`，接长坡南口 |
+| 岬顶长坡 | `(58,19,3,11)`，从南向北由 L2 升至 L3 |
+| 木栅与接驳台 | 木栅 `(58,18,3,1)`，接驳台 `(58,16,3,3)` 接到岬顶 |
+| 灯塔与弓手 | 塔身参数高 12.4 格，灯室中心在 L3 上方 12 格。基座南侧的木台供原位弓手站立，从台西边的八级木梯登上 |
+
+低层海岸的光斑与空中光楔使用同一个模拟光束方向。临近下一次扫到亡灵时，地面在该目标的距离上显示一段软边预告弧，最多提前 1.5 秒。崖顶和海岸的网格边缘在渲染时做低频位移。岸边湿沙、浅水和泡沫共用岸线距离场。
+
+```sh
+godot --path . res://attempts/single_battle/main.tscn -- --map=lighthouse --graybox --capture=t127
+godot --path . res://attempts/single_battle/main.tscn -- --map=lighthouse --capture=t127
+godot --path . --disable-vsync --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --feedback-stress --map=lighthouse
+godot --headless --path . --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --map=lighthouse --map-art-metrics
+```
+
 ## 8. 制作顺序【议】
 1. 灰盒：地形四层、路线、战区、守军、三条新规则，不做美术。用脚本对战验证每条路线都能打通、各有代价。
 2. 概念图：用灰盒截图当位置参考，出灰潮夜的氛围图，Claude 写提示词。

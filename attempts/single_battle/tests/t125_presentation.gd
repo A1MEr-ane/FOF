@@ -36,8 +36,11 @@ func check_art(view: View) -> bool:
 	var land = field.lighthouse_art.land
 	var lamp = field.lamp
 	var steps := Vector3(64.24, 0, 45.5)
+	var gallery_steps := Vector3(75.85, 0, 15)
 	var height: float = view.main.terrain.height_at(steps)
 	return field.ground_mesh == land.ground and field.water_mesh == land.water \
 		and field.walking_surface(steps).y > height and field.walking_surface(steps).y < height + 0.22 \
+		and is_equal_approx(field.walking_surface(gallery_steps).y, view.main.terrain.top_height + 1.5) \
 		and lamp.lamp.is_equal_approx(field.lighthouse_art.settlement.lamp_position) \
+		and is_equal_approx(lamp.lamp.y, view.main.terrain.top_height + 12.0) \
 		and lamp.sweep_materials == [land.ground_material, land.water_material] and lamp.oil_smoke.size() == 2
