@@ -5,7 +5,6 @@ const View := preload("../siege_view.gd")
 const Capture := preload("lighthouse_t131_capture.gd")
 const ArtTerrain := preload("../map_style/lighthouse_art/terrain.gd")
 const Batches := preload("../map_style/lighthouse_art/placement_batches.gd")
-const Roads := preload("../map_style/lighthouse_art/roads.gd")
 
 var failures := 0
 
@@ -41,6 +40,9 @@ func run() -> void:
 		check_pose(view, "之字坡近景", Vector3(61.9, 5.4, 29.3), near, 43.0, 142.0),
 	]
 	check_pose(view, "鹰岩往返", Capture.EAGLE_FOCUS, Capture.EAGLE_SIZE, Capture.EAGLE_PITCH, 0)
+	for mesh in view.field.find_children("*", "MeshInstance3D", true, false):
+		var label := String(mesh.name).to_lower()
+		check(not ("road" in label or "道路" in label or "车辙" in label), "灯塔图没有道路网格 " + label)
 	check_ground(art.land)
 	check_overlays(view)
 	print("T132 GEOMETRY: 10号机位 %d 段崖线，最大缩放 %s，%d failures" % [west, angles, failures])
@@ -88,32 +90,45 @@ func set_pose(view: View, focus: Vector3, size: float, pitch: float, yaw: float)
 
 
 func check_ground(land: ArtTerrain) -> void:
-	var road := land.roads
-	var sample := Vector2(34, 50)
-	var sections: Array = road.bins[Vector2i(sample)]
-	var depth := road.depth_at(sample, sections)
-	check(depth >= 0.02 and depth <= 0.04, "主路床低于周边地表 0.02–0.04 格")
-	var station: Roads.Section = sections[0]
-	var shoulder := station.a[0].lerp(station.b[0], 0.5)
-	check(absf(road.depth_at(shoulder, [station])) < 0.0001, "斜边外沿与地面同高")
-	var checked := {}
-	for candidates: Array in road.bins.values():
-		for section: Roads.Section in candidates:
-			if checked.has(section):
-				continue
-			checked[section] = true
-			for i in 4:
-				var edge := section.outline[(i + 1) % 4] - section.outline[i]
-				var next := section.outline[(i + 2) % 4] - section.outline[(i + 1) % 4]
-				check(edge.cross(next) > 0.0, "道路条带在弯道处不可折返 " + str(section.start))
 	var arrays: Array = land.ground.mesh.surface_get_arrays(0)
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var pigments: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var samples := {
+		Vector2i(74, 3): "草地",
+		Vector2i(42, 36): "草地",
+		Vector2i(59, 30): "草地",
+		Vector2i(32, 60): "沙滩",
+		Vector2i(74, 55): "沙滩",
+		Vector2i(58, 24): "长坡压实土",
+		Vector2i(59, 24): "长坡压实土",
+		Vector2i(60, 24): "长坡压实土",
+	}
+	var faces := {}
 	for i in range(0, indices.size(), 3):
 		var color := pigments[indices[i]]
 		if color != pigments[indices[i + 1]] or color != pigments[indices[i + 2]]:
 			check(false, "合并地表每个三角面需保持单一顶点色")
 			break
+		if uvs[indices[i]].x < 0.5:
+			continue
+		var a := points[indices[i]]
+		var b := points[indices[i + 1]]
+		var c := points[indices[i + 2]]
+		var center := (a + b + c) / 3.0
+		var tile := Vector2i(floori(center.x), floori(center.z))
+		if not samples.has(tile):
+			continue
+		faces[tile] = faces.get(tile, 0) + 1
+		var surface: String = samples[tile]
+		check((color.g > color.r) == (surface == "草地"), "%s 顶面应为%s" % [tile, surface])
+		for point in [a, b, c]:
+			var p := Vector2(point.x, point.z)
+			check(absf(point.y - land.at_in_tile(tile, p).y - land.relief_at(p)) < 0.001,
+				"%s 顶面与相邻地形使用同一高度函数" % tile)
+	for tile: Vector2i in samples:
+		check(faces.get(tile, 0) == 4, "%s 顶面仅由四个地形三角面组成" % tile)
 	var paving := land.courtyard
 	check(paving.slabs.size() > 50 and paving.instance.mesh.get_surface_count() == 1,
 		"院面由单批低模石板铺成")
