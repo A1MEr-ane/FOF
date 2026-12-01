@@ -1,20 +1,42 @@
 ---
 id: T127
-title: 灯塔地图美术第二轮：崖壁与海岸轮廓、去方格噪点、灯塔加高、坡道，帧率 55
+title: 灯塔地图第二轮：改成大陆伸出的岬角（不再是岛）、长坡、光束重做、崖壁海岸去方块、帧率 55
 owner: codex
 status: queued
 branch: codex/t127-lighthouse-art2
 worktree: ../FOF-t127
-allowed: [attempts/single_battle/map_style/lighthouse_art/, attempts/single_battle/painted_field.gd, attempts/single_battle/view_params.json, attempts/single_battle/siege_view.gd, attempts/single_battle/battle_assets.gd, attempts/single_battle/battle_units3d.gd, attempts/single_battle/units3d/, attempts/single_battle/fx/, attempts/single_battle/tests/, tools/verify/single_battle.sh, reports/agents/]
-forbidden: [attempts/single_battle/map_style/full_*.gd, attempts/single_battle/map_style/greytide_v2.json, attempts/single_battle/map_style/lighthouse.json, attempts/single_battle/siege*.gd, attempts/single_battle/siege_params.json, scripts/, proto/, tasks/, art/, docs/canon/]
+allowed: [attempts/single_battle/map_style/lighthouse_art/, attempts/single_battle/map_style/lighthouse.json, attempts/single_battle/siege_map.gd, docs/map-lighthouse.md, attempts/single_battle/painted_field.gd, attempts/single_battle/view_params.json, attempts/single_battle/siege_view.gd, attempts/single_battle/battle_assets.gd, attempts/single_battle/battle_units3d.gd, attempts/single_battle/units3d/, attempts/single_battle/fx/, attempts/single_battle/tests/, tools/verify/single_battle.sh, reports/agents/]
+forbidden: [attempts/single_battle/map_style/full_*.gd, attempts/single_battle/map_style/greytide_v2.json, attempts/single_battle/siege.gd, attempts/single_battle/siege_unit.gd, attempts/single_battle/siege_swordsman.gd, attempts/single_battle/siege_director.gd, attempts/single_battle/siege_bot.gd, attempts/single_battle/siege_params.json, scripts/, proto/, tasks/, art/, docs/canon/]
 verify: tools/verify/single_battle.sh
 retry_limit: 3
 max_minutes: 480
-escalate_if: [需要改模拟代码、地图格子或 siege_params.json, 灰潮港画面或测试受影响]
+escalate_if: [需要改单位行为代码或 siege_params.json, 灰潮港画面或测试受影响, 改地形后任一路线走不通]
 ---
 
 ## 背景
-T126 已合并（`map_style/lighthouse_art/`），截图 `shots/t126/01–08`。目标图仍是 `art/map/lighthouse/01-overview.png`、`02-headland-close.png`、`03-beach-eagle-close.png`。Lead 审美意见如下，按优先级做。不改模拟、格子和数值。
+T126 已合并（`map_style/lighthouse_art/`），截图 `shots/t126/01–08`。目标图仍是 `art/map/lighthouse/01-overview.png`、`02-headland-close.png`、`03-beach-eagle-close.png`。
+
+**用户 2026-12-01 反馈（原话）**："为什么地图棱角这么分明，作为岛很不自然，而且灯塔的光看着也很奇怪。可以设定为岸边突出的一小块地图，灯塔后面是森林或者码头。"
+本卡先做第 0 节（地形改形）和第 0.5 节（光束重做），再做后面的美术项。数值、单位行为不改（守军编制和冥火在下一张卡 T128）。
+
+## 0. 地形改形：大陆伸出的岬角（最重要，可以改 lighthouse.json 的 map 段）
+现在 `land_rects` 拼出的是一座四面环海的矩形岛，北边树林后面也是海，台地之间还有几块方形"海坑"（如东湾上方、渔村下方的深色方块）。改成：
+- **北边是大陆**：地图北缘整条（含西北、东北角）连到画面外，深色森林一直铺到画面边缘之外，不出现北侧海岸线和崖底的海。增援出生点 `reinforcement_spawn` 在北缘，画一条从森林里出来的土路。灯塔背后（北/东北）是森林；岬顶院子东侧或东北可以加一个小补给码头（木栈桥伸进东侧海里，视觉即可）。
+- **岬角向南伸进海里**：海只在西、南、东三面。整体轮廓是一块不规则的半岛：西滩、渔村台地、东湾逐级下降到南面海岸。外轮廓用多边形或更多小矩形逼近，不要整齐直角；凸出的岩嘴、内凹的小海湾都可以。
+- **填掉所有内部海坑**：两个台地之间的非可走格改成陆地上的不可走岩坡/崖壁（`blocked_rects` 或新的 rock 标记），视觉上是岩石，不是水。
+- **长坡**：中层平台（L2）到岬顶院子（L3）的通道改成一条明显的长坡：长 10–12 格、宽 3 格，沿崖壁斜上，坡顶仍是之字坡木栅（gate）。这是守军的关键防线，下一张卡会让枪兵守在这里。坡两侧是陡崖（只有坡能走）。
+- 其他关键点（三个部署点、海蚀洞两端、油库、鹰岩、东崖哨、驻屯所、渔屋、灯塔）的相对位置和路线结构保持；坐标可以随轮廓微调。改坐标后同步 `zones`、`routes`、`garrisons` 的 anchor、`deploy_points`、`phase_b`、`lighthouse` 段，保证三条路线（main / cove / cave_oil）机器人都还能走到岬顶（只检查走得通，不看胜率）。
+- 若 `siege_map.gd` 只认矩形，可以给它加多边形或格子掩码的读取（最小改动），或者继续用更多小矩形。改动写进 `docs/map-lighthouse.md`。
+- 先出一张新布局的灰盒俯视图 `shots/t127/00-layout.png`（`--graybox`），再做美术。
+
+## 0.5 光束重做
+现状：灯室射出一根细硬直线，远处地面另铺一块扇形，二者不连贯；画面左侧还有一根孤立的细直线（预告线）。
+- 俯视下光束是一个**从灯室出发、向外张开的柔和光楔**：起点就在灯室屏幕位置，越远越宽、越淡；中心亮、边缘软（羽化 ≥ 光楔宽度的 25%），没有任何硬边细线。
+- 光楔落地处的光斑与光楔连成一体，照亮的地面显出草和路的本来颜色（略提亮、去蓝）。光楔被高处崖边/建筑挡住的地方可以简单截断或减弱，不要求真实阴影。
+- 灯室本身有一团大而软的暖色光晕。
+- 预告线：改成地面上光楔前沿一道柔和的淡色弧带（不是细直线），只在 1.5 s 内有亡灵将被扫到时出现。
+- 熄灯后光楔、光晕全部消失，只剩暗红余烬和黑烟。
+- 规则（扇形角度、范围、周期、判定）不变。
 
 ## 1. 去掉"方块感"（最重要）
 现在整张图读起来是几个矩形拼在一起：崖线、海岸线都是笔直的长边和直角。
@@ -48,5 +70,6 @@ T126 已合并（`map_style/lighthouse_art/`），截图 `shots/t126/01–08`。
 
 ## 7. 验收
 - `tools/verify/single_battle.sh` 退出 0。
-- 截图 `--map=lighthouse --capture=t126`（沿用 T126 机位，输出到 `shots/t126/`），另外 `--capture=t127` 输出同样 8 张到 `shots/t127/`（可以直接让 t127 复用 t126 的机位）。若沙箱打不开窗口，写明，Lead 来跑。
+- 截图 `--map=lighthouse --capture=t127` 输出到 `shots/t127/`：00 灰盒布局 + T126 同样的 8 个机位（机位按新布局调整），外加 09 长坡近景。若沙箱打不开窗口，写明，Lead 来跑。
+- 机器人三条路线各跑种子 1–3，报告是否能走到岬顶（不看胜负）。
 - 报告写明与概念图对比还差什么。
