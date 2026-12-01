@@ -27,7 +27,7 @@ var last_heading := Vector3.ZERO
 
 func build() -> void:
 	make_world({"structures": {"gate_auto_open": false, "gate_hp": 500}})
-	if label == "P01":
+	if label == "P04":
 		var guard = add("shield", 1, zone_center("keep"), "keep")
 		guard.speed = 0.0
 		guard.hp = 1000.0
@@ -36,8 +36,8 @@ func build() -> void:
 			check(w.can_deploy(p, "ghost"), "海滩夹具的出发点必须允许部署")
 			travelers.append(add("ghost", 0, p, "coast"))
 	else:
-		var start := WALL_START if label == "P02" else OPEN_START
-		var goal := WALL_GOAL if label == "P02" else OPEN_GOAL
+		var start := WALL_START if label == "P05" else OPEN_START
+		var goal := WALL_GOAL if label == "P05" else OPEN_GOAL
 		var guard = add("shield", 1, start, "coast")
 		guard.anchor = goal
 		guard.slot = goal
@@ -50,7 +50,7 @@ static func beach_position(index: int) -> Vector3:
 
 
 func observe() -> void:
-	if label == "P01":
+	if label == "P04":
 		var center_z := 0.0
 		var left := INF
 		var right := -INF
@@ -62,7 +62,7 @@ func observe() -> void:
 			width = right - left
 		return
 	var unit = travelers.front()
-	if label == "P02":
+	if label == "P05":
 		if not w.phase_b.at_structure(unit):
 			samples += 1
 			if unit.nav_pos.z - SOUTH_WALL_EDGE < WALL_DISTANCE:
@@ -76,20 +76,20 @@ func observe() -> void:
 
 
 func early_done() -> bool:
-	return label == "P01" and width >= 0.0
+	return label == "P04" and width >= 0.0
 
 
 func evaluate() -> void:
 	match label:
-		"P01":
+		"P04":
 			check(width >= MIN_SPREAD, "开阔地中段横向分布未达到 %.1f 格" % MIN_SPREAD)
 			note("z=%.1f 横向分布 %.3f 格，t=%.3f s" % [MIDFIELD_Z, width, w.time])
-		"P02":
+		"P05":
 			var share := float(near_wall) / maxi(samples, 1)
 			check(samples > 0 and travelers.front().nav_pos.x - WALL_START.x > 4.0, "沿墙行军采样不足或未向目标推进")
 			check(share <= MAX_WALL_SHARE, "离墙不到 %.1f 格的帧数超过 %.0f%%" % [WALL_DISTANCE, MAX_WALL_SHARE * 100])
 			note("贴墙 %d/%d 单位帧，占 %.2f%%" % [near_wall, samples, share * 100])
-		"P03":
+		"P06":
 			var rate := rad_to_deg(angle_sum) / (maxi(1, samples - 1) * float(w.params.simulation.step))
 			check(flat(travelers.front().nav_pos, OPEN_START) > 4.0, "开阔地行军采样期间未充分移动")
 			check(rate < BASELINE_TURN_RATE * 0.5, "平均每秒转角未低于基线的一半")
