@@ -14,6 +14,7 @@ uniform vec2 yard_max;
 uniform vec3 gravel : source_color = vec3(0.67, 0.54, 0.39);
 uniform vec3 moss_gold : source_color = vec3(0.42, 0.47, 0.27);
 uniform vec3 moss_blue : source_color = vec3(0.20, 0.33, 0.27);
+uniform vec3 dry_sand : source_color = vec3(0.59, 0.51, 0.42);
 uniform vec3 wet_sand : source_color = vec3(0.38, 0.33, 0.30);
 uniform vec3 fog : source_color = vec3(0.11, 0.16, 0.24);
 
@@ -47,13 +48,12 @@ void fragment() {
 	} else if (UV.x > 0.5) {
 		float cloud = noise_at(p * 1.08);
 		float variation = 0.68 * cloud + 0.32 * noise_at(p * 4.4 + 17.0);
-		if (height < base_height + 0.13) {
-			float dry = smoothstep(0.025, 0.43, layers.g + (variation - 0.5) * 0.076);
-			pigment = mix(wet_sand, pigment, dry) * (0.86 + 0.28 * variation);
-		} else {
-			vec3 softer = mix(moss_blue, moss_gold, smoothstep(0.28, 0.74, cloud));
-			pigment = mix(pigment, softer, 0.20) * (0.76 + variation * 0.49);
-		}
+		float dry = smoothstep(0.025, 0.43, layers.g + (variation - 0.5) * 0.076);
+		vec3 sand = mix(wet_sand, dry_sand, dry);
+		vec3 moss = mix(moss_blue, moss_gold, smoothstep(0.24, 0.76, cloud));
+		vec3 meadow = mix(pigment, moss, 0.36);
+		float cover = smoothstep(0.21, 2.94, height - base_height + (cloud - 0.5) * 0.84);
+		pigment = mix(sand, meadow, cover) * (0.78 + variation * 0.46);
 		float road = layers.r;
 		if (p.y < -2.7) {
 			float road_x = forest_entry_x + 1.34 * sin((-p.y - 2.7) * 0.072);
@@ -77,10 +77,11 @@ void fragment() {
 	vec3 night = pigment * vec3(0.71, 0.82, 1.02) + vec3(0.009, 0.013, 0.026);
 	float distance_fog = smoothstep(0.0, 27.0, -p.y) * 0.64;
 	night = mix(night, fog, distance_fog);
-	float lamplight = layers.b * ((UV.x > 0.5 || UV.y > 0.5) ? 1.0 : 0.15);
+	float lamplight = layers.b * (UV.x > 0.5 ? 1.0 : 0.15);
 	night = mix(night, pigment * vec3(1.46, 1.19, 0.82) + vec3(0.22, 0.102, 0.022), lamplight);
-	if ((UV.x > 0.5 || UV.y > 0.5) && height <= ceiling) {
-		night = lighthouse_sweep(night, pigment, p);
+	if (UV.x > 0.5 && height < ceiling + 0.85) {
+		float elevation_fade = 1.0 - smoothstep(ceiling, ceiling + 0.85, height);
+		night = lighthouse_sweep(night, pigment, p, elevation_fade);
 	}
 	ALBEDO = night;
 }

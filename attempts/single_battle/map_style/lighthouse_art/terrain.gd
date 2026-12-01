@@ -4,12 +4,13 @@ const Map := preload("../../siege_map.gd")
 const MeshBatch := preload("geometry.gd")
 const GROUND := preload("terrain.gdshader")
 const SEA := preload("sea.gdshader")
-const TOPS := [
-	Color("#9d866a"), Color("#4e6045"), Color("#52634d"), Color("#5a6950"),
-	Color("#796d60"), Color("#64635d"), Color("#605e59"), Color("#465440"), Color("#354943")
-]
+const GRASS := Color("#56664e")
 const ROCK := Color("#67636a")
-const MOSS := Color("#646e48")
+const MOSS := Color("#656e50")
+const FOREST_DEPTH := 28.0
+const FOREST_MARGIN := 96.0
+const WALKABLE_EDGE_SHIFT := 0.29
+const ROCK_EDGE_SHIFT := 0.48
 const SIDES := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
 const CORNERS := [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.ONE, Vector2i.DOWN]
 const FIELD_SCALE := 2
@@ -38,8 +39,8 @@ const TRAILS := [
 var map: Map
 var entry_x: float
 var corner_offsets := PackedVector2Array()
+var corner_normals := PackedVector2Array()
 var ground: MeshInstance3D
-var details: MeshInstance3D
 var water: MeshInstance3D
 var ground_material := ShaderMaterial.new()
 var water_material := ShaderMaterial.new()
@@ -77,6 +78,9 @@ func _init(terrain: Map, forest_entry: float) -> void:
 func install(parent: Node3D) -> void:
 	var batch := MeshBatch.new()
 	make_land(batch)
+	var first_detail := batch.vertex_count()
+	finish_ramps(batch)
+	batch.mark_ground_detail(first_detail)
 	for trail: Array in TRAILS:
 		paint_trail(float(trail[0]), trail[1])
 	paint_trail(1.34, [[entry_x, -3.0], [entry_x, 4], [entry_x - 0.48, 9], [entry_x - 2.9, 13]])
@@ -112,10 +116,6 @@ func install(parent: Node3D) -> void:
 	water_material.set_shader_parameter("shore_reach", SHORE_REACH)
 	ground = batch.install(parent, "崖壁与台地", ground_material)
 
-	var detail := MeshBatch.new()
-	finish_ramps(detail)
-	details = detail.install(parent, "台阶、栈道与石砌护墙", ground_material, true)
-
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(260.0, 260.0)
 	water = MeshInstance3D.new()
@@ -137,59 +137,30 @@ func make_land(batch: MeshBatch) -> void:
 			var index := map.index(tile)
 			if map.land[index] == 0:
 				continue
-			var palette := top_palette(tile, index)
 			var outline: Array[Vector3] = []
 			var warped := false
+			for corner: Vector2i in CORNERS:
+				var at := tile + corner
+				var offset := corner_offsets[corner_index(at)]
+				outline.append(at_in_tile(tile, Vector2(at) + offset))
+				warped = warped or offset != Vector2.ZERO
 			for side in 4:
-				var corner: Vector2i = tile + CORNERS[side]
-				var offset := corner_offsets[corner_index(corner)]
-				outline.append(at_in_tile(tile, Vector2(corner) + offset))
-				warped = warped or not offset.is_zero_approx()
-				if not (edges[index] & (1 << side)):
-					continue
-				var far_corner: Vector2i = tile + CORNERS[(side + 1) % 4]
-				var far := at_in_tile(tile, Vector2(far_corner) + corner_offsets[corner_index(far_corner)])
-				var midpoint := outline[-1].lerp(far, 0.5)
-				var direction: Vector2i = SIDES[side]
-				var neighbor := tile + direction
-				var sea := not is_land(neighbor)
-				var foot := midpoint
-				var outward := Vector3(direction.x, 0, direction.y)
-				if map.ramp_ids[index] < 0 and (sea or not map.on_ramp(Vector3(neighbor.x + 0.5, 0, neighbor.y + 0.5))):
-					var original := Vector2(tile) + (Vector2(CORNERS[side]) + Vector2(CORNERS[(side + 1) % 4])) * 0.5
-					var edge_offset := (Vector2(midpoint.x, midpoint.z) - original).dot(Vector2(direction))
-					var limit := 0.55 if sea or not map.walkable(neighbor) else 0.27
-					var shift := clampf(edge_offset + coastline_wave(original) * 0.18, -0.27, limit) - edge_offset
-					midpoint += outward * shift
-					midpoint = at_in_tile(tile, Vector2(midpoint.x, midpoint.z))
-				outline.append(midpoint)
-				var top: Array[Vector3] = [outline[-2], midpoint, far]
-				var bottom: Array[Vector3] = []
-				for point: Vector3 in [top[0], midpoint if sea else foot, top[2]]:
-					point.y = map.water_height - 0.23 if sea else map.height_in_tile(neighbor, point)
-					bottom.append(point)
-				if sea:
-					for sample in 2:
-						stamp_shore(Vector2(top[sample].x, top[sample].z),
-							Vector2(top[sample + 1].x, top[sample + 1].z))
-				draw_cliff(batch, top, bottom, outward, TOPS[palette])
+				if edges[index] & (1 << side):
+					var next := (side + 1) % 4
+					draw_cliff(batch, tile, side, outline[side], outline[next])
 			if edges[index] == 0 and not warped and map.ramp_ids[index] < 0:
-				flat[index] = palette + 1
+				flat[index] = map.levels[index] + 1
 			else:
 				var center := at_in_tile(tile, Vector2(tile) + Vector2.ONE * 0.5)
 				for i in outline.size():
-					batch.face([center, outline[i], outline[(i + 1) % outline.size()]],
-						Vector3.UP, TOPS[palette], true)
+					batch.face([center, outline[i], outline[(i + 1) % outline.size()]], Vector3.UP, GRASS, true)
 	merge_flats(batch, flat)
 	var north := map.top_height
-	batch.face([Vector3(-100, north, -105), Vector3(map.width + 100, north, -105),
-		Vector3(map.width, north, 0), Vector3(0, north, 0)], Vector3.UP, TOPS[8], true)
-	for x: float in [0.0, float(map.width)]:
-		var side := -1.0 if x == 0.0 else 1.0
-		var wall_top: Array[Vector3] = [Vector3(x, north, 0), Vector3(x + side * 100, north, -105)]
-		var wall_foot := Vector3.UP * (map.water_height - 0.23 - north)
-		batch.face([wall_top[0], wall_top[1], wall_top[1] + wall_foot, wall_top[0] + wall_foot],
-			Vector3.RIGHT * side, ROCK.darkened(0.25))
+	# The mainland extends behind the playable grid. Only the canopy and its floor
+	# meet the horizon, with no vertical faces at the edges of this extension.
+	batch.face([Vector3(-FOREST_MARGIN, north, -FOREST_DEPTH),
+		Vector3(map.width + FOREST_MARGIN, north, -FOREST_DEPTH),
+		Vector3(map.width, north, 0), Vector3(0, north, 0)], Vector3.UP, GRASS, true)
 
 
 func find_edges() -> PackedByteArray:
@@ -197,84 +168,92 @@ func find_edges() -> PackedByteArray:
 	edges.resize(map.land.size())
 	var corner_count := (map.width + 1) * (map.depth + 1)
 	corner_offsets.resize(corner_count)
+	corner_normals.resize(corner_count)
+	var turns := PackedVector2Array()
+	turns.resize(corner_count)
+	var links := PackedByteArray()
+	links.resize(corner_count)
 	var limits := PackedFloat32Array()
 	limits.resize(corner_count)
-	limits.fill(0.57)
-	var fixed := PackedByteArray()
-	fixed.resize(corner_count)
+	limits.fill(ROCK_EDGE_SHIFT)
 	for i in map.land.size():
 		if map.land[i] == 0:
 			continue
 		var tile := Vector2i(i % map.width, i / map.width)
+		var limit := ROCK_EDGE_SHIFT
 		if map.ramp_ids[i] >= 0:
-			for corner: Vector2i in CORNERS:
-				fixed[corner_index(tile + corner)] = 1
+			limit = 0.0
+		elif map.walkable(tile):
+			limit = WALKABLE_EDGE_SHIFT
+		for corner: Vector2i in CORNERS:
+			var j := corner_index(tile + corner)
+			limits[j] = minf(limits[j], limit)
 		for side in 4:
 			var direction: Vector2i = SIDES[side]
 			if tile.y == 0 and direction == Vector2i.UP:
 				continue
 			var neighbor := tile + direction
-			var a_index := corner_index(tile + CORNERS[side])
-			var b_index := corner_index(tile + CORNERS[(side + 1) % 4])
-			if is_land(neighbor):
-				var a := Vector2(tile + CORNERS[side])
-				var b := Vector2(tile + CORNERS[(side + 1) % 4])
-				if maxf(at_in_tile(tile, a).y - at_in_tile(neighbor, a).y,
-						at_in_tile(tile, b).y - at_in_tile(neighbor, b).y) < 0.014:
-					continue
-				if map.walkable(neighbor):
-					limits[a_index] = 0.23
-					limits[b_index] = 0.23
+			var a: Vector2i = tile + CORNERS[side]
+			var b: Vector2i = tile + CORNERS[(side + 1) % 4]
+			if is_land(neighbor) and maxf(
+					at_in_tile(tile, Vector2(a)).y - at_in_tile(neighbor, Vector2(a)).y,
+					at_in_tile(tile, Vector2(b)).y - at_in_tile(neighbor, Vector2(b)).y) < 0.014:
+				continue
 			edges[i] |= 1 << side
-			corner_offsets[a_index] += Vector2(direction)
-			corner_offsets[b_index] += Vector2(direction)
+			var first := corner_index(a)
+			var last := corner_index(b)
+			corner_normals[first] += Vector2(direction)
+			corner_normals[last] += Vector2(direction)
+			turns[first] += Vector2(b - a)
+			turns[last] += Vector2(a - b)
+			links[first] += 1
+			links[last] += 1
 		rim_cells[i] = int(edges[i] != 0)
 	for i in corner_count:
-		var direction := corner_offsets[i]
-		var z := i / (map.width + 1)
-		if direction.is_zero_approx() or z == 0 or fixed[i] != 0:
-			corner_offsets[i] = Vector2.ZERO
+		if links[i] == 0 or limits[i] == 0.0 or i < map.width + 1:
 			continue
-		var p := Vector2(i % (map.width + 1), z)
-		var corner_rounding := 0.12 if direction.x != 0.0 and direction.y != 0.0 else 0.0
-		var offset := clampf(coastline_wave(p) - corner_rounding, -0.23, limits[i])
-		corner_offsets[i] = direction.normalized() * offset
+		var p := Vector2(i % (map.width + 1), i / (map.width + 1))
+		var normal := corner_normals[i].normalized()
+		var bend := turns[i] * 0.41 if links[i] == 2 else Vector2.ZERO
+		corner_offsets[i] = (bend + normal * coastline_wave(p)).limit_length(limits[i])
 	return edges
 
 
-func draw_cliff(batch: MeshBatch, top: Array[Vector3], bottom: Array[Vector3], outward: Vector3, grass: Color) -> void:
-	var drop := top[1].y - bottom[1].y
-	if drop > 0.84:
-		var foot := bottom[1] + outward * 0.16
-		if rng.randf() < 0.36:
-			cliff_feet.append(Vector3(foot.x, maxf(map.water_height, foot.y), foot.z))
-		var lower := PackedVector3Array()
-		var upper := PackedVector3Array()
-		for i in 3:
-			var p := top[i]
-			var undulation := coastline_wave(Vector2(p.x + p.y * 0.5, p.z))
-			lower.append(bottom[i].lerp(p, 0.43 + undulation * 0.16) + outward * (0.06 + undulation * 0.13))
-			upper.append(bottom[i].lerp(p, 0.86 + undulation * 0.14) - outward * (0.02 + undulation * 0.09))
-		for i in 2:
-			var seam := coastline_wave(Vector2(top[i].x - top[i].y * 0.3, top[i].z + 1.6))
-			var stone := ROCK.lightened(seam * 0.13)
-			batch.face([bottom[i], bottom[i + 1], lower[i + 1], lower[i]], outward, stone, false, false,
-				PackedColorArray([stone.darkened(0.30), stone.darkened(0.30), stone.darkened(0.10), stone.darkened(0.10)]))
-			batch.face([lower[i], lower[i + 1], upper[i + 1], upper[i]], outward, stone, false, false,
-				PackedColorArray([stone.darkened(0.10), stone.darkened(0.10), stone.lightened(0.10), stone.lightened(0.10)]))
-			var moss := MOSS.lerp(grass, 0.48)
-			batch.face([upper[i], upper[i + 1], top[i + 1], top[i]], outward, moss, false, false,
-				PackedColorArray([stone.lightened(0.10), stone.lightened(0.10), moss, moss]))
-	else:
-		for i in 2:
-			batch.face([bottom[i], bottom[i + 1], top[i + 1], top[i]], outward, grass.darkened(0.29))
+func draw_cliff(batch: MeshBatch, tile: Vector2i, side: int, a: Vector3, b: Vector3) -> void:
+	var direction: Vector2i = SIDES[side]
+	var neighbor := tile + direction
+	var sea := not is_land(neighbor)
+	var a_floor := a
+	var b_floor := b
+	a_floor.y = map.water_height - 0.23 if sea else minf(a.y, map.height_in_tile(neighbor, a))
+	b_floor.y = map.water_height - 0.23 if sea else minf(b.y, map.height_in_tile(neighbor, b))
+	var drop := maxf(a.y - a_floor.y, b.y - b_floor.y)
+	if drop < 0.014:
+		return
+	var center := a_floor.lerp(b_floor, 0.5)
+	var outward := Vector3(direction.x, 0, direction.y)
+	if sea:
+		stamp_shore(Vector2(a.x, a.z), Vector2(b.x, b.z))
+	if drop > 0.84 and direction != Vector2i.UP and rng.randf() < 0.29:
+		cliff_feet.append(Vector3(center.x, maxf(map.water_height, center.y), center.z) + outward * 0.21)
+	# Skip north faces that stay back-facing even at the battle camera's yaw.
+	var span := b - a
+	if direction == Vector2i.UP and span.x > absf(span.z) * 0.14:
+		return
+	var a_tint := cliff_color(tile + CORNERS[side])
+	var b_tint := cliff_color(tile + CORNERS[(side + 1) % 4])
+	var upper_a := a_floor.lerp(a, 0.81 + 0.15 * coastline_wave(Vector2(a.x + a.y, a.z)))
+	var upper_b := b_floor.lerp(b, 0.81 + 0.15 * coastline_wave(Vector2(b.x + b.y, b.z)))
+	batch.face([upper_a, upper_b, b, a], outward, ROCK, false, true,
+		PackedColorArray([a_tint, b_tint, b_tint.lerp(MOSS, 0.66), a_tint.lerp(MOSS, 0.66)]))
+	batch.face([a_floor, b_floor, upper_b, upper_a], outward, ROCK, false, true,
+		PackedColorArray([a_tint.darkened(0.22), b_tint.darkened(0.22), b_tint, a_tint]))
 
 
-func top_palette(tile: Vector2i, index: int) -> int:
-	if tile.y < 6 and map.blocked[index] != 0:
-		return 8
-	var rock := not map.rock_cells.is_empty() and map.rock_cells[index] != 0
-	return map.levels[index] + (4 if rock else 0)
+func cliff_color(corner: Vector2i) -> Color:
+	var normal := corner_normals[corner_index(corner)].normalized()
+	var moon := normal.dot(Vector2(-0.79, 0.31))
+	return ROCK.lightened(0.17 + moon * 0.10 + coastline_wave(Vector2(corner)) * 0.24)
 
 
 func corner_index(corner: Vector2i) -> int:
@@ -286,7 +265,7 @@ func is_land(tile: Vector2i) -> bool:
 
 
 static func coastline_wave(p: Vector2) -> float:
-	return 0.32 * sin(p.x * 1.08 + p.y * 0.33) + 0.22 * sin(p.y * 1.32 - p.x * 0.48)
+	return 0.16 * sin(p.x * 0.68 + p.y * 0.39) + 0.11 * sin(p.y * 1.41 - p.x * 0.79)
 
 
 func merge_flats(batch: MeshBatch, flat: PackedInt32Array) -> void:
@@ -312,10 +291,9 @@ func merge_flats(batch: MeshBatch, flat: PackedInt32Array) -> void:
 			for row in range(z, end_z):
 				for column in range(x, end_x):
 					flat[row * map.width + column] = 0
-			var terrace := 3 if level == 9 else (level - 1) % 4
-			var y := map.base_height + float(terrace) * map.level_height
+			var y := map.base_height + float(level - 1) * map.level_height
 			batch.face([Vector3(x, y, z), Vector3(end_x, y, z), Vector3(end_x, y, end_z), Vector3(x, y, end_z)],
-				Vector3.UP, TOPS[level - 1], true)
+				Vector3.UP, GRASS, true)
 
 
 func finish_ramps(batch: MeshBatch) -> void:

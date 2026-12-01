@@ -45,5 +45,5 @@ void fragment() {
 	water += vec3(0.26, 0.10, 0.022) * dock_glint;
 	float distance_fog = smoothstep(27.0, 76.0, length((p - vec2(48.0, 34.0)) * vec2(0.79, 1.0))) * 0.48;
 	water = mix(water, fog, distance_fog);
-	ALBEDO = lighthouse_sweep(water, water + vec3(0.12, 0.075, 0.035) * ripple, p);
+	ALBEDO = lighthouse_sweep(water, water + vec3(0.12, 0.075, 0.035) * ripple, p, 1.0);
 }

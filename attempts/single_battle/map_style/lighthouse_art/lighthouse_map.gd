@@ -7,6 +7,7 @@ const Dressing := preload("dressing.gd")
 
 var land: ArtTerrain
 var settlement: Settlement
+var ripple_clock := -INF
 
 
 func setup(map: SiegeMap, settings: Dictionary, entry_x: float) -> void:
@@ -20,4 +21,6 @@ func setup(map: SiegeMap, settings: Dictionary, entry_x: float) -> void:
 
 
 func set_ripple_clock(time: float) -> void:
-	land.water_material.set_shader_parameter("ripple_clock", time)
+	if time != ripple_clock:
+		ripple_clock = time
+		land.water_material.set_shader_parameter("ripple_clock", time)
