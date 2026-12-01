@@ -12,7 +12,7 @@ const STONE := Color("#77768b")
 const IVORY := Color("#b9b1a3")
 const FLAME := Color("#ffb657")
 const FLAME_CORE := Color("#ffdc93")
-const ROOFS := [Color("#a8434d"), Color("#ba6348"), Color("#9e444e"), Color("#b45442")]
+const ROOFS := [Color("#9f4e48"), Color("#ad6947")]
 
 var land: ArtTerrain
 var parent: Node3D
@@ -53,9 +53,9 @@ func build(cfg: Dictionary) -> void:
 		barrel(land.foot(p), 0.25, 0.56)
 	oil_smoke_origin = land.foot(oil.position + Vector2(-0.64, 1.73)) + Vector3.UP * 0.65
 	for i in 4:
-		build_house(MeshBatch.rect(footprints[3 + i]), "渔屋 %d" % (i + 1), ROOFS[i], IVORY.darkened(0.16), 1.45)
+		build_house(MeshBatch.rect(footprints[3 + i]), "渔屋 %d" % (i + 1), ROOFS[i % ROOFS.size()], IVORY.darkened(0.16), 1.45)
 	build_house(MeshBatch.rect(footprints[7]), "驻屯所", ROOFS[1], STONE, 1.86, true)
-	build_house(MeshBatch.rect(footprints[8]), "西滩船屋", ROOFS[2], POSTS, 1.31, false, true)
+	build_house(MeshBatch.rect(footprints[8]), "西滩船屋", ROOFS[0], POSTS, 1.31, false, true)
 	for platform: Array in lighthouse.archer_platforms:
 		build_platform(MeshBatch.rect(platform))
 	build_yard(MeshBatch.rect(cfg.keep_courtyard))
@@ -77,25 +77,26 @@ func build(cfg: Dictionary) -> void:
 func build_tower(rect: Rect2, gallery: Rect2, height: float) -> void:
 	var batch := MeshBatch.new()
 	var foot := land.foot(rect.get_center())
-	var radius := rect.size.x * 0.45
+	var radius := rect.size.x * 0.525
 	var stone := Color("#8e8a9d")
-	var red := Color("#a44954")
+	var red := Color("#a44b50")
 	var white := Color("#d3c9b7")
-	var levels := [0.0, 0.38, 0.62, 1.80, 3.10, 4.35, height - 1.08]
-	var radii := [radius, radius, radius * 0.90, radius * 0.85, radius * 0.77, radius * 0.70, radius * 0.67]
-	var shades := [stone.darkened(0.15), stone, white, red, white, white.darkened(0.07)]
+	var shaft := height - 1.08
+	var levels := [0.0, 0.38, 0.69, shaft * 0.34, shaft * 0.64, shaft]
+	var radii := [radius, radius, radius * 0.90, radius * 0.81, radius * 0.72, radius * 0.61]
+	var shades := [stone.darkened(0.15), stone, white, red, white]
 	var rings := []
 	for i in radii.size():
 		rings.append(MeshBatch.ring(16, Vector2.ONE * float(radii[i])))
 	batch.form(foot, Basis.IDENTITY, rings, levels, shades, white)
-	for row in 3:
-		var y := 0.04 + row * 0.154
+	for row in 2:
+		var y := 0.07 + row * 0.243
 		for i in 16:
 			var angle := (i + (0.5 if row % 2 else 0.0)) * TAU / 16.0
 			var out := Vector3(cos(angle), 0, sin(angle))
 			var axes := Basis(Vector3.UP, PI * 0.5 - angle)
 			var p := foot + out * (radius - 0.026 - maxf(0.0, y - 0.37) * 0.25) + Vector3.UP * y
-			batch.bevel(p, Vector3(0.66, 0.145, 0.14), stone.lightened(rng.randf_range(-0.15, 0.18)), 0.027, axes)
+			batch.box(p, Vector3(0.76, 0.215, 0.14), stone.lightened(rng.randf_range(-0.10, 0.13)), axes)
 	var balcony := foot + Vector3.UP * (height - 1.16)
 	batch.cylinder(balcony - Vector3.UP * 0.24, radius * 0.66, radius * 0.94, 0.23, stone, 16)
 	batch.cylinder(balcony - Vector3.UP * 0.02, radius * 0.96, radius * 0.96, 0.13, IRON.lightened(0.16), 16)
@@ -133,14 +134,33 @@ func build_tower(rect: Rect2, gallery: Rect2, height: float) -> void:
 		Vector3(gallery.end.x, south, gallery.end.y - 0.11), 0.56, 0.96)
 	for edge: float in [gallery.position.x + 0.08, gallery.end.x - 0.08]:
 		rail(batch, Vector3(edge, south, gallery.position.y + 0.05), Vector3(edge, south, gallery.end.y - 0.10), 0.57)
-	var doorway := foot + Vector3(0, 0, radius * 0.84)
+	build_gallery_steps(batch, lift)
+	var doorway := foot + Vector3(0, 0, radius * 0.87)
 	door(batch, doorway, 0.61, 1.07)
-	pane(batch, foot + Vector3(0, 4.14, radius * 0.74), Vector3.BACK, 0.23, 0.41)
-	pane(batch, foot + Vector3(-radius * 0.77, 3.44, 0.04), Vector3.LEFT, 0.22, 0.40)
+	pane(batch, foot + Vector3(0, shaft * 0.79, radius * 0.68), Vector3.BACK, 0.23, 0.41)
+	pane(batch, foot + Vector3(-radius * 0.83, shaft * 0.32, 0.04), Vector3.LEFT, 0.22, 0.40)
 	attach_occluder(batch, "条纹灯塔与弓手回廊", [
 		AABB(foot - Vector3(radius * 0.76, 0, radius * 0.76), Vector3(radius * 1.52, height + 1.2, radius * 1.52)),
 		AABB(Vector3(gallery.position.x, south - 0.25, gallery.position.y), Vector3(gallery.size.x, 0.25, gallery.size.y))])
 	land.stamp_light(doorway + Vector3.BACK * 0.5, 2.35, 0.37)
+
+
+func build_gallery_steps(batch: MeshBatch, lift: float) -> void:
+	var stairs := land.gallery_stairs
+	var at := land.foot(stairs.get_center())
+	var stride := stairs.size.x / ArtTerrain.GALLERY_STEPS
+	for i in ArtTerrain.GALLERY_STEPS:
+		var top := lift * float(i + 1) / ArtTerrain.GALLERY_STEPS
+		var x := stairs.position.x + (i + 0.5) * stride
+		batch.box(Vector3(x, at.y + top * 0.5, at.z),
+			Vector3(stride + 0.005, top, stairs.size.y), OAK.lightened(0.055 * sin(i * 1.27)))
+	for z: float in [stairs.position.y + 0.05, stairs.end.y - 0.05]:
+		var low := Vector3(stairs.position.x, at.y + 0.46, z)
+		var high := Vector3(stairs.end.x, at.y + lift + 0.46, z)
+		batch.timber(low, high, 0.085, OAK)
+		for i in 3:
+			var grip := low.lerp(high, i * 0.5)
+			batch.timber(grip - Vector3.UP * 0.45, grip, 0.10, DARK_WOOD)
 
 
 func build_house(rect: Rect2, label: String, tiles: Color, wall: Color, height: float,
@@ -213,23 +233,16 @@ func roof(batch: MeshBatch, at: Vector3, span: Vector2, rise: float, tiles: Colo
 		batch.face([edge - Vector3.RIGHT * half.x, edge + Vector3.RIGHT * half.x, peak + Vector3.RIGHT * half.x,
 			peak - Vector3.RIGHT * half.x], slope_normal, tiles.darkened(0.35))
 		var courses := ceili(half.y * 3.6)
-		var size := 0.38
 		for row in courses:
-			var near := edge.lerp(peak, float(row) / courses) + slope_normal * 0.042
-			var far := edge.lerp(peak, float(row + 1) / courses) + slope_normal * 0.024
-			var x := -half.x
-			var step := size * (0.54 if row % 2 else 1.0)
-			while x < half.x - 0.032:
-				var next := minf(x + step, half.x)
-				var color := tiles.lightened(rng.randf_range(-0.12, 0.16))
-				var a := near + Vector3.RIGHT * x
-				var b := near + Vector3.RIGHT * maxf(x + 0.002, next - 0.018)
-				var setback := far - near
-				batch.face([a, b, b + setback, a + setback], slope_normal, color)
-				batch.face([a - slope_normal * 0.038, b - slope_normal * 0.038, b, a],
-					Vector3(0, -0.8, side), color.darkened(0.22))
-				x = next
-				step = size
+			var near := edge.lerp(peak, float(row) / courses) + slope_normal * 0.050
+			var far := edge.lerp(peak, float(row + 1) / courses) + slope_normal * 0.023
+			var color := tiles.lightened(0.057 * cos(row * 2.44))
+			var a := near - Vector3.RIGHT * half.x
+			var b := near + Vector3.RIGHT * half.x
+			var setback := far - near
+			batch.roof_course([a, b, b + setback, a + setback], slope_normal, color, row)
+			batch.face([a - slope_normal * 0.035, b - slope_normal * 0.035, b, a],
+				Vector3(0, -0.8, side), color.darkened(0.19))
 		batch.timber(edge - Vector3.RIGHT * (half.x + 0.025), edge + Vector3.RIGHT * (half.x + 0.025), 0.093, tiles.darkened(0.18))
 	batch.timber(at + Vector3(-half.x - 0.08, rise + 0.023, 0), at + Vector3(half.x + 0.08, rise + 0.023, 0),
 		0.15, tiles.lightened(0.14))

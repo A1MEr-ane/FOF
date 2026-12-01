@@ -38,6 +38,15 @@ func check_topology() -> void:
 	var courtyard := zone_center("keep")
 	check(map.width == 96 and map.depth == 80 and map.top_height == map.base_height + 3 * map.level_height,
 		"地图尺寸必须为 96×80，保留四个高度层")
+	check(range(map.width).all(func(x): return map.land[x] != 0) and open_sea_only(map),
+		"北缘连着大陆，海面不在陆地内部形成水坑")
+	var long_ramp: Array = map.ramps[5].rect
+	var gate: Array = map.cfg.gate_rect
+	var entry: Vector3 = map.vec(w.params.reinforcements.spawn)
+	check(long_ramp[2] == 3 and long_ramp[3] >= 10 and long_ramp[3] <= 12
+		and gate[0] == long_ramp[0] and gate[1] + gate[3] == long_ramp[1]
+		and entry.z < 3.0 and map.is_walkable_at(entry),
+		"三格宽长坡直抵木栅，北缘森林路可出增援")
 	check(w.units.size() == 33 and w.units.filter(func(u): return u.kind == "pike").size() == 6,
 		"按任务卡逐项编制部署 33 名守军，含两组枪兵")
 	check(w.units.all(func(u): return map.zone_at(u.nav_pos) == u.home), "守军开始时都在各自战区")
@@ -66,6 +75,30 @@ func check_topology() -> void:
 	check(w.deploy(sea, "ghost"), "海面部署被接受")
 	advance(3.0)
 	check(map.is_walkable_at(w.sides[0].units[0].nav_pos), "从西滩外海部署后可自行登陆")
+
+func open_sea_only(map) -> bool:
+	var seen := PackedByteArray()
+	seen.resize(map.land.size())
+	var shore: Array[int] = []
+	for i in map.land.size():
+		var edge: bool = i % map.width in [0, map.width - 1] or i / map.width == map.depth - 1
+		if edge and map.land[i] == 0:
+			shore.append(i)
+			seen[i] = 1
+	var next := 0
+	while next < shore.size():
+		var i := shore[next]
+		next += 1
+		var tile := Vector2i(i % map.width, i / map.width)
+		for step: Vector2i in map.DIRS:
+			var other := tile + step
+			if not map.in_bounds(other):
+				continue
+			var index: int = map.index(other)
+			if map.land[index] == 0 and seen[index] == 0:
+				shore.append(index)
+				seen[index] = 1
+	return shore.size() + map.land.count(1) == map.land.size()
 
 
 func check_blind_spot() -> void:
@@ -219,11 +252,16 @@ func check_replays() -> void:
 			oil += int(w.beam_fade_started >= 0.0)
 			for route in ROUTES:
 				losses[route] += int(w.route_losses.get(route, 0))
-				var arrived: bool = w.route_observations.get(route, {}).get("first_keep_arrival") != null
+				var arrival = w.route_observations.get(route, {}).get("first_keep_arrival")
+				var arrived: bool = arrival != null
 				if route == "cave":
 					arrived = arrived and w.cave_transits > 0 and w.beam_fade_started >= 0.0
 				arrivals[route] += int(arrived)
 				paths[route] = paths[route] or arrived
+				if replay_seed <= 3 and mode == ("cave_oil" if route == "cave" else route):
+					check(arrived, "%s seed %d 必须抵达岬顶" % [mode, replay_seed])
+					note("T127 %s seed=%d keep=%s cave=%d oil=%.3f" % [
+						mode, replay_seed, str(arrival.at) if arrived else "-", w.cave_transits, w.beam_fade_started])
 			dispose()
 		note("%s wins=%d/%d avg_seconds=%.3f avg_fire=%.3f losses(main/cove/cave)=%d/%d/%d courtyard=%d/%d/%d oil=%d" % [
 			mode, wins, SEEDS, ended / SEEDS, fire / SEEDS, losses.main, losses.cove, losses.cave,

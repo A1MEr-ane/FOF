@@ -6,11 +6,13 @@ render_mode unshaded, shadows_disabled, fog_disabled;
 uniform sampler2D field : filter_linear, repeat_disable;
 uniform vec2 field_origin;
 uniform vec2 field_size;
+uniform float shore_reach;
 uniform float ripple_clock;
-uniform vec3 deep : source_color = vec3(0.064, 0.115, 0.23);
-uniform vec3 swell : source_color = vec3(0.112, 0.213, 0.385);
-uniform vec3 shallows : source_color = vec3(0.21, 0.31, 0.46);
-uniform vec3 foam : source_color = vec3(0.60, 0.69, 0.82);
+uniform vec3 deep : source_color = vec3(0.066, 0.12, 0.23);
+uniform vec3 swell : source_color = vec3(0.12, 0.23, 0.37);
+uniform vec3 shallows : source_color = vec3(0.23, 0.40, 0.48);
+uniform vec3 foam : source_color = vec3(0.73, 0.81, 0.86);
+uniform vec3 fog : source_color = vec3(0.092, 0.145, 0.25);
 
 varying vec2 world_xz;
 
@@ -21,22 +23,27 @@ void vertex() {
 void fragment() {
 	vec2 p = world_xz;
 	vec2 uv = (p - field_origin) / field_size;
-	vec2 coast = texture(field, uv).gb;
-	float distance = coast.x * 3.5;
+	bool in_field = all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
+	vec2 coast = in_field ? texture(field, uv).gb : vec2(1.0, 0.0);
+	float distance_to_shore = coast.x * shore_reach;
 	float time = ripple_clock;
 	float curl = sin(p.x * 0.29 + p.y * 0.35 - time * 0.48);
 	float ripple = 0.5 + 0.5 * sin(p.y * 2.12 + p.x * 0.81 + curl * 1.6 - time * 0.82);
-	float swell_mask = 0.5 + 0.5 * sin(p.y * 0.39 - p.x * 0.12 + curl * 0.66 + time * 0.30);
-	vec3 water = mix(deep, swell, 0.37 * swell_mask + ripple * ripple * 0.11);
-	if (distance < 3.2) {
-		water = mix(water, shallows, (1.0 - smoothstep(0.02, 3.2, distance)) * 0.66);
-		float drift = (curl + sin(p.y * 0.9 - p.x * 0.93 + time)) * 0.09;
-		float first = 1.0 - smoothstep(0.045, 0.19 + fwidth(distance) * 0.55, abs(distance - 0.18 - drift));
-		float second = 1.0 - smoothstep(0.03, 0.12, abs(distance - 0.61 + drift));
-		float breaks = smoothstep(-0.52, 0.68, sin(p.x * 1.74 + p.y * 1.3) + 0.5 * sin(p.x * 4.9 - p.y * 4.2));
-		water = mix(water, foam, first * (0.10 + breaks * 0.50) + second * breaks * 0.21);
+	float mask = 0.5 + 0.5 * sin(p.y * 0.39 - p.x * 0.12 + curl * 0.66 + time * 0.30);
+	vec3 water = mix(deep, swell, 0.42 * mask + ripple * ripple * 0.13);
+	if (coast.x < 0.97) {
+		float wash = 1.0 - smoothstep(0.01, 0.97, coast.x);
+		water = mix(water, shallows, wash * (0.74 + 0.12 * mask));
+		float drift = (curl + sin(p.y * 0.9 - p.x * 0.93 + time)) * 0.11;
+		float anti_alias = fwidth(distance_to_shore) * 0.48;
+		float first = 1.0 - smoothstep(0.05, 0.23 + anti_alias, abs(distance_to_shore - 0.20 - drift));
+		float second = 1.0 - smoothstep(0.04, 0.20 + anti_alias, abs(distance_to_shore - 0.74 + drift));
+		float breaks = smoothstep(-0.42, 0.81, sin(p.x * 1.74 + p.y * 1.3) + 0.44 * sin(p.x * 4.9 - p.y * 4.2));
+		water = mix(water, foam, first * (0.045 + breaks * 0.57) + second * breaks * 0.21);
 	}
 	float dock_glint = coast.y * ripple * ripple * ripple;
-	water += vec3(0.31, 0.11, 0.018) * dock_glint;
-	ALBEDO = lighthouse_sweep(water, water * vec3(0.87, 0.76, 0.54) + vec3(0.21, 0.13, 0.037) * ripple, p);
+	water += vec3(0.26, 0.10, 0.022) * dock_glint;
+	float distance_fog = smoothstep(27.0, 76.0, length((p - vec2(48.0, 34.0)) * vec2(0.79, 1.0))) * 0.48;
+	water = mix(water, fog, distance_fog);
+	ALBEDO = lighthouse_sweep(water, water + vec3(0.12, 0.075, 0.035) * ripple, p);
 }

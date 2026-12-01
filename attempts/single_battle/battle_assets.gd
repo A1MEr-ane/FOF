@@ -6,7 +6,7 @@ const LEGACY_NAVIGATION := "res://attempts/single_battle/map_style/grey_tide.jso
 const TERRAIN_SCENE := "res://attempts/single_battle/map_style/full_map.tscn"
 
 static func apply_terrain(params: Dictionary, args: Dictionary) -> String:
-	var lighthouse: bool = args.get("map") == "lighthouse" or args.get("capture") in ["t124", "t125", "t126"]
+	var lighthouse: bool = args.get("map") == "lighthouse" or args.get("capture") in ["t124", "t125", "t126", "t127"]
 	if args.is_empty():
 		# Siege hands us an empty dictionary for the classic --graybox preset.
 		var cli := OS.get_cmdline_user_args()

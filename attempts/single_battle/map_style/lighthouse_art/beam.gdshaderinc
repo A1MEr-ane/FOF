@@ -1,37 +1,43 @@
 uniform vec2 origin;
 uniform vec2 axis;
 uniform vec2 warning_axis;
+uniform float warning_radius;
 uniform float reach;
 uniform float half_tangent;
 uniform float ceiling;
 uniform float strength;
 uniform float warning;
 
-vec3 lighthouse_sweep(vec3 moonlit, vec3 pigment, vec2 at) {
+float wedge_edge(vec2 offset, vec2 direction) {
+	float ahead = dot(offset, direction);
+	float crosswise = abs(offset.x * direction.y - offset.y * direction.x);
+	float lateral = crosswise / max(0.001, ahead * half_tangent);
+	return ahead <= 0.0 ? 0.0 : 1.0 - smoothstep(0.36, 1.0, lateral);
+}
+
+vec2 lighthouse_light(vec2 at) {
 	if (strength <= 0.0) {
-		return moonlit;
+		return vec2(0.0);
 	}
 	vec2 offset = at - origin;
-	float radius_squared = dot(offset, offset);
-	if (radius_squared >= reach * reach) {
-		return moonlit;
+	float r2 = dot(offset, offset) / (reach * reach);
+	if (r2 >= 1.0) {
+		return vec2(0.0);
 	}
-	float ahead = dot(offset, axis);
-	float crosswise = abs(offset.x * axis.y - offset.y * axis.x);
-	float warn_width = abs(offset.x * warning_axis.y - offset.y * warning_axis.x);
-	float warn_pixel = 0.19 + fwidth(warn_width);
-	float beam = 0.0;
-	float lead = 0.0;
-	float fade = 1.0 - smoothstep(0.63, 1.0, radius_squared / (reach * reach));
-	if (ahead > 0.0 && crosswise < ahead * half_tangent) {
-		float fan = crosswise / max(0.01, ahead * half_tangent);
-		float pool = (ahead / reach - 0.66) * 3.6;
-		beam = strength * fade * smoothstep(0.0, 5.0, ahead)
-			* (0.35 * (1.0 - smoothstep(0.18, 1.0, fan)) + 0.49 * exp(-pool * pool - fan * fan * 5.0));
+	float fade = 1.0 - smoothstep(0.51, 1.0, r2);
+	float edge = wedge_edge(offset, axis);
+	float footprint = strength * fade * edge * (0.45 + 0.30 * edge) * smoothstep(0.0, 0.28, r2);
+	float arc = 0.0;
+	if (warning > 0.0) {
+		float distance_to_arc = abs(sqrt(r2) * reach - warning_radius);
+		arc = warning * fade * wedge_edge(offset, warning_axis)
+			* (1.0 - smoothstep(0.06, 0.85, distance_to_arc));
 	}
-	if (warning > 0.0 && dot(offset, warning_axis) > 4.0 && warn_width < warn_pixel) {
-		lead = warning * fade * (1.0 - smoothstep(0.06, warn_pixel, warn_width));
-	}
-	vec3 dusk = mix(moonlit, pigment * vec3(1.68, 1.38, 0.92) + vec3(0.075, 0.036, 0.008), beam);
-	return mix(dusk, vec3(0.91, 0.68, 0.35), lead * 0.41);
+	return vec2(footprint, arc);
+}
+
+vec3 lighthouse_sweep(vec3 moonlit, vec3 pigment, vec2 at) {
+	vec2 light = lighthouse_light(at);
+	vec3 lit = pigment * vec3(1.17, 1.09, 0.86) + vec3(0.125, 0.081, 0.031);
+	return mix(mix(moonlit, lit, light.x), vec3(0.91, 0.78, 0.58), light.y * 0.28);
 }

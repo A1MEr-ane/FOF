@@ -35,6 +35,7 @@ var climb_edges: Array[PackedInt32Array] = []
 var levels := PackedByteArray()
 var ramp_ids := PackedInt32Array()
 var ramps: Array = []
+var rock_cells := PackedByteArray()
 var level_height := 0.0
 var climb_cost := 0.0
 var climb_multiplier := 1.0
@@ -207,6 +208,20 @@ func setup_elevation(params: Dictionary) -> void:
 	for id in ramps.size():
 		for t in rect_cells(ramps[id].rect):
 			ramp_ids[index(t)] = id
+	var rock_terraces: Array = cfg.elevation.get("rock_terraces", [])
+	if not rock_terraces.is_empty():
+		# Complete the silhouette after marking the authored ground and ramps.
+		rock_cells.resize(land.size())
+		for rock: Dictionary in rock_terraces:
+			var rim := PackedVector2Array()
+			for coordinate: Array in rock.rim:
+				rim.append(Vector2(coordinate[0], coordinate[1]))
+			for i in land.size():
+				if land[i] == 0 and Geometry2D.is_point_in_polygon(Vector2(i % width + 0.5, i / width + 0.5), rim):
+					land[i] = 1
+					blocked[i] = 1
+					levels[i] = int(rock.level)
+					rock_cells[i] = 1
 
 func height_in_tile(t: Vector2i, p: Vector3) -> float:
 	var i := index(t)
@@ -854,7 +869,8 @@ func elevated_line_clear(a: Vector3, b: Vector3, mounted: bool, ranged: bool, av
 			if avoid_edges and (clear_cells[across_x] == 0 or clear_cells[across_z] == 0):
 				return false
 			if ranged:
-				if blocked[across_x] != 0 or blocked[across_z] != 0:
+				if (blocked[across_x] != 0 and not is_low_rock(across_x)
+						or blocked[across_z] != 0 and not is_low_rock(across_z)):
 					return false
 			elif (steps[across_x] == 0 or steps[across_z] == 0
 					or elevation_links[across_x] & z_link == 0 or elevation_links[across_z] & x_link == 0):
@@ -874,7 +890,7 @@ func elevated_line_clear(a: Vector3, b: Vector3, mounted: bool, ranged: bool, av
 			z += 1 if sz > 0 else -1
 			tz = tz + dtz if z != gz else INF
 		if ranged:
-			if blocked[next] != 0:
+			if blocked[next] != 0 and not is_low_rock(next):
 				return false
 		elif steps[next] == 0 or elevation_links[from] & crossed != crossed:
 			return false
@@ -882,6 +898,10 @@ func elevated_line_clear(a: Vector3, b: Vector3, mounted: bool, ranged: bool, av
 			return false
 		from = next
 	return true
+
+func is_low_rock(cell: int) -> bool:
+	# Low coastal skerries sit below a projectile's path across the old shoreline.
+	return not rock_cells.is_empty() and rock_cells[cell] != 0 and levels[cell] == 0
 
 func line_clear(a: Vector3, b: Vector3, mounted := false, ranged := false, avoid_edges := false) -> bool:
 	if level_height > 0.0:
