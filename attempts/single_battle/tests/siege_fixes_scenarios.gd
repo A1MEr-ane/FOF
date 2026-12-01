@@ -4,9 +4,9 @@ const Battle := preload("../main.tscn")
 const GATE_HP := 250
 const ASSAULT_COUNT := 12
 const REPLAY_BASELINE := {
-	7: "db8e5f2ff20355e627b758183f1de94528f98686c675914e47cee7ce4a21d073",
-	11: "1f3494cc42354d81e01ba52e9e99da673574f19ac34827044b663793c2abcad3",
-	23: "ed783ea6aeb656bea19685669006dcd6faa0b8ae1d5e3012308d76f456022f30",
+	7: "9a1179bc69f50375624bd41affd1cfb4b9d62a2ae275fb205113eb5e541c0d2e",
+	11: "f77e4647e1c136f267fc484abdfd211a5cb644627834b7701853b0e9df67d97a",
+	23: "4572407ac8daff6905e6fc3161e0c25d64dc76b2e2998fad89d1568f3cd2fd4c",
 }
 
 var gate_arrival := {}
@@ -239,7 +239,7 @@ func check_speed() -> void:
 		var fast := speed_replay(seed_value, 2.0)
 		check(not normal.is_empty() and normal == fast, "seed %d 的完整结果在 1× 与 2× 必须一致" % seed_value)
 		var digest := normal.sha256_text()
-		check(digest == REPLAY_BASELINE[seed_value], "seed %d 的完整结果与 T120 基准不同" % seed_value)
+		check(digest == REPLAY_BASELINE[seed_value], "seed %d 的完整结果与 T122 基准不同" % seed_value)
 		note("seed %d · 完整 JSON SHA-256 %s" % [seed_value, digest])
 
 

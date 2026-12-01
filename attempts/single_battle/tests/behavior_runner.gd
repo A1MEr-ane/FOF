@@ -35,6 +35,7 @@ const W04 = preload("res://attempts/single_battle/tests/scenarios/w04_crowd_boun
 const W05 = preload("res://attempts/single_battle/tests/scenarios/w05_shield_line.gd")
 const PATHING = preload("res://attempts/single_battle/tests/pathing_scenarios.gd")
 const T121 = preload("t121_scenarios.gd")
+const T122 = preload("t122_scenarios.gd")
 const WATCH_DRIVER = preload("res://attempts/single_battle/tests/watch_driver.gd")
 const SIEGE_FIXES = preload("siege_fixes_scenarios.gd")
 const FEEDBACK = preload("res://attempts/single_battle/tests/feedback_scenarios.gd")
@@ -63,7 +64,7 @@ const TABLE := {
 	"U02": {"script": U02, "title": "潜行避开锁定和威胁、首击秒杀后排、脱战三秒", "seconds": 10.0},
 	"U03": {"script": U03, "title": "攻城五倍伤害、三敌触发扇形横扫、击落水中", "seconds": 1.5},
 	"U04": {"script": U04, "title": "巫妖维持射距、冥火弹范围眩晕与冲锋中断", "seconds": 7.0},
-	"U05": {"script": U05, "title": "部署出场期间不可行动、不可被选为目标、不计威胁，刺客出场后潜行", "seconds": 2.0},
+	"U05": {"script": U05, "title": "部署出场期间不可行动、不可被选为目标、不计威胁，刺客出场后潜行", "seconds": U05.DURATION},
 	"N01": {"script": T120, "title": "四种亡灵的部署扣费与卡面一致", "seconds": 0.0},
 	"N02": {"script": T120, "title": "冥火恢复曲线各阶段 30 秒恢复量为旧版的两倍", "seconds": 0.0},
 	"C01": {"script": C01, "title": "固定步指挥、狂化与虚弱、两次上限", "seconds": 7.0},
@@ -78,6 +79,16 @@ const TABLE := {
 	"W03": {"script": W03, "title": "刺客排队半秒后侧移，三秒内超过巨人", "seconds": 3.0},
 	"W04": {"script": W04, "title": "水边绕行和关闭城门处让位，路径合法且避开敌人", "seconds": 4.0},
 	"W05": {"script": W05, "title": "巨人携丧尸顶开盾兵阵线，禁用横扫和击退", "seconds": 5.5},
+	"W06": {"script": T122, "title": "拉弓受击打断，硬直结束后重拉", "seconds": 0.0},
+	"W07": {"script": T122, "title": "被近身的弓兵先后撤，撤不开则弱近战", "seconds": 0.0},
+	"W08": {"script": T122, "title": "枪兵移动中禁攻，停步架枪 0.6 秒", "seconds": 0.0},
+	"W09": {"script": T122, "title": "枪兵先手克巨人，架枪反刺打断冲锋", "seconds": 0.0},
+	"W10": {"script": T122, "title": "盾兵转身每秒最多 180 度，背面承受全伤", "seconds": 0.0},
+	"W11": {"script": T122, "title": "骑兵过窄坡禁冲锋，开阔地冲锋后硬直", "seconds": 0.0},
+	"A01": {"script": T122, "title": "守军目标锁定与切换分差", "seconds": 0.0},
+	"H01": {"script": T122, "title": "支援清场 6–8 秒后回原岗位", "seconds": 0.0},
+	"H02": {"script": T122, "title": "回防途中交战，击杀后继续回防", "seconds": 0.0},
+	"H03": {"script": T122, "title": "原岗失守，改去最近的己方战区", "seconds": 0.0},
 	"F01": {"script": FEEDBACK, "title": "反馈开关不改变三个种子的完整战斗结果", "seconds": 0.0},
 	"F02": {"script": FEEDBACK, "title": "同一步 200 次死亡时粒子池遵守上限并全部回收", "seconds": 0.0},
 	"F03": {"script": FEEDBACK, "title": "城门与可破墙分级，破口震动不影响逻辑镜头", "seconds": 0.0},
@@ -202,6 +213,10 @@ func start_watch(id: String) -> void:
 	var info: Dictionary = TABLE[id]
 	if info.script == T121:
 		printerr("P01–P03 为无头场景，窗口取证使用 --capture=t121")
+		quit(2)
+		return
+	if info.script == T122:
+		printerr("T122 场景用无头验证")
 		quit(2)
 		return
 	if id in ["G02", "G03", "G04", "G05", "G06"]:

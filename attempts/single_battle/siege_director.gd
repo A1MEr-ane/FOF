@@ -59,8 +59,7 @@ func tick() -> void:
 		u.assigned = u.dispatch_to
 		u.dispatch_to = ""
 		u.dispatch_at = -1
-		u.reserve = false
-		u.marching = true
+		begin_mission(u)
 		u.anchor = main.zone_point(u.assigned)
 		u.slot = u.anchor
 		dispatches += 1
@@ -104,9 +103,17 @@ func tick() -> void:
 			if main.effective_defender(guard):
 				if guard.assigned == z.id: assigned += 1
 				if main.terrain.zone_at(guard.nav_pos) == z.id: stationed += 1
-				if guard.dispatch_to == z.id or (guard.assigned == z.id and guard.home != z.id and guard.dispatch_to.is_empty()):
+				if guard.dispatch_to == z.id or (not guard.returning and guard.assigned == z.id and guard.home != z.id and guard.dispatch_to.is_empty()):
 					responding[z.id] += 1
 		history.append({"time": snappedf(main.time, 0.001), "zone": z.id, "threat": snappedf(threat, 0.01), "stationed": stationed, "assigned": assigned})
+	for u: Soldier in main.sides[1].units:
+		if u.away_on_mission and u.targetable() and not u.marching and u.dispatch_to.is_empty():
+			if sees_local_enemy(u, false):
+				u.return_clear_since = main.time
+			elif main.time + 0.000001 >= u.return_clear_since + float(cfg.return_clear_seconds) and threats[u.assigned] < float(cfg.threat_threshold):
+				return_home(u)
+		elif u.returning and u.targetable() and main.zones[u.assigned].owner != "defender":
+			return_home(u)
 	var targets: Array = main.params.map.zones.duplicate()
 	targets.sort_custom(func(a, b):
 		if threats[a.id] == threats[b.id]:
@@ -245,7 +252,7 @@ func respond_to_city(visible: Array) -> void:
 				point = candidate
 		if not point.is_finite() or u.distance_to(point) <= float(main.params.director.arrival_radius) or not u.change_behavior():
 			continue
-		u.marching = true
+		begin_mission(u)
 		u.relief_point = point
 		u.anchor = point
 		u.slot = point
@@ -253,16 +260,62 @@ func respond_to_city(visible: Array) -> void:
 		u.assigned = terrain.zone_at(point)
 		u.departed_at = main.time
 		u.expected_arrival = main.time + best / u.speed
-		u.reserve = false
 		dispatches += 1
 		record({"event": "depart", "reason": reason, "unit": u.id, "kind": u.kind,
 			"from": u.mission_from, "to": u.assigned, "estimated_arrival_at": snappedf(u.expected_arrival, 0.001)})
 
-func sees_local_enemy(u: Soldier) -> bool:
+func begin_mission(u: Soldier) -> void:
+	if not u.away_on_mission:
+		u.reserve_at_home = u.reserve
+	u.reserve = false
+	u.marching = true
+	u.away_on_mission = true
+	u.return_clear_since = -1.0
+
+func sees_local_enemy(u: Soldier, respect_leash := true) -> bool:
 	for enemy in main.nearby(u.nav_pos, u.sight_range, 0):
-		if u.can_see_enemy(enemy):
+		if respect_leash and u.can_see_enemy(enemy):
+			return true
+		if not respect_leash and main.phase_b.visible(enemy) and main.terrain.line_clear(u.nav_pos, enemy.nav_pos, false, u.ranged):
 			return true
 	return false
+
+func return_home(u: Soldier) -> void:
+	var destination := u.home
+	var post := u.home_post
+	var mounted := u.kind == "cavalry"
+	var travel := travel_seconds(u.nav_pos, post, u.speed, mounted)
+	if main.zones[destination].owner != "defender" or travel < 0.0:
+		destination = ""
+		for zone in main.params.map.zones:
+			if main.zones[zone.id].owner != "defender":
+				continue
+			var point: Vector3 = main.zone_point(zone.id)
+			var seconds := travel_seconds(u.nav_pos, point, u.speed, mounted)
+			if seconds >= 0.0 and (destination.is_empty() or seconds < travel):
+				destination = zone.id
+				post = point
+				travel = seconds
+	if destination.is_empty():
+		if u.returning:
+			u.returning = false
+			u.marching = false
+			u.anchor = u.nav_pos
+			u.relief_point = Vector3.INF
+			u.return_clear_since = main.time
+		return
+	u.mission_from = u.assigned
+	u.assigned = destination
+	u.anchor = post
+	u.relief_point = post
+	u.slot = post
+	u.returning = true
+	u.marching = true
+	u.departed_at = main.time
+	u.expected_arrival = main.time + travel
+	record({"event": "return_home", "unit": u.id, "kind": u.kind, "from": u.mission_from, "to": destination,
+		"home": u.home, "reason": "clear_post" if destination == u.home else "fallback_post",
+		"estimated_arrival_at": snappedf(u.expected_arrival, 0.001)})
 
 func unit_order(u) -> void:
 	if main.retreat_started:
@@ -272,14 +325,22 @@ func unit_order(u) -> void:
 		u.slot = main.terrain.vec(main.params.map.port)
 		return
 	var radius: float = float(main.params.director.arrival_radius)
-	if u.relief_point.is_finite() and main.terrain.inside_city(u.relief_point) != main.terrain.inside_city(u.nav_pos):
+	if u.returning or (u.relief_point.is_finite() and main.terrain.inside_city(u.relief_point) != main.terrain.inside_city(u.nav_pos)):
 		radius = u.arrival_radius
-	if u.marching and u.distance_to(u.anchor) < radius:
+	if u.marching and u.distance_to(u.anchor) <= radius and (not u.returning or main.zones[u.assigned].owner == "defender"):
 		u.relief_point = Vector3.INF
 		u.marching = false
 		u.mission_lock_until = main.time + float(main.params.director.mission_lock_seconds)
-		u.anchor = main.terrain.nearest(u.anchor + main.formation_offset(u.id % int(main.params.director.formation_columns)))
-		record({"event": "arrive", "unit": u.id, "from": u.mission_from, "to": u.assigned, "reason": "mission_arrival", "estimated_arrival_at": snappedf(u.expected_arrival, 0.001), "actual_arrival_at": snappedf(main.time, 0.001), "actual_travel_seconds": snappedf(main.time - u.departed_at, 0.001), "arrival_error_seconds": snappedf(main.time - u.expected_arrival, 0.001), "locked_until": snappedf(u.mission_lock_until, 0.001)})
+		var reason := "return_arrival" if u.returning else "mission_arrival"
+		if u.returning:
+			u.returning = false
+			u.away_on_mission = false
+			u.return_clear_since = -1.0
+			u.reserve = u.assigned == u.home and u.reserve_at_home
+		else:
+			u.return_clear_since = main.time
+			u.anchor = main.terrain.nearest(u.anchor + main.formation_offset(u.id % int(main.params.director.formation_columns)))
+		record({"event": "arrive", "unit": u.id, "from": u.mission_from, "to": u.assigned, "reason": reason, "estimated_arrival_at": snappedf(u.expected_arrival, 0.001), "actual_arrival_at": snappedf(main.time, 0.001), "actual_travel_seconds": snappedf(main.time - u.departed_at, 0.001), "arrival_error_seconds": snappedf(main.time - u.expected_arrival, 0.001), "locked_until": snappedf(u.mission_lock_until, 0.001)})
 	u.slot = u.anchor
 func perceived(ghost) -> bool:
 	if ghost.entrance_until >= 0.0 or not main.phase_b.visible(ghost):

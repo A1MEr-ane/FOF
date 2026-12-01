@@ -7,6 +7,8 @@ const AgentState = preload("res://scripts/agent_state.gd")
 
 var cfg: Dictionary
 var attack_hit_t: float
+var windup: float
+var recovery: float
 var parry_window: Vector2
 var adjacent_count: int
 var adjacent_radius: float
@@ -41,7 +43,9 @@ func setup(unit, exclusives: AgentState, stats: Dictionary) -> void:
 	u = unit
 	cfg = u.main.params.brain
 	attack_cost = cfg.attack_cost
-	attack_hit_t = cfg.hit_time
+	windup = float(stats.get("melee_windup", stats.get("windup", cfg.hit_time)))
+	recovery = float(stats.get("melee_recovery", stats.get("recovery", float(u.combat.animation_lengths.attack) - windup)))
+	attack_hit_t = windup
 	parry_window = Vector2(cfg.parry_window[0], cfg.parry_window[1])
 	adjacent_count = maxi(0, int(cfg.adjacent_count))
 	adjacent_radius_sq = float(cfg.adjacent_radius_sq)
@@ -218,7 +222,7 @@ func _broadcast_pursuit(dir: Vector3) -> int:
 		if not _valid(f):
 			continue
 		var b = f.brain
-		if not b.ready.active or b.stamina < 0.0:
+		if not b.ready.active or b.stamina < 0.0 or f.kind == "pike":
 			continue
 		if dir.normalized().dot(f.enemy_dir.normalized()) < cfg.broadcast_dot_threshold:
 			continue
@@ -231,7 +235,7 @@ func _broadcast_pursuit(dir: Vector3) -> int:
 
 ## 被冲锋：体力够就反冲锋，并带动邻居
 func on_pursued(pursuer) -> void:
-	if stamina < cfg.counter_min_stamina or not ready.active:
+	if stamina < cfg.counter_min_stamina or not ready.active or u.kind == "pike":
 		return
 	if not u.terrain.line_clear(u.nav_pos, pursuer.nav_pos):
 		return
@@ -291,34 +295,56 @@ func _hunting_update() -> void:
 
 
 ## 出手：够得着就进入攻击，并通知对方的盾（可能招架）
+func can_start_attack(t) -> bool:
+	if not _valid(t) or attack.active or not u.hopping.active or not u.alive_grounded.active or u.sliding.active or u.retreating or u.rallying or not u.can_engage(t):
+		return false
+	if u.main.time < maxf(maxf(u.stun_until, u.stagger_until), maxf(u.charge_recover_until, u.rise_until)):
+		return false
+	var reach: float = u.melee_reach(t)
+	return _flat(t.nav_pos - u.nav_pos).length_squared() <= reach * reach and u.terrain.line_clear(u.nav_pos, t.nav_pos)
+
+
 func try_attack(t) -> bool:
-	if not _valid(t) or not u.hopping.active or not u.alive_grounded.active or u.sliding.active or u.retreating or u.rallying or not u.can_engage(t):
+	if not can_start_attack(t) or (u.kind == "pike" and not u.pike_braced()):
 		return false
-	var reach: float = u.radius + t.radius + range_()
-	if _flat(t.nav_pos - u.nav_pos).length_squared() > reach * reach or not u.terrain.line_clear(u.nav_pos, t.nav_pos):
-		return false
-	attack.set_true()
-	target = t
-	_hit_done = false
-	u.play("attack")
-	if t.brain != null:
+	if u.kind == "pike":
+		if t.charge_target != null or t.brain.pursuing.active:
+			strike_back(t)
+		else:
+			begin_attack(t, windup * (2.0 if u.distance_to(t.nav_pos) <= float(u.main.params.units.pike.crowded_range) else 1.0))
+	else:
+		begin_attack(t, windup)
 		t.brain.maybe_parry(self)
 	return true
 
 
+func begin_attack(t, seconds: float) -> void:
+	attack.set_true()
+	target = t
+	_hit_done = false
+	attack_hit_t = seconds
+	u.play("attack")
+
+
+func strike_back(t) -> void:
+	begin_attack(t, 0.0)
+	_hit_done = true
+	_do_hit()
+
+
 func _attack_update() -> void:
-	if not _hit_done and u.anim_t >= attack_hit_t:
+	if not _hit_done and u.anim_t + 0.000001 >= attack_hit_t:
 		_hit_done = true
 		_do_hit()
 		if not attack.active:
 			return
-	if u.anim_done():
+	if u.anim_t + 0.000001 >= attack_hit_t + recovery:
 		stamina -= attack_cost
 		attack.set_false()
 		if stamina > 0.0:
 			try_attack(u.enemy)
 		return
-	if _valid(target):
+	if _valid(target) and u.kind != "pike":
 		var v: Vector3 = _flat(target.nav_pos - u.nav_pos)
 		var m := v.length()
 		if m > 0.001:
@@ -331,12 +357,15 @@ func _attack_update() -> void:
 func _do_hit() -> void:
 	if not _valid(target) or not attack.active or not u.can_engage(target) or not u.terrain.line_clear(u.nav_pos, target.nav_pos):
 		return
-	var d: float = _flat(target.nav_pos - u.nav_pos).length() - (u.radius + target.radius + range_())
+	var d: float = _flat(target.nav_pos - u.nav_pos).length() - u.melee_reach(target)
 	if d > 0.0:
 		return
 	var dir: Vector3 = _flat(target.nav_pos - u.nav_pos).normalized()
 	var atk := {"damage": damage, "knockback": knockback, "stun": stun, "launch": 0.0,
 		"dir": dir, "attacker": self, "source": u}
+	if u.kind == "pike" and (target.kind == "giant" or target.charge_target != null or target.brain.pursuing.active):
+		atk.damage *= float(u.main.params.units.pike.counter_damage_scale)
+		atk["counter"] = true
 	u.main.shake(0.03 * damage)
 	target.deal_damage(atk)
 
@@ -344,7 +373,7 @@ func _do_hit() -> void:
 ## 受击前修改攻击：拼刀、招架、盾挡
 func modify_attack(atk: Dictionary) -> void:
 	var a = atk.get("attacker")
-	if a != null and a.get_script() == get_script() and attack.active and a.attack.active and target == a.u \
+	if not atk.get("counter", false) and a != null and a.get_script() == get_script() and attack.active and a.attack.active and target == a.u \
 			and absf(a.u.anim_norm() - u.anim_norm()) < cfg.clash_phase_window:
 		atk.damage = 0.0
 		atk["clash"] = true
@@ -356,7 +385,7 @@ func modify_attack(atk: Dictionary) -> void:
 		a.u.deal_damage({"damage": 0.0, "knockback": knockback, "stun": cfg.clash_stun, "launch": 0.0,
 			"dir": -atk.dir, "attacker": self, "clash": true})
 		return
-	if a != null and a.get_script() == get_script():
+	if not atk.get("counter", false) and a != null and a.get_script() == get_script():
 		var front: float = (-atk.dir as Vector3).dot(u.facing)
 		if parry.active and _parry_window() and front > 0.0:
 			atk.damage = 0.0
@@ -368,7 +397,7 @@ func modify_attack(atk: Dictionary) -> void:
 
 
 func maybe_parry(attacker) -> void:
-	if not u.retreating and not u.rallying and u.kind != "archer" and (ready.active or pursuing.active):
+	if not u.retreating and not u.rallying and u.kind not in ["archer", "pike"] and u.main.time >= maxf(u.stun_until, u.stagger_until) and (ready.active or pursuing.active):
 		u.play("parry")
 		parry_attacker = attacker
 		parry.set_true()
