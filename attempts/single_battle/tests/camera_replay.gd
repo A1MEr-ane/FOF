@@ -9,6 +9,7 @@ func _initialize() -> void:
 func run() -> void:
 	root.size = Vector2i(1280, 720)
 	var world = Battle.instantiate()
+	world.args.map = "greytide"
 	root.add_child(world)
 	world.set_process(false)
 	var view := View.new()

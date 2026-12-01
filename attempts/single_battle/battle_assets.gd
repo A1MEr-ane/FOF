@@ -4,15 +4,27 @@ const NAVIGATION := "res://attempts/single_battle/map_style/greytide_v2.json"
 const LIGHTHOUSE := "res://attempts/single_battle/map_style/lighthouse.json"
 const LEGACY_NAVIGATION := "res://attempts/single_battle/map_style/grey_tide.json"
 const TERRAIN_SCENE := "res://attempts/single_battle/map_style/full_map.tscn"
+const GREYTIDE_CAPTURES := ["t86", "t90", "t93", "t94", "t98", "t100", "t102", "t105",
+	"t106", "t107", "t108", "t109", "t112", "t113", "t114", "t115", "t116", "t117", "t118", "t120", "t121"]
 
 static func apply_terrain(params: Dictionary, args: Dictionary) -> String:
-	var lighthouse: bool = args.get("map") == "lighthouse" or args.get("capture") in ["t124", "t125", "t126", "t127", "t131", "t132", "t133"]
+	var map_id: String = str(args.get("map", ""))
+	var capture: String = str(args.get("capture", ""))
+	var graybox := args.has("graybox")
 	if args.is_empty():
-		# Siege hands us an empty dictionary for the classic --graybox preset.
+		# 单局在灰盒模式下传入空字典，从命令行保留地图选择。
 		var cli := OS.get_cmdline_user_args()
-		lighthouse = cli.has("--graybox") and cli.has("--map=lighthouse")
-	var path := str(args.get("terrain", LIGHTHOUSE if lighthouse else NAVIGATION))
-	if args.has("graybox") and path != LIGHTHOUSE:
+		graybox = cli.has("--graybox")
+		if graybox:
+			for arg in cli:
+				if arg.begins_with("--map="):
+					map_id = arg.get_slice("=", 1)
+				elif arg.begins_with("--capture="):
+					capture = arg.get_slice("=", 1)
+	if map_id.is_empty():
+		map_id = "greytide" if capture in GREYTIDE_CAPTURES else "lighthouse"
+	var path := str(args.get("terrain", LIGHTHOUSE if map_id == "lighthouse" else NAVIGATION))
+	if graybox and path != LIGHTHOUSE:
 		return ""
 	if not FileAccess.file_exists(path):
 		return "找不到通行数据 " + path if args.has("terrain") else ""

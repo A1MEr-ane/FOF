@@ -84,6 +84,8 @@ var clock_digits: Label
 var dawn: DawnDial
 var fire_bar: FireGauge
 var speed_button: Button
+var briefing: PanelContainer
+var restart_battle: Callable
 var battle_clock := 0.0
 var warned := false
 var warning_start := 0.0
@@ -148,6 +150,23 @@ func setup(motion: Dictionary, roster: Array, prices: Dictionary, toggle_speed: 
 	layout()
 
 
+func show_lighthouse_briefing() -> void:
+	briefing = PanelContainer.new()
+	briefing.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	briefing.add_theme_stylebox_override("panel", BattleHudSurface.surface(INK, GOLD, 10, true))
+	var message := Label.new()
+	message.text = "天亮前占领灯塔院子\n1–4 选兵，左键在海面或滩头部署\n用巫妖在坡脚压制枪阵"
+	briefing.add_child(message)
+	add_child(briefing)
+	layout()
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if restart_battle.is_valid() and event.pressed and not event.echo and event.physical_keycode == KEY_R:
+		get_viewport().set_input_as_handled()
+		restart_battle.call_deferred()
+
+
 func battle_theme() -> Theme:
 	var skin := Theme.new()
 	var font := FontFile.new()
@@ -193,6 +212,12 @@ func layout() -> void:
 		size.y - (card_row.size.y + 20.0) * hud_scale).round()
 	fire_bar.position = card_row.position - Vector2(0, (fire_bar.size.y + 18.0) * hud_scale)
 	speed_button.position = (size - (SPEED_SIZE + Vector2(22, 20)) * hud_scale).round()
+	if briefing != null:
+		briefing.scale = Vector2.ONE * hud_scale
+		var position_hint := Vector2(22, 19) * hud_scale
+		if position_hint.x + briefing.get_combined_minimum_size().x * hud_scale >= dawn.position.x - 8.0 * hud_scale:
+			position_hint.y += (CLOCK_SIZE.y + 8.0) * hud_scale
+		briefing.position = position_hint.round()
 
 
 func update_state(fire: float, capacity: float, now: float, night: float, speed: float) -> void:
@@ -225,6 +250,8 @@ func excluded_rects() -> Array[Rect2]:
 	for control in [card_row, fire_bar, speed_button]:
 		if control.visible:
 			rects.append(control.get_global_rect())
+	if briefing != null and briefing.visible:
+		rects.append(briefing.get_global_rect())
 	return rects
 
 

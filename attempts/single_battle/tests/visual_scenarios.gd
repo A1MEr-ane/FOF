@@ -99,7 +99,7 @@ func check_seed_results() -> void:
 
 func replay(seed_value: int, fast: bool) -> String:
 	w = Battle.instantiate()
-	w.args = {"strategy": "mixed", "seed": str(seed_value), "speed": 1}
+	w.args = {"map": "greytide", "strategy": "mixed", "seed": str(seed_value), "speed": 1}
 	Engine.get_main_loop().root.add_child(w)
 	w.set_process(false)
 	attach_view()
@@ -121,7 +121,7 @@ func replay(seed_value: int, fast: bool) -> String:
 			view.refresh_units(1.0)
 		frames += 1
 	check(w.finished and w.hooks.counts.get("death", 0) > 0 and view.blood.peak_count > 0,
-		"完整默认整图回放须覆盖死亡钩子与血迹批次")
+		"灰潮港整图回放须覆盖死亡钩子与血迹批次")
 	var record := JSON.stringify(w.result())
 	dispose()
 	return record

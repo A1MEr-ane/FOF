@@ -245,7 +245,7 @@ func check_speed() -> void:
 
 func speed_replay(seed_value: int, multiplier: float) -> String:
 	var world = Battle.instantiate()
-	world.args = {"strategy": "mixed", "seed": str(seed_value)}
+	world.args = {"map": "greytide", "strategy": "mixed", "seed": str(seed_value)}
 	Engine.get_main_loop().root.add_child(world)
 	world.set_process(false)
 	world.set_simulation_speed(multiplier)

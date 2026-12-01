@@ -21,7 +21,7 @@ func _initialize() -> void:
 func run() -> void:
 	root.size = Vector2i(1600, 900)
 	var world = Battle.instantiate()
-	world.args = {"strategy": "manual"}
+	world.args = {"map": "greytide", "strategy": "manual"}
 	root.add_child(world)
 	world.set_process(false)
 	check(world.terrain.width == 88 and world.terrain.depth == 72, "正式入口使用 88 × 72 灰潮港 v2")
