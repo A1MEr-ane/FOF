@@ -835,6 +835,23 @@ func reroute_congestion(u: Soldier) -> bool:
 		return false
 	if u.reroutes < int(cfg.max_reroutes):
 		var alternative := choose_route(u, true)
+		if alternative != u.route:
+			# A diversion must be able to peel away from the queue. Reversing into
+			# a follower in a one-file lane can leave both units waiting forever.
+			var passage_direction := (u.route_exit - u.route_entrance).slide(Vector3.UP).normalized()
+			if u.route != "cave" and (u.route_entrance - u.nav_pos).dot(passage_direction) <= float(pathing.spread_taper_near):
+				return false
+			var previous_direction := u.walk_dir
+			var previous_blocker := u.queue_blocker
+			var previous_slot := u.slot
+			u.slot = passage(alternative)[0]
+			u.walk_dir = terrain.direction(u.nav_pos, u.slot, false, false, u.can_climb)
+			var blocked := fine_spatial.blocks_movement(u, terrain, float(combat.contact_slack) + u.radius)
+			u.walk_dir = previous_direction
+			u.queue_blocker = previous_blocker
+			u.slot = previous_slot
+			if blocked:
+				return false
 		if alternative != u.route and u.change_behavior():
 			u.route = alternative
 			if phase_b.analysis: phase_b.choice(u, "reroute")

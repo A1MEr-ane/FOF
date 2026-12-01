@@ -6,7 +6,7 @@ const SOUL_FLAME_PIXELS := 96
 const MIN_HURT_INTERVAL := 0.30
 const MAX_HURT_STRENGTH := 0.25
 
-enum ParticleKind { SOUL, EMBER, DEATH_DUST, DUST, CHIP, FRAGMENT, BREACH_DUST }
+enum ParticleKind { SOUL, EMBER, DEATH_DUST, DUST, CHIP, FRAGMENT, BREACH_DUST, FRENZY }
 
 class Particle extends RefCounted:
 	var sprite := Sprite3D.new()
@@ -24,6 +24,7 @@ class Particle extends RefCounted:
 var config: Dictionary
 var visual: Dictionary
 var death: Dictionary
+var frenzy: Dictionary
 var sync_death_clock := false
 var unit_stats: Dictionary
 var display_position: Callable
@@ -48,6 +49,7 @@ func setup(world, tiles: Dictionary, display: Callable, view_params: Dictionary,
 	config = view_params.feedback
 	visual = view_params.reactions
 	death = view_params.death
+	frenzy = view_params.frenzy
 	sync_death_clock = follow_battle_time
 	unit_stats = world.params.units
 	display_position = display
@@ -132,6 +134,20 @@ func landing_dust(at: Vector3, height: float) -> void:
 	spawn(ParticleKind.DUST, at + Vector3.UP * 0.08, Vector3(0.13, 0.16, 0.04) * height,
 		float(visual.get("landing_dust_seconds", 0.34)), Vector2(0.75, 0.36) * height, Color("#c1ab9d"), 0.0)
 
+func frenzy_particle(id: int, actor: Dictionary, head: Vector3, now: float, strength: float) -> void:
+	var interval := float(frenzy.particle_interval)
+	if not actor.has("frenzy_next"):
+		actor.frenzy_next = now + fposmod(id * 0.618034, 1.0) * interval
+	if now < float(actor.frenzy_next) or available.is_empty():
+		return
+	actor.frenzy_next = now + interval
+	var drift := Vector3(rng.randf_range(-0.19, 0.19), rng.randf_range(0.38, 0.64),
+		rng.randf_range(-0.19, 0.19))
+	var origin := head + Vector3(drift.x, -0.08, drift.z) * 0.65
+	spawn(ParticleKind.FRENZY, origin, drift, float(frenzy.particle_seconds),
+		Vector2(0.09, 0.17), Color(Color(frenzy.particle_color), strength),
+		rng.randf_range(-0.7, 0.7), 0.0, now)
+
 func structure_hit(id: String, center: Vector3, tangent: Vector3, normal: Vector3, width: float) -> void:
 	var origin := center + normal + tangent * rng.randf_range(-0.36, 0.36) * width + Vector3.UP * rng.randf_range(0.4, 0.9)
 	var travel := normal * 0.48 + tangent * rng.randf_range(-0.5, 0.5) + Vector3.UP * 0.22
@@ -196,7 +212,7 @@ func spawn(kind: ParticleKind, origin: Vector3, travel: Vector3, seconds: float,
 	particle.color = color
 	particle.turn = turn
 	var is_soul := kind in [ParticleKind.SOUL, ParticleKind.EMBER]
-	particle.sprite.texture = soul if is_soul else shard if kind == ParticleKind.FRAGMENT else dust
+	particle.sprite.texture = soul if is_soul else shard if kind in [ParticleKind.FRAGMENT, ParticleKind.FRENZY] else dust
 	particle.sprite.pixel_size = 1.0 / (SOUL_FLAME_PIXELS if is_soul else particle.sprite.texture.get_width())
 	particle.sprite.render_priority = 1 if is_soul or kind == ParticleKind.DEATH_DUST else 0
 	draw_particle(particle, 0.0)
@@ -292,6 +308,9 @@ func draw_particle(particle: Particle, age: float) -> void:
 		ParticleKind.CHIP:
 			size = 1.0 - age * 0.48
 			at.y += sin(age * PI) * 0.18
+		ParticleKind.FRENZY:
+			size = 1.0 - age * 0.59
+			fade = smoothstep(0.0, 0.19, age) * (1.0 - smoothstep(0.25, 1.0, age))
 	sprite.position = at
 	sprite.basis = camera_basis.rotated(camera_basis.z, turn).scaled_local(
 		Vector3(particle.size.x * size, particle.size.y * size, 1.0))

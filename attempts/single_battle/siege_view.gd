@@ -18,6 +18,7 @@ const INK := Color("#131c2a")
 const GOLD := Color("#c6aa74")
 const TEXT := Color("#ece5d5")
 const FIRE := Color("#55dac1")
+const FRENZY_GROUND := preload("units3d/frenzy_ground.gdshader")
 const DEPLOYMENT_EDGE := Color(1.0, 1.0, 1.0, 0.73)
 const DEPLOYMENT_LINE_PIXELS := 1.5
 const DEPLOYMENT_SWITCH_SECONDS := 0.15
@@ -88,6 +89,7 @@ var escape_button: Button
 var preview: MeshInstance3D
 var rally_ring: MeshInstance3D
 var markers := {}
+var frenzy_fields := {}
 var actors := {}
 var effect_nodes := {}
 var command := Command.DEPLOY
@@ -143,7 +145,7 @@ func setup(world) -> void:
 	if not main.args.has("sprites"):
 		units3d = Units3D.new()
 		add_child(units3d)
-		units3d.setup(main.params.view.sprite_heights, hurt_color)
+		units3d.setup(main.params.view.sprite_heights, hurt_color, Color(view_params.frenzy.unit_tint))
 	blood = Blood.new()
 	add_child(blood)
 	blood.setup(view_params.blood, field.blood_surface, main.seed_value)
@@ -153,8 +155,7 @@ func setup(world) -> void:
 		entrance_fx = load(ENTRANCE_FX)
 	preview = ring(FIRE, 1.0)
 	rally_ring = ring(GOLD, float(main.params.economy.rally_radius))
-	for name in ["frenzy", "weakness"]:
-		markers[name] = ring(effect_color(name), float(main.params.spell[name].radius))
+	markers.weakness = ring(effect_color("weakness"), float(main.params.spell.weakness.radius))
 	build_ui()
 	if DisplayServer.get_name() != "headless" and not main.args.has("no-feedback"):
 		setup_feedback()
@@ -188,7 +189,7 @@ func setup(world) -> void:
 			if main.bot != null:
 				main.bot.next_deploy = 1.0
 		screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path(default_dir)))
-		if capture_preset in ["t115", "t118"]:
+		if capture_preset in ["t115", "t118", "t120"]:
 			main.set_process(false)
 			screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path("res://shots/" + capture_preset)))
 			var driver = load("res://attempts/single_battle/tests/" + capture_preset + "_capture.gd").new()
@@ -522,6 +523,7 @@ func refresh(alpha := 1.0) -> void:
 	field.sync()
 	if feedback != null:
 		field.update_damage_marks(feedback.clock)
+	refresh_frenzy_fields(main.time + finished_visual_time)
 	refresh_units(alpha)
 	refresh_effects()
 	refresh_hud()
@@ -533,10 +535,73 @@ func refresh(alpha := 1.0) -> void:
 		var marker: MeshInstance3D = markers[name]
 		marker.hide()
 	for cast in main.spell_casts:
-		if main.time < float(cast.until):
+		if cast.spell == "weakness" and main.time < float(cast.until):
 			var marker: MeshInstance3D = markers[cast.spell]
 			marker.show()
 			marker.position = ground(Vector3(cast.point[0], 0, cast.point[1])) + Vector3.UP * 0.09
+
+func refresh_frenzy_fields(now: float) -> void:
+	var settings: Dictionary = view_params.frenzy
+	for i in main.spell_casts.size():
+		var cast: Dictionary = main.spell_casts[i]
+		if cast.spell != "frenzy":
+			continue
+		var remaining := float(cast.until) - now
+		if remaining <= 0.0:
+			if frenzy_fields.has(i):
+				var expired: MeshInstance3D = frenzy_fields[i].mesh
+				expired.hide()
+				expired.queue_free()
+				frenzy_fields.erase(i)
+			continue
+		if not frenzy_fields.has(i):
+			var center := Vector3(cast.point[0], 0.0, cast.point[1])
+			var members := {}
+			for id in cast.units:
+				members[id] = true
+			frenzy_fields[i] = {"mesh": frenzy_ground(center), "center": center, "members": members}
+		var node: MeshInstance3D = frenzy_fields[i].mesh
+		var material := node.material_override as ShaderMaterial
+		var age := now - float(cast.time)
+		var fade := smoothstep(0.0, float(settings.fade_seconds), remaining)
+		var flicker := 0.82 + 0.18 * cos(TAU * float(settings.fade_hz) * remaining)
+		material.set_shader_parameter("cast_progress", clampf(age / float(settings.cast_seconds), 0.0, 1.0))
+		material.set_shader_parameter("rune_phase", age * float(settings.rune_angular_speed))
+		material.set_shader_parameter("visibility", fade * lerpf(flicker, 1.0, fade))
+
+func frenzy_ground(center: Vector3) -> MeshInstance3D:
+	var settings: Dictionary = view_params.frenzy
+	var radius := float(main.params.spell.frenzy.radius)
+	var divisions := ceili(radius * 4.0)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var corners := PackedVector2Array([Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN])
+	var points := PackedVector3Array()
+	points.resize((divisions + 1) * (divisions + 1))
+	for z in divisions + 1:
+		for x in divisions + 1:
+			var offset := Vector2(x, z) / divisions * (radius * 2.0) - Vector2.ONE * radius
+			points[z * (divisions + 1) + x] = field.blood_surface(center + Vector3(offset.x, 0.0, offset.y))
+	for z in divisions:
+		for x in divisions:
+			var index := z * (divisions + 1) + x
+			var tile := [points[index], points[index + 1], points[index + divisions + 2], points[index + divisions + 1]]
+			if not (tile[0].is_finite() and tile[1].is_finite() and tile[2].is_finite() and tile[3].is_finite()):
+				continue
+			for corner in [0, 1, 2, 0, 2, 3]:
+				surface.set_uv((Vector2(x, z) + corners[corner]) / divisions)
+				surface.add_vertex(tile[corner] + Vector3.UP * 0.047)
+	var material := ShaderMaterial.new()
+	material.shader = FRENZY_GROUND
+	material.set_shader_parameter("ground_color", Color(settings.ground_color))
+	material.set_shader_parameter("fill_alpha", float(settings.fill_alpha))
+	material.set_shader_parameter("rim_alpha", float(settings.rim_alpha))
+	var node := MeshInstance3D.new()
+	node.mesh = surface.commit()
+	node.material_override = material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	return node
 
 func refresh_hud() -> void:
 	var interactive := can_play()
@@ -822,6 +887,9 @@ func refresh_units(alpha: float) -> void:
 		actor.stun.position.y = height * 0.88
 		var stealth: bool = u.kind == "assassin" and not main.phase_b.visible(u) and u.alive and action != "spawn"
 		var flash := feedback.unit_flash(u) if feedback != null else 0.0
+		var frenzy := unit_frenzy_tint(u, actor, point, now)
+		if frenzy > 0.0 and feedback != null and actor.frenzy_seen_at == now:
+			feedback.frenzy_particle(u.id, actor, position + Vector3.UP * height, now, frenzy)
 		var squash := reaction.w
 		var lean := 0.0
 		if action == "launch":
@@ -835,13 +903,36 @@ func refresh_units(alpha: float) -> void:
 				action = "stealth"
 			units3d.push(u, action, model_phase(u, action, clock, height, alpha),
 				position, surface, height, stealth, flash, squash, lean, yaw,
-				death_progress if u.faction == 0 else -death_progress)
+				death_progress if u.faction == 0 else -death_progress, frenzy)
 		else:
-			refresh_sprite(u, actor.sprite, action, clock, height, stealth, flash, squash, lean, yaw, death_progress)
+			refresh_sprite(u, actor.sprite, action, clock, height, stealth, flash, squash, lean, yaw, death_progress, frenzy)
 	if units3d != null:
 		units3d.end_frame()
 	blood.update(now)
 	occlusion.finish_frame()
+
+func unit_frenzy_tint(unit: Soldier, actor: Dictionary, point: Vector3, now: float) -> float:
+	if not unit.alive or unit.faction != 0:
+		return 0.0
+	if unit.frenzy_until > main.time and not frenzy_fields.is_empty():
+		var radius := float(main.params.spell.frenzy.radius)
+		for id in frenzy_fields:
+			var zone: Dictionary = frenzy_fields[id]
+			var center: Vector3 = zone.center
+			if zone.members.has(unit.id) and Vector2(point.x - center.x, point.z - center.z).length_squared() <= radius * radius:
+				actor.frenzy_seen_at = now
+				break
+	if not actor.has("frenzy_seen_at"):
+		return 0.0
+	var settings: Dictionary = view_params.frenzy
+	var elapsed := now - float(actor.frenzy_seen_at)
+	var duration := float(settings.tint_return_seconds)
+	if elapsed >= duration:
+		actor.erase("frenzy_seen_at")
+		return 0.0
+	var fade := 1.0 - smoothstep(0.0, duration, elapsed)
+	var pulse := 0.77 + 0.23 * cos(now * TAU * float(settings.tint_pulse_hz) + unit.id * 2.4)
+	return float(settings.tint_strength) * fade * pulse
 
 func update_model_yaw(actor: Dictionary, intent: Vector3, alpha: float) -> float:
 	var desired := atan2(intent.x, intent.z)
@@ -895,7 +986,8 @@ func display_reaction(u: Soldier, action: String, clock: float, point: Vector3, 
 	return Vector4(air, lift, landed, squash)
 
 func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, height: float,
-		stealth: bool, flash: float, squash: float, lean: float, yaw: float, death_progress: float) -> void:
+		stealth: bool, flash: float, squash: float, lean: float, yaw: float, death_progress: float,
+		frenzy: float) -> void:
 	var sprite_action := "idle" if action in ["spawn", "launch", "land"] else action
 	if action in ["fall", "down", "rise", "reassemble"]:
 		var clip: String = Sprites.CLIP_NAMES.get(action, action)
@@ -906,6 +998,10 @@ func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, 
 	if action == "death" and not sprites.atlases.has(u.kind):
 		squash = lerpf(1.0, float(view_params.reactions.down_height), smoothstep(0.0, float(view_params.death.fall_seconds), clock))
 	var sprite_clock := clock if sprite_action == action else 0.0
+	if sprite_action == action and action in ["walk", "retreat", "stealth", "charge"]:
+		var duration := float(sprites.clip_for(u.kind, action).get("duration", 1.0))
+		var cycles := Units3D.ZOMBIE_RUN_CYCLES if u.kind == "ghost" and action == "walk" else 1
+		sprite_clock = fposmod(model_phase(u, action, clock, height) * cycles, 1.0) * duration
 	if action == "death":
 		var clip := sprites.clip_for(u.kind, "death")
 		sprite_clock *= float(clip.get("duration", 1.0)) / float(view_params.death.fall_seconds)
@@ -939,9 +1035,9 @@ func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, 
 		tint.a = 0.53
 	if u.rallying:
 		tint = tint.lerp(Color("#f1dab1", tint.a), 0.35)
-	if main.time < u.frenzy_until:
-		tint = tint.lerp(effect_color("frenzy"), 0.35)
-	elif main.time < u.weakness_until:
+	if frenzy > 0.0:
+		tint *= Color.WHITE.lerp(Color(view_params.frenzy.unit_tint), frenzy)
+	if main.time < u.weakness_until:
 		tint = tint.lerp(effect_color("weakness"), 0.35)
 	if death_progress > 0.0:
 		if u.faction == 0:
@@ -954,7 +1050,12 @@ func model_phase(u: Soldier, action: String, clock: float, height: float, alpha 
 		"spawn": return clock
 		"idle": return fposmod(clock, 1.0)
 		"death": return clock / float(view_params.death.fall_seconds)
-		"walk", "retreat", "stealth", "charge": return fposmod(lerpf(u.previous_walked, u.walked, alpha) / height + float(u.id) * 0.13, 1.0)
+		"walk", "retreat", "stealth", "charge":
+			var strides := lerpf(u.previous_walked, u.walked, alpha) / height
+			if u.kind == "ghost" and action == "walk":
+				strides = strides * float(view_params.motion.zombie_run_rate) / Units3D.ZOMBIE_RUN_CYCLES
+				return fposmod(strides + float(u.id) * 0.381966, 1.0)
+			return fposmod(strides + float(u.id) * 0.13, 1.0)
 	return clock / action_seconds(u, action, true)
 
 func action_seconds(u: Soldier, action: String, modeled: bool) -> float:
@@ -1050,6 +1151,8 @@ func refresh_effects() -> void:
 		var a: Vector3 = fx.from
 		var b: Vector3 = fx.to
 		var kind: String = fx.kind
+		if kind == "frenzy":
+			continue
 		if kind == "entrance" and entrance_fx != null:
 			if not effect_nodes.has(key):
 				entrance_fx.play(self, StringName(Sprites.FOLDERS[fx.unit_kind]), field.display_position(a))
@@ -1066,7 +1169,7 @@ func refresh_effects() -> void:
 			var sprite := sprite_node(self)
 			var tile := "clash"
 			match kind:
-				"fire_bolt", "fire_impact", "reassemble", "frenzy", "weakness", "entrance": tile = "fire"
+				"fire_bolt", "fire_impact", "reassemble", "weakness", "entrance": tile = "fire"
 				"dust", "sweep": tile = "dust"
 			sprite.texture = sprites.sample_tiles[tile]
 			sprite.pixel_size = 0.009 if kind == "fire_impact" else 0.005
@@ -1095,7 +1198,7 @@ func place_battle_effect(sprite: Sprite3D, kind: String, a: Vector3, b: Vector3,
 
 static func effect_color(kind: String) -> Color:
 	match kind:
-		"frenzy", "reassemble", "fire_bolt", "fire_impact", "entrance": return Color("#71ecc6")
+		"reassemble", "fire_bolt", "fire_impact", "entrance": return Color("#71ecc6")
 		"weakness": return Color("#c1ade0")
 		"backstab", "clash", "arrow": return Color("#fae0a0")
 		_: return Color.WHITE

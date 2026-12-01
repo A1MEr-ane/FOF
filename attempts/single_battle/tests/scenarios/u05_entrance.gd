@@ -17,7 +17,7 @@ var visible_threat := false
 
 
 func build() -> void:
-	make_world({"economy": {"initial": 100}, "director": {"global_perception": true, "think_seconds": 0.0},
+	make_world({"economy": {"initial": 105, "capacity": 105}, "director": {"global_perception": true, "think_seconds": 0.0},
 		"units": {"archer": {"accuracy": 1.0}}})
 	guard = add("archer", 1, cell(29, 32), "coast")
 	guard.next_arrow = 0.0

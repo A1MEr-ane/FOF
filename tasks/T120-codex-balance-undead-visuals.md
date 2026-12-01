@@ -5,7 +5,7 @@ owner: codex
 status: queued
 branch: codex/t120-balance-visuals
 worktree: ../FOF-t120
-allowed: [attempts/single_battle/siege_params.json, attempts/single_battle/view_params.json, attempts/single_battle/siege_view.gd, attempts/single_battle/battle_units3d.gd, attempts/single_battle/units3d/, attempts/single_battle/hud/, attempts/single_battle/tests/, tools/verify/single_battle.sh, docs/single-battle-v1.md, docs/units.md, reports/agents/]
+allowed: [attempts/single_battle/siege_params.json, attempts/single_battle/siege_unit.gd, attempts/single_battle/siege.gd, attempts/single_battle/view_params.json, attempts/single_battle/siege_view.gd, attempts/single_battle/battle_units3d.gd, attempts/single_battle/units3d/, attempts/single_battle/hud/, attempts/single_battle/tests/, tools/verify/single_battle.sh, docs/single-battle-v1.md, docs/units.md, reports/agents/]
 forbidden: [attempts/single_battle/siege_director.gd, attempts/single_battle/siege_spatial.gd, attempts/single_battle/map_style/, attempts/single_battle/terrain/, scripts/, proto/, tasks/, art/, docs/canon/]
 verify: tools/verify/single_battle.sh
 retry_limit: 3
@@ -63,3 +63,12 @@ escalate_if: [整图 300 单位平均帧率低于 55, 现有行为测试需要�
   - `03-frenzy-cast.png`：施放瞬间。
   - `04-frenzy-active.png`：持续期间，范围内外都有亡灵。
 - 报告 `reports/agents/T120.md`，开头 YAML 摘要写明测试结果、新旧基准对比、帧率风险。**报告和提交优先**。如果沙箱无法提交，在报告里说明，Lead 来提交。
+
+## Lead 补充（2026-12-01，第一轮被 B02 阻塞后）
+- 第一轮结论：丧尸移速 2.5 时，B02 只有 3/10 通过（旧速度 9/10）。用户明确要求丧尸更快，**不降速，也不放宽 B02**。
+- 先查原因。允许为此修改 `siege_unit.gd`、`siege.gd` 里的排队、让行、改道逻辑。可能的原因有：
+  - 停滞判定、改道判定的阈值用的是固定距离或固定时间，没有按速度换算。
+  - 速度变快后分离推力和前进方向打架，造成互锁。
+- 修完后 B02 不低于 5/10，同时 T116 的 J02–J05（抽搐、参战比例）不能退步。
+- 然后完成原卡第 2–4 节的视觉部分（丧尸疯狂感、刺客可读性、狂化特效），以及 B01、B02、R01 测试和截图。
+- 报告里写明 B02 的根因和修法。

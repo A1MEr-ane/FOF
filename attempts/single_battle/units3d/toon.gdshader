@@ -6,13 +6,17 @@ render_mode unshaded, cull_back, shadows_disabled, fog_disabled;
 
 uniform vec4 rim_color : source_color = vec4(0.30, 0.86, 0.75, 1.0);
 uniform vec4 hurt_color : source_color = vec4(0.69, 0.42, 0.34, 1.0);
+uniform vec4 frenzy_color : source_color = vec4(0.92, 0.36, 0.81, 1.0);
+uniform bool battle_playback = false;
 uniform float rim_strength : hint_range(0.0, 1.0) = 0.84;
+uniform float rim_wrap : hint_range(0.0, 1.0) = 0.0;
 uniform vec3 moon_direction = vec3(-0.58, 0.80, 0.18);
 uniform vec3 moon_white = vec3(0.96, 1.05, 1.29);
 uniform vec3 sky_shade = vec3(0.36, 0.40, 0.72);
 varying vec3 facing_world;
 varying vec3 palette;
 varying flat float hurt_flash;
+varying flat float frenzy_tint;
 
 vec3 linear_to_srgb(vec3 value) {
 	return mix(12.92 * value, 1.055 * pow(value, vec3(1.0 / 2.4)) - 0.055,
@@ -28,6 +32,7 @@ void vertex() {
 	facing_world = MODEL_NORMAL_MATRIX * NORMAL;
 	palette = COLOR.rgb;
 	hurt_flash = crowd ? INSTANCE_CUSTOM.z : 0.0;
+	frenzy_tint = battle_playback ? INSTANCE_CUSTOM.x : 0.0;
 }
 
 void fragment() {
@@ -56,10 +61,11 @@ void fragment() {
 		base = linear_to_srgb(base);
 	}
 	float edge = smoothstep(0.43, 0.84, 1.0 - abs(normalize(NORMAL).z));
-	float backlight = smoothstep(-0.45, 0.32, -light);
+	float backlight = mix(smoothstep(-0.45, 0.32, -light), 1.0, rim_wrap);
 	float rim_mask = (1.0 - step(0.5, UV.x)) * (1.0 - emissive);
 	vec3 color = mix(base, rim_color.rgb, rim_mask * edge * backlight * rim_strength);
 	ALBEDO = color * mix(vec3(1.0), clamp(hurt_color.rgb, vec3(0.0), vec3(1.0)), hurt_flash);
+	ALBEDO *= mix(vec3(1.0), clamp(frenzy_color.rgb, vec3(0.0), vec3(1.0)), frenzy_tint);
 	ALBEDO = mix(ALBEDO, rim_color.rgb * 1.10, ember);
 	EMISSION = rim_color.rgb * (ember * 0.28);
 }
