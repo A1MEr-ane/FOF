@@ -9,6 +9,39 @@ const DEPLOYMENT_FLASH = preload("res://attempts/single_battle/camera/deployment
 const GreyTideArt = preload("res://attempts/single_battle/map_style/full_map.tscn")
 const FullMap = preload("res://attempts/single_battle/map_style/full_map.gd")
 const DEPLOYMENT_FLASH_SECONDS := 0.4
+const DEPLOYMENT_MASK_SCALE := 16
+const DEPLOYMENT_HINT_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+
+uniform sampler2D allowed_mask : filter_linear_mipmap, repeat_disable;
+uniform vec2 mask_size;
+uniform float edge_lod;
+uniform vec4 tint : source_color;
+uniform float fill_alpha;
+uniform float edge_alpha;
+uniform float strength;
+varying vec3 ground_position;
+
+void vertex() {
+	ground_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	// Grey Tide terrain batches carry baked vertex colors without normals.
+	vec3 face = cross(dFdx(ground_position), dFdy(ground_position));
+	vec2 uv = (ground_position.xz + vec2(1.0)) / mask_size;
+	float coverage = textureLod(allowed_mask, uv, 0.0).r;
+	if (coverage <= 0.0 || abs(face.y) < length(face) * 0.1) {
+		discard;
+	}
+	float neighborhood = textureLod(allowed_mask, uv, edge_lod).r;
+	float edge = smoothstep(0.0, 0.45, 1.0 - neighborhood);
+	float weight = strength * coverage * mix(fill_alpha, edge_alpha, edge);
+	ALBEDO = tint.rgb;
+	ALPHA = clamp(weight, 0.0, 1.0);
+}
+"""
 const SHORE_REACH := 3.0
 # Gate fissures use fractions of the doorway width and height, with a width multiplier at each bend.
 const GATE_FISSURES := [
@@ -50,10 +83,19 @@ var last_topology := {}
 var sprite_light := Color.WHITE
 var ground_mesh: MeshInstance3D
 var water_mesh: MeshInstance3D
+var fallback_roads: MeshInstance3D
 var deployment_flash_material := ShaderMaterial.new()
 var deployment_flash_area: Map.DeploymentArea
 var deployment_flash_region := -1
 var deployment_flash_left := 0.0
+var deployment_hint_settings: Dictionary
+var deployment_hint_material: ShaderMaterial
+var deployment_hint_area: Map.DeploymentArea
+var deployment_hint_strength := 0.0
+var deployment_hint_elapsed := 0.0
+var deployment_hint_masks := {}
+var deployment_hint_surfaces: Array[MeshInstance3D] = []
+var deployment_hint_water: MeshInstance3D
 var damage_marks: Dictionary[String, DamageMarks] = {}
 var damage_feedback: Dictionary
 
@@ -129,7 +171,7 @@ func build_fallback() -> void:
 					paths.stroke(p, p.move_toward(to + Vector3.UP * p.y, 0.6), 0.72, Color("#938473"))
 	ground_mesh = land.instance(self, "海岸与坡地", ink)
 	if map.level_height <= 0:
-		paths.instance(self, "道路", ink)
+		fallback_roads = paths.instance(self, "道路", ink)
 	for id in ["gate", "weak"]:
 		var rect: Array = cfg.gate_rect if id == "gate" else cfg.weak_rect
 		structures[id] = wall(rect, Color("#665347") if id == "gate" else Color("#776c62"), id)
@@ -535,6 +577,98 @@ func deployment_advance_flash(delta: float) -> void:
 		clear_deployment_flash()
 	else:
 		deployment_flash_material.set_shader_parameter("strength", deployment_flash_left / DEPLOYMENT_FLASH_SECONDS)
+
+func show_deployment_hint(area: Map.DeploymentArea) -> void:
+	if deployment_hint_material == null:
+		setup_deployment_hint()
+	if area != deployment_hint_area:
+		if not deployment_hint_masks.has(area):
+			deployment_hint_masks[area] = build_deployment_hint_mask(area)
+		deployment_hint_material.set_shader_parameter("allowed_mask", deployment_hint_masks[area])
+	deployment_hint_area = area
+	deployment_hint_elapsed = 0.0
+	set_deployment_hint_strength(0.0)
+	for surface in deployment_hint_surfaces:
+		surface.show()
+	deployment_hint_water.visible = area.allow_water
+
+func clear_deployment_hint() -> void:
+	if deployment_hint_area == null:
+		return
+	deployment_hint_area = null
+	set_deployment_hint_strength(0.0)
+	for surface in deployment_hint_surfaces:
+		surface.hide()
+	deployment_hint_water.hide()
+
+func deployment_advance_hint(delta: float) -> void:
+	if deployment_hint_area == null:
+		return
+	deployment_hint_elapsed += delta
+	var fade_in := float(deployment_hint_settings.fade_in_seconds)
+	var fade_out := float(deployment_hint_settings.fade_out_seconds)
+	var hold_end := fade_in + float(deployment_hint_settings.hold_seconds)
+	if deployment_hint_elapsed + 0.000000001 >= hold_end + fade_out:
+		clear_deployment_hint()
+	else:
+		set_deployment_hint_strength(minf(deployment_hint_elapsed / fade_in,
+			clampf(1.0 - (deployment_hint_elapsed - hold_end) / fade_out, 0.0, 1.0)))
+
+func set_deployment_hint_strength(value: float) -> void:
+	if value != deployment_hint_strength:
+		deployment_hint_strength = value
+		deployment_hint_material.set_shader_parameter("strength", value)
+
+func setup_deployment_hint() -> void:
+	var shader := Shader.new()
+	shader.code = DEPLOYMENT_HINT_SHADER
+	deployment_hint_material = ShaderMaterial.new()
+	deployment_hint_material.shader = shader
+	deployment_hint_material.render_priority = -1
+	var map = world.terrain
+	var settings := deployment_hint_settings
+	deployment_hint_material.set_shader_parameter("mask_size", Vector2(map.width + 2, map.depth + 2))
+	deployment_hint_material.set_shader_parameter("tint", Color(settings.color))
+	deployment_hint_material.set_shader_parameter("fill_alpha", float(settings.fill_alpha))
+	deployment_hint_material.set_shader_parameter("edge_alpha", float(settings.edge_alpha))
+	deployment_hint_material.set_shader_parameter("edge_lod", log(float(settings.edge_width) * DEPLOYMENT_MASK_SCALE) / log(2.0))
+	deployment_hint_surfaces.append(deployment_hint_surface(ground_mesh))
+	if grey_tide != null:
+		deployment_hint_surfaces.append(deployment_hint_surface(grey_tide.land.paving_mesh))
+	elif fallback_roads != null:
+		deployment_hint_surfaces.append(deployment_hint_surface(fallback_roads))
+	deployment_hint_water = deployment_hint_surface(water_mesh)
+
+func deployment_hint_surface(source: MeshInstance3D) -> MeshInstance3D:
+	# Share the terrain mesh and depth test independently of the red flash overlay.
+	var surface := MeshInstance3D.new()
+	surface.name = "DeploymentHint"
+	surface.mesh = source.mesh
+	surface.material_override = deployment_hint_material
+	surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	surface.hide()
+	source.add_child(surface)
+	return surface
+
+func build_deployment_hint_mask(area: Map.DeploymentArea) -> ImageTexture:
+	var map = world.terrain
+	var scale := DEPLOYMENT_MASK_SCALE
+	# The padded border extends the water profile beyond the navigation grid.
+	var mask := Image.create_empty((map.width + 2) * scale, (map.depth + 2) * scale, false, Image.FORMAT_R8)
+	mask.fill(Color.WHITE if area.allow_water else Color.BLACK)
+	for z in map.depth:
+		for x in map.width:
+			var cell: int = z * map.width + x
+			var allowed: bool = map.walkable_cells[cell] != 0 or (area.allow_water and map.land[cell] == 0)
+			if allowed != area.allow_water:
+				mask.fill_rect(Rect2i((x + 1) * scale, (z + 1) * scale, scale, scale), Color.WHITE if allowed else Color.BLACK)
+	for region in area.regions:
+		for rect: Rect2 in region:
+			var from := Vector2i(((rect.position + Vector2.ONE) * scale).round())
+			var to := Vector2i(((rect.end + Vector2.ONE) * scale).round())
+			mask.fill_rect(Rect2i(from, to - from), Color.BLACK)
+	mask.generate_mipmaps()
+	return ImageTexture.create_from_image(mask)
 
 static func solid(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()

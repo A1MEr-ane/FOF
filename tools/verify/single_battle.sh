@@ -51,8 +51,8 @@ with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
     logs = Path(directory)
     listing = run(logs, 'behavior-list', '--script', runner, '--', '--list')
     case_ids = [line.split()[0].decode() for line in listing if re.match(rb'^[A-Z][0-9]{2}  ', line)]
-    if len(case_ids) != 63 or len(set(case_ids)) != 63:
-        sys.exit('SINGLE BATTLE FAIL: expected 63 distinct behavior scenarios')
+    if len(case_ids) != 66 or len(set(case_ids)) != 66:
+        sys.exit('SINGLE BATTLE FAIL: expected 66 distinct behavior scenarios')
 
     # Keep the per-process timeout while isolating the full-battle replays.
     replay_ids = ('F01', 'V03', 'G06')
@@ -72,7 +72,7 @@ with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
             print(line.decode())
         elif show_notes and line.startswith(b'  . '):
             print(line.decode())
-    print('T86 SUMMARY: 63 passed, 0 failed, 63 total', flush=True)
+    print('T86 SUMMARY: 66 passed, 0 failed, 66 total', flush=True)
 
     presentation = run(logs, 'presentation', '--script', 'res://attempts/single_battle/tests/presentation.gd', '--', legacy)
     summary_sign = b'T90 PRESENTATION: 0 failures'

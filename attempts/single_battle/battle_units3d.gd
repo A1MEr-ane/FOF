@@ -9,6 +9,7 @@ const MODEL_DIR := "res://assets/models/units/"
 const UNDEAD_RIM := Color("#55dac1")
 const DEFENDER_RIM := Color("#e7bb76")
 const SHADOW_LIFT := 0.075
+const ZOMBIE_MODELS := ["ghost", "zombie_stocky", "zombie_hunched"]
 const ZOMBIE_RUN_CYCLES := 3
 const ZOMBIE_RUN_VARIANTS := 3
 const ASSASSIN_COLORS := {
@@ -37,7 +38,7 @@ const CLIPS := {
 	"reassemble": ["rise_again", "rise"],
 }
 const ACTION_LENGTHS := {
-	"shoot": 0.65, "cast": 0.75, "sweep": 0.7, "slam": 0.8, "backstab": 0.5,
+	"shoot": 0.65, "cast": 0.75, "sweep": 0.7, "slam": 0.8, "backstab": 0.5, "brace": 0.6,
 }
 
 class Batch extends RefCounted:
@@ -98,8 +99,11 @@ var frame_max_tilt := 0.0
 
 
 func setup(heights: Dictionary, hurt_color: Color, frenzy_color: Color) -> void:
-	for kind: String in Sprites.FOLDERS:
-		var path := MODEL_DIR.path_join(Sprites.FOLDERS[kind])
+	var folders := Sprites.FOLDERS.merged({
+		"pike": "pikeman", "zombie_stocky": "zombie_stocky", "zombie_hunched": "zombie_hunched",
+	})
+	for kind: String in folders:
+		var path := MODEL_DIR.path_join(folders[kind])
 		if not ResourceLoader.exists(path + ".scn", "PackedScene"):
 			continue
 		var spec = JSON.parse_string(FileAccess.get_file_as_string(path + ".json"))
@@ -111,10 +115,11 @@ func setup(heights: Dictionary, hurt_color: Color, frenzy_color: Color) -> void:
 		if model == null:
 			push_warning("单局退回精灵，无法读取 " + path + ".scn 的骨骼、网格或基础动作")
 			continue
-		var stock_height: float = float(heights[kind])
+		var height_key := "ghost" if kind in ZOMBIE_MODELS else kind
 		if spec is Dictionary:
+			var stock_height := float(heights.get(height_key, spec.get("height", 1.5)))
 			model.scale_factor = stock_height / maxf(0.01, float(spec.get("height", stock_height)))
-		var defender := kind in ["shield", "archer", "cavalry"]
+		var defender := kind in ["shield", "archer", "cavalry", "pike"]
 		var body_material := ShaderMaterial.new()
 		body_material.shader = TOON
 		body_material.set_shader_parameter("rim_color", DEFENDER_RIM if defender else UNDEAD_RIM)
@@ -186,7 +191,7 @@ func bake(source: Node3D, fps: int, kind: String) -> Model:
 		model.clips[name] = Vector2i(rows + 1, intervals)
 		rows += intervals + 3
 	var run_bones: Array[int] = []
-	if kind == "ghost" and model.clips.has("walk"):
+	if kind in ZOMBIE_MODELS and model.clips.has("walk"):
 		for bone_name in ["spine", "head", "arm_l", "arm_r"]:
 			run_bones.append(rig.find_bone(bone_name))
 		if not run_bones.has(-1):
@@ -348,17 +353,36 @@ func begin_frame(units: Array) -> void:
 
 
 func allocate_for(units: Array) -> void:
-	var by_kind := {}
+	var by_model := {}
 	for unit: Soldier in units:
-		by_kind[unit.kind] = int(by_kind.get(unit.kind, 0)) + 1
-	for kind: String in models:
-		var model := models[kind]
-		var count: int = by_kind.get(kind, 0)
+		var model := model_for(unit)
+		if model != null:
+			by_model[model] = int(by_model.get(model, 0)) + 1
+	for model: Model in models.values():
+		var count: int = by_model.get(model, 0)
 		model.body.allocate(count)
 		model.shadow.allocate(count)
 		model.airborne_shadow.allocate(count)
 		if model.stealth != null:
 			model.stealth.allocate(count)
+
+
+func model_for(unit: Soldier) -> Model:
+	if unit.kind == "ghost":
+		return models.get(ZOMBIE_MODELS[unit.id % ZOMBIE_MODELS.size()], models.get("ghost"))
+	return models.get(unit.kind)
+
+
+static func pike_pose(unit: Soldier, action: String, actor: Dictionary, now: float) -> String:
+	if unit.walk_dir.length_squared() > 0.03:
+		actor.pike_moving = true
+		return "walk" if action in ["idle", "walk", "attack", "retreat"] else action
+	if actor.get("pike_moving", false):
+		actor.pike_moving = false
+		actor.brace_started = now
+	if action in ["idle", "attack"] and now < float(actor.get("brace_started", -INF)) + float(ACTION_LENGTHS.brace):
+		return "brace"
+	return action
 
 
 func end_frame() -> void:
@@ -372,10 +396,9 @@ func end_frame() -> void:
 			model.stealth.flush()
 
 
-func push(unit: Soldier, action: String, phase: float, position: Vector3, ground: Vector3,
+func push(model: Model, unit: Soldier, action: String, phase: float, position: Vector3, ground: Vector3,
 		height: float, stealth: bool, flash: float, squash: float, lean: float, yaw: float,
 		death := 0.0, frenzy := 0.0) -> void:
-	var model := models[unit.kind]
 	var name: String = model.actions.get(action, action)
 	if unit.kind == "ghost" and action == "walk":
 		name = "run_%d" % (unit.id % ZOMBIE_RUN_VARIANTS)
