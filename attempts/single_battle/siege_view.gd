@@ -191,12 +191,13 @@ func setup(world) -> void:
 			if main.bot != null:
 				main.bot.next_deploy = 1.0
 		screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path(default_dir)))
-		var lighthouse_capture: bool = main.terrain.lighthouse and capture_preset in ["t129", "t131"]
+		var lighthouse_capture: bool = main.terrain.lighthouse and capture_preset in ["t129", "t131", "t132"]
 		if lighthouse_capture or capture_preset in [
 				"t115", "t118", "t120", "t121", "t124", "t125", "t126", "t127"]:
 			main.set_process(false)
 			screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path("res://shots/" + capture_preset)))
-			var script := ("lighthouse_" if lighthouse_capture else "") + capture_preset + "_capture"
+			var capture_driver := "t131" if capture_preset == "t132" else capture_preset
+			var script := ("lighthouse_" if lighthouse_capture else "") + capture_driver + "_capture"
 			var driver = load("res://attempts/single_battle/tests/" + script + ".gd").new()
 			add_child(driver)
 			driver.call_deferred("run", self)

@@ -97,7 +97,7 @@ var deployment_hint_area: Map.DeploymentArea
 var deployment_hint_strength := 0.0
 var deployment_hint_elapsed := 0.0
 var deployment_hint_masks := {}
-var deployment_hint_surfaces: Array[MeshInstance3D] = []
+var deployment_hint_surfaces: Array[GeometryInstance3D] = []
 var deployment_hint_water: MeshInstance3D
 var damage_marks: Dictionary[String, DamageMarks] = {}
 var damage_feedback: Dictionary
@@ -766,6 +766,8 @@ func deployment_flash(area: Map.DeploymentArea, region: int, pos: Vector3) -> vo
 		ground_mesh.material_overlay = deployment_flash_material
 		if grey_tide != null:
 			grey_tide.land.paving_mesh.material_overlay = deployment_flash_material
+		elif lighthouse_art != null:
+			lighthouse_art.land.courtyard.instance.material_overlay = deployment_flash_material
 	if not world.terrain.is_land_at(pos) or (area.allow_water and region >= 0):
 		water_mesh.material_overlay = deployment_flash_material
 
@@ -775,6 +777,8 @@ func clear_deployment_flash() -> void:
 	water_mesh.material_overlay = null
 	if grey_tide != null:
 		grey_tide.land.paving_mesh.material_overlay = null
+	elif lighthouse_art != null:
+		lighthouse_art.land.courtyard.instance.material_overlay = null
 
 func deployment_advance_flash(delta: float) -> void:
 	if deployment_flash_left <= 0.0:
@@ -842,15 +846,24 @@ func setup_deployment_hint() -> void:
 	deployment_hint_surfaces.append(deployment_hint_surface(ground_mesh))
 	if grey_tide != null:
 		deployment_hint_surfaces.append(deployment_hint_surface(grey_tide.land.paving_mesh))
+	elif lighthouse_art != null:
+		deployment_hint_surfaces.append(deployment_hint_surface(lighthouse_art.land.courtyard.instance))
 	elif fallback_roads != null:
 		deployment_hint_surfaces.append(deployment_hint_surface(fallback_roads))
-	deployment_hint_water = deployment_hint_surface(water_mesh)
+	deployment_hint_water = deployment_hint_surface(water_mesh) as MeshInstance3D
 
-func deployment_hint_surface(source: MeshInstance3D) -> MeshInstance3D:
-	# Share the terrain mesh and depth test independently of the red flash overlay.
-	var surface := MeshInstance3D.new()
+func deployment_hint_surface(source: GeometryInstance3D) -> GeometryInstance3D:
+	# Share the source geometry and depth test independently of the red flash overlay.
+	var surface: GeometryInstance3D
+	if source is MultiMeshInstance3D:
+		var tiled := MultiMeshInstance3D.new()
+		tiled.multimesh = source.multimesh
+		surface = tiled
+	else:
+		var ground := MeshInstance3D.new()
+		ground.mesh = source.mesh
+		surface = ground
 	surface.name = "DeploymentHint"
-	surface.mesh = source.mesh
 	surface.material_override = deployment_hint_material
 	surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	surface.hide()

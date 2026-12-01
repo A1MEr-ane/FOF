@@ -110,6 +110,8 @@ func run() -> void:
 		world.view.refresh()
 		hide_render_layer(world.view, hidden_layer)
 	if art_metrics:
+		if lighthouse:
+			print_lighthouse_ground(world.view)
 		var counts := geometry_counts(world.view)
 		print("T129 GEOMETRY: hidden=%s surfaces=%d objects=%d primitives=%d vertices=%d (active scene estimate, before renderer culling)" % [
 			hidden_layer if not hidden_layer.is_empty() else "none", counts.x, counts.y, counts.z, counts.w])
@@ -192,6 +194,8 @@ func run() -> void:
 		print("T118 BLOOD: %d minimum / %d limit" % [minimum_blood, int(blood.config.limit)])
 	var target_fps := LIGHTHOUSE_MIN_FPS if lighthouse else MIN_FPS
 	if lighthouse:
+		if breakdown:
+			print_lighthouse_ground(world.view)
 		print("T131 FPS TARGET: %.2f / %.0f fps" % [fps, target_fps])
 	var fps_valid := fps >= target_fps or not hidden_layer.is_empty()
 	quit(0 if fps_valid and minimum_visible == UNIT_COUNT and rendered_expected_mode and blood_full else 1)
@@ -211,8 +215,22 @@ func hide_render_layer(view: View, layer: String) -> void:
 	elif layer == "decorations":
 		var art = view.field.lighthouse_art
 		for node: Node3D in art.get_children():
-			if node not in [art.land.ground, art.land.water, art.settlement.gate]:
+			if node not in [art.land.ground, art.land.water, art.land.courtyard.instance, art.settlement.gate]:
 				node.hide()
+
+
+func print_lighthouse_ground(view: View) -> void:
+	var terrain = view.field.lighthouse_art.land
+	var arrays: Array = terrain.ground.mesh.surface_get_arrays(0)
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var ground := 0
+	for i in range(0, indices.size(), 3):
+		ground += int(uv[indices[i]].x > 0.5)
+	var yard: MultiMesh = terrain.courtyard.instance.multimesh
+	var slab_triangles := mesh_counts(yard.mesh, yard.instance_count, null).z
+	print("T132 GROUND: %d ground triangles, %d merged terrain triangles with cliffs and ramps, %d slabs / %d triangles" % [
+		ground, indices.size() / 3, yard.instance_count, slab_triangles])
 
 
 func print_field_geometry(field: Node3D) -> void:

@@ -62,11 +62,12 @@ func install(parent: Node3D, opaque: Material) -> Batches:
 	plant_cliffs()
 	plant_forest()
 	plant_ground()
+	plant_road_verges()
 	for p in reef:
 		var at := Vector3(p.x, map.water_height - rng.randf_range(0.21, 0.50), p.y)
 		var size := rng.randf_range(0.70, 1.84)
 		stone(Kit.BOULDERS, at, Vector3(size, size * 0.78, size * 1.19))
-	batches.install(parent, map.water_height - 0.6, map.top_height + 6.3)
+	batches.install(parent)
 	return batches
 
 
@@ -85,10 +86,8 @@ func plant_cliffs() -> void:
 			var drop := top.y - foot.y
 			var floor_at := foot + normal * 0.62
 			var near_access := near_structure(Vector2(top.x, top.z))
-			if near_access:
-				continue
-			if drop < 0.66:
-				if rng.randf() < 0.37:
+			if edge.drop() <= 0.64:
+				if not near_access and rng.randf() < 0.37:
 					var size := rng.randf_range(0.33, 0.9)
 					stone(Kit.BOULDERS, foot + normal * rng.randf_range(0.05, 0.58),
 						Vector3(size, size * 0.67, size))
@@ -98,26 +97,28 @@ func plant_cliffs() -> void:
 			var yaw := rng.randf() * TAU
 			var column := rng.randi_range(0, Kit.FORMS[Kit.COLUMNS].size() - 1)
 			var form: Array = Kit.FORMS[Kit.COLUMNS][column]
-			var shift := rng.randf_range(0.10, 0.40)
+			var shift := rng.randf_range(0.16, 0.42)
+			if near_access:
+				shift *= 0.65
 			var origin := foot + normal * shift - Vector3.UP * 0.05
 			var tilt := Basis(normal.cross(Vector3.UP), rng.randf_range(-0.102, 0.170))
 			var column_scale := Vector3(width / float(form[1]), height / float(form[2]), 1.13 * rng.randf_range(0.8, 1.3))
 			var pose := Transform3D((tilt * Basis(Vector3.UP, yaw)).scaled_local(column_scale), origin)
-			batches.add_piece(model_name(Kit.COLUMNS, column), pose, stone_tint())
+			edge.columns.append(batches.add_piece(model_name(Kit.COLUMNS, column), pose, stone_tint(), edge.bounds()))
 			# Some crowns sit below the lip, with the skirt rooted in the rock beneath.
 			var crown: Vector2 = form[5] * 1.46
 			var turf := pose * Vector3(crown.x, float(form[2]) - 0.20, crown.y)
 			if height > drop * 0.90 and rng.randf() < 0.84:
 				turf = turf.lerp(top, 0.28) - normal * 0.07 - Vector3.UP * 0.095
 				stone(Kit.SOD, turf, Vector3(width * 1.06, 0.93, width * 1.13), yaw)
-			if drop > 2.2 and rng.randf() < 0.32:
+			if not near_access and drop > 2.2 and rng.randf() < 0.32:
 				var bed := foot + normal * rng.randf_range(0.47, 0.68) + lateral * rng.randf_range(-0.42, 0.45)
 				bed.y -= 0.12
 				stone(Kit.BOULDERS, bed, Vector3(width * 1.23, drop * rng.randf_range(0.45, 0.94), 1.35))
-			if drop > 1.35 and rng.randf() < 0.19:
+			if not near_access and drop > 1.35 and rng.randf() < 0.19:
 				var shelf := top + normal * rng.randf_range(0.22, 0.38) - Vector3.UP * rng.randf_range(0.16, 0.60)
 				stone(Kit.LEDGES, shelf, Vector3(width, 1.0, 0.94), atan2(-lateral.z, lateral.x))
-			if drop > 0.92 and rng.randf() < 0.50:
+			if not near_access and drop > 0.92 and rng.randf() < 0.50:
 				for j in rng.randi_range(2, 5):
 					var p := floor_at + lateral * rng.randf_range(-0.60, 0.60) + normal * rng.randf_range(-0.27, 0.47)
 					if near_structure(Vector2(p.x, p.z)):
@@ -127,7 +128,7 @@ func plant_cliffs() -> void:
 					stone(Kit.BOULDERS if j == 0 else Kit.RUBBLE, p, Vector3(size, size * 0.8, size))
 			if drop > 1.4 and rng.randf() < 0.46:
 				var p := top - normal * rng.randf_range(0.13, 0.42)
-				if land.road_profile(Vector2(p.x, p.z)).x < 0.26:
+				if land.roads.coverage(Vector2(p.x, p.z)) < 0.26:
 					var size := rng.randf_range(0.54, 0.99)
 					var tint := Color("#d7e6c8").lerp(Color.WHITE, rng.randf())
 					var plant: String = [GRASS, GRASS, SHRUB, FLOWERS][rng.randi_range(0, 3)]
@@ -141,12 +142,12 @@ func plant_ground() -> void:
 		if not map.is_land_at(at) or near_structure(p):
 			continue
 		var tile := map.index(map.tile(at))
-		var edge := land.rim_cells[tile] != 0
-		var road := land.road_profile(p).x
+		var edge := land.edge_masks[tile] != 0
+		var road := land.roads.coverage(p)
 		if road > 0.67:
 			continue
 		var beach := map.levels[tile] == 0
-		var floor := land.ramp_clearance(p) * (land.ground_relief(p) - road * 0.032)
+		var floor := land.relief_at(p)
 		at.y += floor - 0.022
 		if beach:
 			var kind: String = [String(Kit.RUBBLE), SHELL, WRACK][i % 3]
@@ -163,6 +164,19 @@ func plant_ground() -> void:
 		var size := rng.randf_range(0.69, 1.48)
 		var kind := SHRUB if i % 8 == 0 else (FLOWERS if i % 5 == 0 else GRASS)
 		decorate(kind, at, Vector3.ONE * size, Color("#b7c9c8").lerp(Color.WHITE, rng.randf()))
+
+
+func plant_road_verges() -> void:
+	for p in land.roads.verges:
+		var at := land.foot(p)
+		if not map.is_land_at(at) or near_structure(p) or land.roads.coverage(p) > 0.55:
+			continue
+		at.y += land.relief_at(p) - 0.022
+		var size := rng.randf_range(0.62, 0.99)
+		if rng.randf() < 0.60:
+			stone(Kit.RUBBLE, at, Vector3.ONE * size)
+		else:
+			decorate(GRASS, at, Vector3.ONE * size)
 
 
 func plant_forest() -> void:
