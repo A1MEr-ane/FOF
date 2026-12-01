@@ -10,7 +10,7 @@ forbidden: [attempts/single_battle/map_style/lighthouse.json, attempts/single_ba
 verify: tools/verify/single_battle.sh
 retry_limit: 3
 max_minutes: 480
-escalate_if: [需要改地形格子、碰撞或模拟代码, 灰潮港画面或测试受影响, 帧率比 main 低 5 fps 以上且合批后仍降不下来]
+escalate_if: [需要改地形格子、碰撞或模拟代码, 灰潮港画面或测试受影响, 整图压力帧率低于 30 且合批后仍提不上来]
 ---
 
 ## 背景
@@ -55,7 +55,7 @@ escalate_if: [需要改地形格子、碰撞或模拟代码, 灰潮港画面或�
 - 如果俯角降低以后点选或部署明显出错，保留 53°，在报告里说明原因。
 
 ## 6. 性能
-- `godot --path . --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --feedback-stress --map=lighthouse --perf-breakdown`：帧率不低于 main 5 fps 以上（当前 main 在空闲机器上约 50）。报告给出 draw call 和顶点数前后对比。
+- `godot --path . --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --feedback-stress --map=lighthouse --perf-breakdown`：帧率 ≥ 30 即可（用户 2026-12-02："30帧就行，不强求60帧"）。画面质量优先，不必为了帧率砍细节，但仍要合批。报告给出 draw call 和顶点数前后对比。
 - 合批手段：每种石块一个 MultiMesh；草丛、树同样处理；屏幕外的部分不生成；静态网格按材质合并。
 
 ## 7. 验收
