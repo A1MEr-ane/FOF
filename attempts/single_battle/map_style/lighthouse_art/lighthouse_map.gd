@@ -12,8 +12,8 @@ var settlement: Settlement
 var ripple_clock := -INF
 
 
-func setup(map: SiegeMap, settings: Dictionary, entry_x: float) -> void:
-	land = ArtTerrain.new(map, entry_x)
+func setup(map: SiegeMap, settings: Dictionary) -> void:
+	land = ArtTerrain.new(map)
 	dressing_batches = Batches.new()
 	settlement = Settlement.new(self, land, settings, dressing_batches)
 	var dressing := Dressing.new(land)

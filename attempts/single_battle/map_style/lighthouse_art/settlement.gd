@@ -79,11 +79,6 @@ func build(cfg: Dictionary) -> void:
 	build_cave(land.map.cave_end, false)
 	dress_village()
 	dress_beach()
-	for location: Vector2 in [
-		Vector2(29.25, 52.36), Vector2(38.6, 49.05), Vector2(38.5, 38.0),
-		Vector2(39.55, 31.28), Vector2(43.2, 26.07), Vector2(52.7, 28.7),
-		Vector2(56.4, 25.72), Vector2(61.55, 22.82), Vector2(69.7, 45.6)]:
-		put_lantern(land.foot(location), 1.14)
 	props.install(parent, "灯火、围栏与海岸道具", opaque)
 	flags.install(parent, "院墙占领旗", flag_material)
 
@@ -248,11 +243,12 @@ func build_house(rect: Rect2, label: String, tiles: Color, wall: Color, height: 
 		batch.box(chimney + Vector3.UP * 0.46, Vector3(0.43, 0.92, 0.43), STONE)
 		batch.box(chimney + Vector3.UP * 0.89, Vector3(0.55, 0.17, 0.55), STONE.lightened(0.19))
 		batch.box(chimney + Vector3.UP * 0.982, Vector3(0.29, 0.02, 0.29), DARK_WOOD)
-	if label == "油库":
-		put_lantern(front_ground + Vector3(1.15, 0, 0.41), 1.49)
 	if boathouse:
 		for x in [-1.20, 1.20]:
 			put_lantern(front_ground + Vector3(float(x), 0, 0.16), 1.34, false)
+	else:
+		var beside_door := Vector2(front_ground.x + span.x * 0.39, front_ground.z + 0.41)
+		put_lantern(land.foot(beside_door), 1.49 if barracks else 1.28)
 	land.stamp_light(front_ground + Vector3.BACK * 0.48, 2.85 if barracks else 2.26, 0.57 if boathouse else 0.50)
 
 	var eaves := rect.grow(EAVE)
@@ -365,7 +361,7 @@ func build_platform(rect: Rect2) -> void:
 
 
 func build_yard(rect: Rect2) -> void:
-	# The runs stop at the switchback gate and on both sides of the forest road.
+	# Leave openings for the western gate and the northern entrance.
 	for run: PackedVector2Array in [
 		PackedVector2Array([
 			Vector2(0.01, 0.66), Vector2(0.03, 0.45), Vector2(0.10, 0.22),
@@ -396,9 +392,9 @@ func build_yard(rect: Rect2) -> void:
 				post_index += 1
 		var end := land.foot(rect.position + rect.size * run[-1])
 		yard_post(end, Vector3.RIGHT, false)
-		put_lantern(end, 1.13, false)
-	put_lantern(land.foot(rect.position + rect.size * Vector2(0.01, 0.66)), 1.13, false)
-	put_lantern(land.foot(rect.position + rect.size * Vector2(0.87, 0.94)), 1.13, false)
+	for side: float in [0.66, 0.91]:
+		var p := land.foot(rect.position + rect.size * Vector2(0.01, side))
+		put_lantern(p, 1.13)
 	net_rack(Vector2(64.45, 13.6), 2.1)
 	for i in 3:
 		barrel(land.foot(Vector2(69.7 + i * 0.47, 14.1)), 0.22, 0.52)
@@ -445,8 +441,8 @@ func build_dock(rect: Rect2, boat_point: Array) -> void:
 		for i in 5:
 			var p := Vector3(x, y, rect.position.y + 0.19 + i * 1.89)
 			props.cylinder(p - Vector3.UP * 0.75, 0.12, 0.11, 1.14, DARK_WOOD.lightened(0.19), 6)
-			if i in [2, 4]:
-				put_lantern(p, 0.95, false)
+			if (i == 0 and x < rect.get_center().x) or (i == 4 and x > rect.get_center().x):
+				put_lantern(p, 0.95)
 	for i in 3:
 		barrel(land.foot(Vector2(rect.end.x + 0.54 + i * 0.47, rect.position.y + 0.68)), 0.24, 0.49)
 	var market := land.foot(Vector2(78.5, 56.8))
@@ -542,10 +538,6 @@ func dress_village() -> void:
 	for at: Vector2 in [Vector2(30.6, 43.4), Vector2(39.3, 47.5), Vector2(51.35, 44.9),
 		Vector2(59.2, 40.3), Vector2(51.3, 34.8), Vector2(44.6, 35.26)]:
 		barrel(land.foot(at), 0.22, 0.54)
-	for start: Vector2 in [Vector2(29.4, 45.3), Vector2(35.6, 49.34), Vector2(56.3, 41.53)]:
-		for i in 7:
-			var p := land.foot(start + Vector2(i * 0.44, sin(i * 0.66) * 0.14))
-			props.stone(p, Vector3(0.48, 0.24 + (i % 2) * 0.06, 0.36), STONE, float(i))
 	var garden := land.foot(Vector2(55.5, 48.0))
 	props.box(garden + Vector3.UP * 0.03, Vector3(2.9, 0.061, 1.9), Color("#4e3e38"))
 	for side in [-1.0, 1.0]:

@@ -62,7 +62,6 @@ func install(parent: Node3D, opaque: Material, placements: Batches) -> void:
 	plant_cliffs()
 	plant_forest()
 	plant_ground()
-	plant_road_verges()
 	for p in reef:
 		var at := Vector3(p.x, map.water_height - rng.randf_range(0.21, 0.50), p.y)
 		var size := rng.randf_range(0.70, 1.84)
@@ -127,11 +126,10 @@ func plant_cliffs() -> void:
 					stone(Kit.BOULDERS if j == 0 else Kit.RUBBLE, p, Vector3(size, size * 0.8, size))
 			if drop > 1.4 and rng.randf() < 0.46:
 				var p := top - normal * rng.randf_range(0.13, 0.42)
-				if land.roads.coverage(Vector2(p.x, p.z)) < 0.26:
-					var size := rng.randf_range(0.54, 0.99)
-					var tint := Color("#d7e6c8").lerp(Color.WHITE, rng.randf())
-					var plant: String = [GRASS, GRASS, SHRUB, FLOWERS][rng.randi_range(0, 3)]
-					decorate(plant, p, Vector3.ONE * size, tint)
+				var size := rng.randf_range(0.54, 0.99)
+				var tint := Color("#d7e6c8").lerp(Color.WHITE, rng.randf())
+				var plant: String = [GRASS, GRASS, SHRUB, FLOWERS][rng.randi_range(0, 3)]
+				decorate(plant, p, Vector3.ONE * size, tint)
 
 
 func plant_ground() -> void:
@@ -142,9 +140,6 @@ func plant_ground() -> void:
 			continue
 		var tile := map.index(map.tile(at))
 		var edge := land.edge_masks[tile] != 0
-		var road := land.roads.coverage(p)
-		if road > 0.67:
-			continue
 		var beach := map.levels[tile] == 0
 		var floor := land.relief_at(p)
 		at.y += floor - 0.022
@@ -156,26 +151,13 @@ func plant_ground() -> void:
 			elif i % 4 == 0:
 				decorate(kind, at, Vector3.ONE * size)
 			continue
-		if (road > 0.08 and rng.randf() < 0.61) or (edge and rng.randf() < 0.18):
+		if edge and rng.randf() < 0.18:
 			stone(Kit.RUBBLE, at, Vector3.ONE * rng.randf_range(0.41, 0.88))
-		if road > 0.11 or rng.randf() > (0.88 if edge else 0.28):
+		if rng.randf() > (0.88 if edge else 0.28):
 			continue
 		var size := rng.randf_range(0.69, 1.48)
 		var kind := SHRUB if i % 8 == 0 else (FLOWERS if i % 5 == 0 else GRASS)
 		decorate(kind, at, Vector3.ONE * size, Color("#b7c9c8").lerp(Color.WHITE, rng.randf()))
-
-
-func plant_road_verges() -> void:
-	for p in land.roads.verges:
-		var at := land.foot(p)
-		if not map.is_land_at(at) or near_structure(p) or land.roads.coverage(p) > 0.55:
-			continue
-		at.y += land.relief_at(p) - 0.022
-		var size := rng.randf_range(0.62, 0.99)
-		if rng.randf() < 0.60:
-			stone(Kit.RUBBLE, at, Vector3.ONE * size)
-		else:
-			decorate(GRASS, at, Vector3.ONE * size)
 
 
 func plant_forest() -> void:
@@ -187,9 +169,6 @@ func plant_forest() -> void:
 			var x := minimum_x + (column + 0.38 + (0.34 if row % 2 == 0 else 0.0)) * gap
 			x += rng.randf_range(-0.78, 0.82)
 			var p := Vector2(x, z + rng.randf_range(-0.82, 0.88))
-			var road_x := land.entry_x + sin(maxf(0.0, -p.y - 2.7) * 0.072) * 1.34
-			if absf(p.x - road_x) < 2.8:
-				continue
 			var at := land.foot(p)
 			if p.y < 0.0:
 				at.y = map.top_height
