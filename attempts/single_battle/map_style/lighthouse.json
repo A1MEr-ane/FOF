@@ -54,7 +54,7 @@
         {"rect": [22, 40, 2, 4], "axis": "x", "levels": [2, 1]},
         {"rect": [64, 44, 2, 4], "axis": "x", "levels": [1, 0]},
         {"rect": [40, 28, 3, 4], "axis": "z", "levels": [2, 1]},
-        {"rect": [58, 19, 3, 11], "axis": "z", "levels": [3, 2]}
+        {"rect": [58, 19, 3, 11], "axis": "z", "levels": [3, 2], "uphill_speed_scale": 0.55, "braced_melee_damage_scale": 0.5}
       ],
       "rock_terraces": [
         {"level": 3, "rim": [[0, 0], [96, 0], [96, 6], [94, 11], [91, 15], [87, 16], [80, 17], [64, 18], [55, 17], [51, 19], [44, 20], [37, 18], [29, 19], [22, 17], [15, 18], [8, 16], [0, 17]]},
@@ -107,18 +107,22 @@
   "structures": {"gate_auto_open": false},
   "deploy_points": {"main": [32, 57], "cove": [70, 51], "cave": [88, 54]},
   "garrisons": [
-    {"zone": "coast", "kind": "shield", "count": 2, "anchor": [23, 57], "outpost": "west_beach"},
-    {"zone": "cove", "kind": "shield", "count": 2, "anchor": [73, 55], "outpost": "cove"},
-    {"zone": "village", "kind": "shield", "count": 4, "anchor": [41, 46]},
-    {"zone": "barracks", "kind": "shield", "count": 4, "anchor": [46, 36], "reserve": true},
+    {"zone": "coast", "kind": "shield", "count": 4, "anchor": [24, 57], "outpost": "west_beach"},
+    {"zone": "cove", "kind": "shield", "count": 4, "anchor": [73, 55], "outpost": "cove"},
+    {"zone": "village", "kind": "shield", "count": 6, "anchor": [41, 46]},
+    {"zone": "barracks", "kind": "shield", "count": 6, "anchor": [46, 36], "reserve": true},
     {"zone": "barracks", "kind": "cavalry", "count": 3, "anchor": [51, 36], "reserve": true},
-    {"zone": "eagle", "kind": "archer", "count": 3, "anchor": [12, 42]},
-    {"zone": "eagle", "kind": "shield", "count": 2, "anchor": [19, 42]},
-    {"zone": "eastpost", "kind": "archer", "count": 2, "anchor": [74, 34]},
-    {"zone": "switchback", "kind": "pike", "count": 3, "anchor": [59, 17]},
-    {"zone": "keep", "kind": "shield", "count": 3, "anchor": [71, 18]},
+    {"zone": "eagle", "kind": "archer", "count": 3, "anchor": [12, 42], "post": "eagle"},
+    {"zone": "eagle", "kind": "shield", "count": 3, "anchor": [14, 42], "escort_for": "eagle"},
+    {"zone": "eastpost", "kind": "archer", "count": 2, "anchor": [74, 34], "post": "eastpost"},
+    {"zone": "eastpost", "kind": "shield", "count": 2, "anchor": [76, 34], "escort_for": "eastpost"},
+    {"zone": "switchback", "kind": "pike", "count": 3, "anchor": [59, 24], "hold_ramp": true},
+    {"zone": "switchback", "kind": "pike", "count": 3, "anchor": [59, 23], "hold_ramp": true},
+    {"zone": "keep", "kind": "archer", "count": 2, "anchor": [61.7, 17.25], "post": "switchback"},
+    {"zone": "switchback", "kind": "shield", "count": 3, "anchor": [59, 17], "escort_for": "switchback"},
+    {"zone": "keep", "kind": "shield", "count": 4, "anchor": [75, 15], "escort_for": "keep"},
     {"zone": "keep", "kind": "pike", "count": 3, "anchor": [79, 17]},
-    {"zone": "keep", "kind": "archer", "count": 2, "anchor": [77, 14]}
+    {"zone": "keep", "kind": "archer", "count": 2, "anchor": [77, 14], "post": "keep"}
   ],
   "reinforcement_spawn": [74, 1],
   "surfaces": []

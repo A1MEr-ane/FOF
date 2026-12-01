@@ -139,6 +139,8 @@ func tick() -> void:
 		for u in main.sides[1].units:
 			if not main.effective_defender(u) or u.kind == "archer" or not u.outpost.is_empty() or u.cave_until >= 0 or u.assigned == z.id or not u.dispatch_to.is_empty() or u.marching or main.time < u.mission_lock_until:
 				continue
+			if u.keeps_post():
+				continue
 			if main.terrain.zone_at(u.nav_pos) != u.assigned:
 				continue
 			if u.enemy != null and u.enemy_dist < float(cfg.busy_enemy_radius):

@@ -147,7 +147,8 @@ func tick_lighthouse() -> void:
 		return
 	var kind := "ghost"
 	var route := "cove" if strategy == "cove" else "main"
-	if strategy == "cave_oil" and cave_party < 3:
+	if strategy == "cave_oil" and (cave_party < 3
+			or (cave_party < 7 and main.beam_fade_started < 0.0 and main.time < 45.0)):
 		kind = "assassin"
 		route = "cave"
 	elif strategy == "cave_oil" and main.beam_fade_started < 0.0 and main.time < 45.0:

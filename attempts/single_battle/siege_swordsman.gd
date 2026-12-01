@@ -301,17 +301,22 @@ func can_start_attack(t) -> bool:
 	if u.main.time < maxf(maxf(u.stun_until, u.stagger_until), maxf(u.charge_recover_until, u.rise_until)):
 		return false
 	var reach: float = u.melee_reach(t)
-	return _flat(t.nav_pos - u.nav_pos).length_squared() <= reach * reach and u.terrain.line_clear(u.nav_pos, t.nav_pos)
+	var offset: Vector3 = _flat(t.nav_pos - u.nav_pos)
+	if not u.ramp_post.is_empty() and offset.dot(u.facing) < offset.length() * 0.5:
+		return false
+	return offset.length_squared() <= reach * reach and u.terrain.line_clear(u.nav_pos, t.nav_pos)
 
 
 func try_attack(t) -> bool:
 	if not can_start_attack(t) or (u.kind == "pike" and not u.pike_braced()):
 		return false
 	if u.kind == "pike":
-		if t.charge_target != null or t.brain.pursuing.active:
+		var crowded: bool = u.distance_to(t.nav_pos) <= float(u.main.params.units.pike.crowded_range)
+		var rush_uphill: bool = not u.ramp_post.is_empty() and _flat(t.nav_pos - u.nav_pos).dot(u.downhill) > 0.0
+		if t.charge_target != null or t.brain.pursuing.active or (rush_uphill and not crowded):
 			strike_back(t)
 		else:
-			begin_attack(t, windup * (2.0 if u.distance_to(t.nav_pos) <= float(u.main.params.units.pike.crowded_range) else 1.0))
+			begin_attack(t, windup * (2.0 if crowded else 1.0))
 	else:
 		begin_attack(t, windup)
 		t.brain.maybe_parry(self)
@@ -366,9 +371,34 @@ func _do_hit() -> void:
 	if u.kind == "pike" and (target.kind == "giant" or target.charge_target != null or target.brain.pursuing.active):
 		atk.damage *= float(u.main.params.units.pike.counter_damage_scale)
 		atk["counter"] = true
+	var downhill_hit: bool = not u.ramp_post.is_empty() and target.faction == 0 and dir.dot(u.downhill) > 0.0
+	if downhill_hit:
+		atk.knockback = 0.0
 	u.main.shake(0.03 * damage)
 	target.deal_damage(atk)
+	if downhill_hit and not atk.get("clash", false):
+		push_down_ramp(target)
 
+func push_down_ramp(victim) -> void:
+	var direction: Vector3 = u.downhill
+	var impulse: float = knockback * float(u.combat.knockback_scale) * 3.1
+	var origin: Vector3 = victim.nav_pos
+	victim.receive_ramp_push(direction, impulse)
+	var reach: float = u.melee_reach(victim)
+	var frontage: Vector3 = u.nav_pos
+	# The braced thrust clears the front of the spear and pushes into the packed ranks behind the impact.
+	for follower in u.main.nearby(frontage + direction * reach, reach * 2.0, victim.faction):
+		if follower == victim:
+			continue
+		var delta: Vector3 = _flat(follower.nav_pos - origin)
+		var along := delta.dot(direction)
+		var from_pike: Vector3 = _flat(follower.nav_pos - frontage)
+		var in_front := from_pike.length_squared() <= reach * reach and from_pike.dot(direction) > from_pike.length() * 0.5
+		var behind: bool = along > 0.0 and delta.length_squared() <= reach * reach \
+			and (delta - direction * along).length_squared() <= (victim.radius + follower.radius + 0.45) ** 2
+		if (in_front and u.terrain.line_clear(frontage, follower.nav_pos)) or (behind and u.terrain.line_clear(origin, follower.nav_pos)):
+			follower.receive_ramp_push(direction, impulse * 0.78)
+			u.main.note("pike_crowd_push")
 
 ## 受击前修改攻击：拼刀、招架、盾挡
 func modify_attack(atk: Dictionary) -> void:
