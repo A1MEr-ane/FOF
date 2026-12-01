@@ -9,6 +9,15 @@ const MODEL_DIR := "res://assets/models/units/"
 const UNDEAD_RIM := Color("#55dac1")
 const DEFENDER_RIM := Color("#e7bb76")
 const SHADOW_LIFT := 0.075
+const ZOMBIE_RUN_CYCLES := 3
+const ZOMBIE_RUN_VARIANTS := 3
+const ASSASSIN_COLORS := {
+	"#665580": "#75698a",
+	"#24212c": "#393449",
+	"#a7b4b5": "#6a798e",
+	"#ced7d4": "#7bd0bb",
+	"#59e1c1": "#b0f7de",
+}
 
 # Prefer the live simulation name, then the 3D and sprite recipe names.
 const CLIPS := {
@@ -52,10 +61,10 @@ class Batch extends RefCounted:
 		if needed > instances.instance_count:
 			instances.instance_count = maxi(needed, maxi(16, instances.instance_count * 2))
 
-	func push(transform: Transform3D, pose := -1.0, flash := 0.0, death := 0.0) -> void:
+	func push(transform: Transform3D, pose := -1.0, flash := 0.0, death := 0.0, frenzy := 0.0) -> void:
 		instances.set_instance_transform(count, transform)
 		if pose >= 0.0:
-			var custom := Color(0.0, pose, flash, death)
+			var custom := Color(frenzy, pose, flash, death)
 			instances.set_instance_custom_data(count, custom)
 			if sample_custom_data:
 				sampled_custom_data = custom
@@ -88,7 +97,7 @@ var sample_tilt := false
 var frame_max_tilt := 0.0
 
 
-func setup(heights: Dictionary, hurt_color: Color) -> void:
+func setup(heights: Dictionary, hurt_color: Color, frenzy_color: Color) -> void:
 	for kind: String in Sprites.FOLDERS:
 		var path := MODEL_DIR.path_join(Sprites.FOLDERS[kind])
 		if not ResourceLoader.exists(path + ".scn", "PackedScene"):
@@ -97,7 +106,7 @@ func setup(heights: Dictionary, hurt_color: Color) -> void:
 		var source := (load(path + ".scn") as PackedScene).instantiate() as Node3D
 		source.hide()
 		add_child(source)
-		var model := bake(source, int(spec.get("fps", 60)) if spec is Dictionary else 60)
+		var model := bake(source, int(spec.get("fps", 60)) if spec is Dictionary else 60, kind)
 		source.free()
 		if model == null:
 			push_warning("单局退回精灵，无法读取 " + path + ".scn 的骨骼、网格或基础动作")
@@ -110,9 +119,16 @@ func setup(heights: Dictionary, hurt_color: Color) -> void:
 		body_material.shader = TOON
 		body_material.set_shader_parameter("rim_color", DEFENDER_RIM if defender else UNDEAD_RIM)
 		body_material.set_shader_parameter("hurt_color", hurt_color)
+		body_material.set_shader_parameter("frenzy_color", frenzy_color)
+		body_material.set_shader_parameter("battle_playback", true)
 		var outline := ShaderMaterial.new()
 		outline.shader = OUTLINE
 		outline.set_shader_parameter("ink_color", Color("#24191e"))
+		if kind == "assassin":
+			body_material.set_shader_parameter("rim_color", Color("#79ada5"))
+			body_material.set_shader_parameter("rim_wrap", 0.62)
+			outline.set_shader_parameter("ink_color", Color("#262e3c"))
+			outline.set_shader_parameter("width_px", 1.5)
 		body_material.next_pass = outline
 		for material: ShaderMaterial in [body_material, outline]:
 			# The showcase shader accepts a per-instance phase. Without travel or a
@@ -140,7 +156,7 @@ func setup(heights: Dictionary, hurt_color: Color) -> void:
 		models[kind] = model
 
 
-func bake(source: Node3D, fps: int) -> Model:
+func bake(source: Node3D, fps: int, kind: String) -> Model:
 	var player := source.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	var rig := source.find_child("Skeleton3D", true, false) as Skeleton3D
 	var figure := source.find_child("Figure", true, false) as MeshInstance3D
@@ -148,7 +164,7 @@ func bake(source: Node3D, fps: int) -> Model:
 		return null
 	var model := Model.new()
 	var skin := figure.skin
-	model.mesh = instanced_mesh(figure.mesh as ArrayMesh)
+	model.mesh = instanced_mesh(figure.mesh as ArrayMesh, kind)
 	if model.mesh == null:
 		return null
 	var bind_bones := PackedInt32Array()
@@ -169,23 +185,38 @@ func bake(source: Node3D, fps: int) -> Model:
 		var intervals := maxi(1, roundi(animation.length * fps))
 		model.clips[name] = Vector2i(rows + 1, intervals)
 		rows += intervals + 3
+	var run_bones: Array[int] = []
+	if kind == "ghost" and model.clips.has("walk"):
+		for bone_name in ["spine", "head", "arm_l", "arm_r"]:
+			run_bones.append(rig.find_bone(bone_name))
+		if not run_bones.has(-1):
+			var intervals: int = model.clips.walk.y * ZOMBIE_RUN_CYCLES
+			for variant in ZOMBIE_RUN_VARIANTS:
+				model.clips["run_%d" % variant] = Vector2i(rows + 1, intervals)
+				rows += intervals + 3
 	var image := Image.create_empty(bind_bones.size() * 3, rows, false, Image.FORMAT_RGBAH)
 	var root := rig.find_bone("root")
 	var spine := rig.find_bone("spine")
 	model.root_up.resize(rows)
 	for name: String in model.clips:
 		var span: Vector2i = model.clips[name]
-		var length := player.get_animation(name).length
+		var run := name.begins_with("run_")
+		var clip := "walk" if run else name
+		var length := player.get_animation(clip).length
 		player.stop()
 		# A clip may omit tracks authored by the previous action (for example
 		# root translation in downed poses). Start with the skeleton rest pose.
 		rig.reset_bone_poses()
-		player.play(name)
+		player.play(clip)
 		# Commit the selected clip before sampling, including tracks it omits.
 		# Otherwise the preceding death clip can leave its root tilt on live poses.
 		player.advance(0.0)
 		for frame in range(span.y + 1):
-			player.seek(frame * length / span.y, true)
+			var phase := float(frame) / span.y
+			var clip_phase := fposmod(phase * ZOMBIE_RUN_CYCLES, 1.0) if run else phase
+			player.seek(clip_phase * length, true)
+			if run:
+				shape_zombie_run(rig, run_bones, phase * TAU, int(name.trim_prefix("run_")))
 			if name in ["hit", "hit_light", "hurt"] and spine >= 0:
 				# Keep stagger limb motion and the recoil step, with the torso upright.
 				var rest := rig.get_bone_rest(spine).basis.get_rotation_quaternion()
@@ -214,6 +245,27 @@ func bake(source: Node3D, fps: int) -> Model:
 	return model
 
 
+static func shape_zombie_run(rig: Skeleton3D, bones: Array[int], phase: float, variant: int) -> void:
+	var offset := 2.1 * variant
+	var amplitude := 0.85 + 0.15 * variant
+	var stride := phase * ZOMBIE_RUN_CYCLES
+	var stumble := pow(0.5 + 0.5 * cos(phase + offset), 24)
+	var shake := sin(phase * 11.0 + offset) * sin(phase * 4.0 - offset)
+	# The spine, head and arms add motion above the hips. The legs keep their
+	# authored ground contact and the model keeps its simulation position.
+	var angles := [
+		Vector3(17.0 + 5.0 * sin(stride) + 16.0 * stumble, 0.0, 6.0 * cos(stride) + 9.0 * stumble),
+		Vector3(-7.0 + 12.0 * shake, 8.0 * cos(phase * 7.0 + offset), 7.0 * shake),
+		Vector3(-19.0 + 33.0 * sin(stride) - 20.0 * stumble, 0.0, 11.0 * sin(phase * 5.0 + offset)),
+		Vector3(-13.0 - 26.0 * sin(stride + 0.65) - 12.0 * stumble, 0.0, -12.0 * cos(phase * 7.0 + offset)),
+	]
+	for i in bones.size():
+		var bone := bones[i]
+		var rest := rig.get_bone_global_rest(bone).basis.get_rotation_quaternion()
+		var gesture := Quaternion.from_euler(angles[i] * (PI / 180.0 * amplitude))
+		rig.set_bone_pose_rotation(bone, rig.get_bone_pose_rotation(bone) * rest.inverse() * gesture * rest)
+
+
 static func resolve_clip(clips: Dictionary, action: String, alternatives: Array) -> String:
 	if clips.has(action):
 		return action
@@ -223,7 +275,7 @@ static func resolve_clip(clips: Dictionary, action: String, alternatives: Array)
 	return "idle"
 
 
-static func instanced_mesh(source: ArrayMesh) -> ArrayMesh:
+static func instanced_mesh(source: ArrayMesh, kind: String) -> ArrayMesh:
 	if source == null or source.get_surface_count() != 1:
 		return null
 	var arrays := source.surface_get_arrays(0)
@@ -250,11 +302,35 @@ static func instanced_mesh(source: ArrayMesh) -> ArrayMesh:
 	arrays[Mesh.ARRAY_WEIGHTS] = null
 	arrays[Mesh.ARRAY_CUSTOM0] = joints
 	arrays[Mesh.ARRAY_CUSTOM1] = second_weights
+	if kind == "assassin":
+		recolor_assassin(arrays, source.get_aabb())
 	var mesh := ArrayMesh.new()
 	var flags := (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (
 		Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
 	return mesh
+
+
+static func recolor_assassin(arrays: Array, bounds: AABB) -> void:
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var ink_and_glow: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var hood_floor := bounds.position.y + bounds.size.y * 0.60
+	for hex: String in ASSASSIN_COLORS:
+		var original := Color(hex).srgb_to_linear()
+		var paint := Color(ASSASSIN_COLORS[hex]).srgb_to_linear()
+		for i in colors.size():
+			var color := colors[i]
+			# The imported mesh stores vertex colors as eight-bit linear RGB.
+			if absf(color.r - original.r) + absf(color.g - original.g) + absf(color.b - original.b) > 0.012:
+				continue
+			# Preserve the recess under the hood while lifting the dark boots and gloves.
+			if hex != "#24212c" or vertices[i].y < hood_floor:
+				colors[i] = paint
+			if hex == "#ced7d4":
+				ink_and_glow[i].y = 0.75
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = ink_and_glow
 
 
 func begin_frame(units: Array) -> void:
@@ -297,9 +373,15 @@ func end_frame() -> void:
 
 
 func push(unit: Soldier, action: String, phase: float, position: Vector3, ground: Vector3,
-		height: float, stealth: bool, flash: float, squash: float, lean: float, yaw: float, death := 0.0) -> void:
+		height: float, stealth: bool, flash: float, squash: float, lean: float, yaw: float,
+		death := 0.0, frenzy := 0.0) -> void:
 	var model := models[unit.kind]
 	var name: String = model.actions.get(action, action)
+	if unit.kind == "ghost" and action == "walk":
+		name = "run_%d" % (unit.id % ZOMBIE_RUN_VARIANTS)
+		if not model.clips.has(name):
+			name = "walk"
+			phase = fposmod(phase * ZOMBIE_RUN_CYCLES, 1.0)
 	var scale := Vector3.ONE * model.scale_factor
 	var basis := Basis(Vector3.UP, yaw)
 	if action == "spawn" and not model.clips.has("spawn"):
@@ -330,7 +412,7 @@ func push(unit: Soldier, action: String, phase: float, position: Vector3, ground
 		var root_up := model.root_up[floori(row)].lerp(model.root_up[ceili(row)], fposmod(row, 1.0))
 		frame_max_tilt = maxf(frame_max_tilt, rad_to_deg((basis * root_up).angle_to(Vector3.UP)))
 	var batch := model.stealth if stealth and model.stealth != null else model.body
-	batch.push(Transform3D(basis.scaled_local(scale), position), pose, flash, death)
+	batch.push(Transform3D(basis.scaled_local(scale), position), pose, flash, death, frenzy)
 	if ground.is_finite():
 		var mark := model.airborne_shadow if position.y - ground.y > 0.25 else model.shadow
 		var shrink := smoothstep(-height * 0.75, -0.02, position.y - ground.y) * (1.0 - absf(death))

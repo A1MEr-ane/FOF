@@ -207,10 +207,14 @@ func walk_sample(bridge: bool) -> void:
 		var minimum_baked := INF
 		for kind in view.units3d.models:
 			var candidate = view.units3d.models[kind]
-			var feet := FootSamples.lowest_rows(candidate.mesh, candidate.atlas.get_image(), candidate.clips.walk)
-			var min_foot := float(Array(feet).min()) * float(candidate.scale_factor)
-			minimum_baked = minf(minimum_baked, min_foot)
-			note("%s 步态局部最低高度 %.5f" % [kind, min_foot])
+			var atlas: Image = candidate.atlas.get_image()
+			for name: String in candidate.clips:
+				if name != "walk" and not name.begins_with("run_"):
+					continue
+				var feet := FootSamples.lowest_rows(candidate.mesh, atlas, candidate.clips[name])
+				var min_foot := float(Array(feet).min()) * float(candidate.scale_factor)
+				minimum_baked = minf(minimum_baked, min_foot)
+				note("%s %s 步态局部最低高度 %.5f" % [kind, name, min_foot])
 		check(minimum_baked >= -0.03, "全部兵种的步态最低高度须在容差内")
 	var foot_rows := FootSamples.lowest_rows(model.mesh, model.atlas.get_image(), clip)
 	var terrain_faces: Array[PackedVector3Array] = []

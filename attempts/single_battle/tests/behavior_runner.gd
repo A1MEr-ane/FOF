@@ -43,6 +43,7 @@ const ELEVATION_FIXTURE := "res://attempts/single_battle/tests/fixtures/elevatio
 const ELEVATION_CASES := ["B05", "E01", "E02", "E03", "E04", "E05", "E06"]
 
 const T118 := preload("t118_scenarios.gd")
+const T120 := preload("t120_scenarios.gd")
 
 const TABLE := {
 	"B01": {"script": B01, "title": "1 亡魂 vs 1 盾兵：3 秒内接战，无站立超时", "seconds": 8.0},
@@ -62,6 +63,8 @@ const TABLE := {
 	"U03": {"script": U03, "title": "攻城五倍伤害、三敌触发扇形横扫、击落水中", "seconds": 1.5},
 	"U04": {"script": U04, "title": "巫妖维持射距、冥火弹范围眩晕与冲锋中断", "seconds": 7.0},
 	"U05": {"script": U05, "title": "部署出场期间不可行动、不可被选为目标、不计威胁，刺客出场后潜行", "seconds": 2.0},
+	"N01": {"script": T120, "title": "四种亡灵的部署扣费与卡面一致", "seconds": 0.0},
+	"N02": {"script": T120, "title": "冥火恢复曲线各阶段 30 秒恢复量为旧版的两倍", "seconds": 0.0},
 	"C01": {"script": C01, "title": "固定步指挥、狂化与虚弱、两次上限", "seconds": 7.0},
 	"E01": {"script": E01, "title": "刺客绕盾墙并双向攀崖，攀爬中潜行禁攻", "seconds": 18.0},
 	"E02": {"script": E02, "title": "巨人跨层走坡道", "seconds": 16.0},
@@ -97,6 +100,7 @@ const TABLE := {
 	"J04": {"script": JITTER, "title": "100 单位走坡道、台阶与桥面，逐帧足底离地误差", "seconds": 10.0},
 	"J05": {"script": JITTER, "title": "两列各 20 人在开阔地接敌，五秒后混战宽度与参与率", "seconds": 18.0},
 	"K01": {"script": STROBE, "title": "200 单位混战十秒逐帧取样，屏幕平均亮度跳变率 ≤ 0.5 次/秒", "seconds": 10.0},
+	"R01": {"script": T120, "title": "狂化地环、范围内外身体叠色与恢复", "seconds": 0.0},
 	"K02": {"script": STROBE, "title": "同帧受击变色至多 24 个单位，变色不提亮", "seconds": 0.0},
 	"K03": {"script": STROBE, "title": "开战 0、1、5、20 秒，冥火足够的四张卡完整显示", "seconds": 20.0},
 	"K04": {"script": STROBE, "title": "部署卡消耗四舍五入为整数，实际消耗保持原值", "seconds": 0.0},

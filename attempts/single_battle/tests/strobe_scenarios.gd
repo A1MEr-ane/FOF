@@ -9,12 +9,14 @@ const FRAME_TIME := 1.0 / FPS
 const JUMP := 0.04
 const MAX_JUMPS_PER_SECOND := 0.5
 const CROWD_SHOT_FRAME := 87
+const FRENZY_CAST_FRAME := 90
 const CROWD_SHOTS := ["01-crowd-a.png", "01-crowd-b.png", "01-crowd-c.png", "01-crowd-d.png"]
 
 var view: View
 var drawn_units_match := true
 var first_count := 0
 var peak_blood := 0
+var frenzy_cast := false
 
 
 func run_headless() -> Array:
@@ -30,7 +32,9 @@ func run_headless() -> Array:
 			check_hit_tints(parent)
 		"K03", "K04":
 			fixture = Assets.NAVIGATION
-			make_world({}, false, true)
+			# Retain coverage of fractional prices and affordability thresholds.
+			make_world({"units": {"assassin": {"cost": 17.5}, "giant": {"cost": 30.0},
+				"lich": {"cost": 22.5}}}, false, true)
 			attach_view(parent)
 			if label == "K03":
 				check_hud_opacity(parent.get_tree())
@@ -71,6 +75,8 @@ func attach_view(parent: Node) -> void:
 
 func step_frame(index: int) -> void:
 	view.hud.advance(FRAME_TIME)
+	if index == FRENZY_CAST_FRAME and args.has("frenzy"):
+		frenzy_cast = w.cast_spell(FOCUS + Vector3.BACK)
 	if view.feedback != null:
 		view.advance_feedback(FRAME_TIME)
 	if index % 2 == 0:
@@ -96,6 +102,8 @@ func check_crowd() -> void:
 		and view.feedback.peak_count > 0, "混战须跑满十秒并覆盖成群受击、血迹与粒子")
 	note("%d 帧 · 首帧 %d 个模型 · %d 次受击 · 血迹峰值 %d · 粒子峰值 %d" % [
 		SECONDS * FPS, first_count, hurt, peak_blood, view.feedback.peak_count])
+	if args.has("frenzy"):
+		check(frenzy_cast and not w.spell_casts[0].units.is_empty(), "亮度采样须覆盖一次影响亡灵的狂化施放")
 
 
 func run_rendered(window: Window, directory := "") -> Array:
