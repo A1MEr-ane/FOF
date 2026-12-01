@@ -187,6 +187,18 @@ godot --path . res://attempts/single_battle/main.tscn -- --map=lighthouse --capt
 godot --path . --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --feedback-stress --map=lighthouse --perf-breakdown
 ```
 
+### T132 地表几何【定】
+
+- 草地与沙滩共用一张三角网格，每个面使用单一顶点色。崖边草面偏黄，靠水的湿沙压暗。地表材质保留灯火，海面继续共用原有岸线距离场。
+- 车道沿样条布横截面，裁入地表并与草地、沙地共用材质。两道略暗色带标出车辙，坡边收回草地，车道路床低 0.032 格。灯塔院内的倒角石板按交错排布合批。部署闪烁和提示同时覆盖地表和石板。
+- 岩柱分区以真实三维包围盒做视锥判定，覆盖可见崖线。每种实例按活动分区上传完整缓冲并显式设置可见包围盒。
+
+```sh
+godot --headless --path . --script res://attempts/single_battle/tests/lighthouse_t132_geometry.gd -- --map=lighthouse
+godot --path . res://attempts/single_battle/main.tscn -- --capture=t132
+godot --path . --disable-vsync --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --feedback-stress --map=lighthouse --perf-breakdown
+```
+
 ## 8. 制作顺序【议】
 1. 灰盒：地形四层、路线、战区、守军、三条新规则，不做美术。用脚本对战验证每条路线都能打通、各有代价。
 2. 概念图：用灰盒截图当位置参考，出灰潮夜的氛围图，Claude 写提示词。

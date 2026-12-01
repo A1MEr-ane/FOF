@@ -2,12 +2,18 @@ extends "t127_capture.gd"
 
 const Kit := preload("../map_style/lighthouse_art/kit/rock_kit.gd")
 const MeshBatch := preload("../map_style/lighthouse_art/geometry.gd")
-const GROUP_LABELS := ["COLUMNS", "BOULDERS", "LEDGES", "RUBBLE", "MOSS CAPS"]
+const GROUP_LABELS := {
+	Kit.COLUMNS: "COLUMNS", Kit.BOULDERS: "BOULDERS", Kit.LEDGES: "LEDGES",
+	Kit.RUBBLE: "RUBBLE", Kit.SOD: "MOSS CAPS",
+}
+const EAGLE_FOCUS := Vector3(15.8, 4.2, 48.1)
+const EAGLE_SIZE := 12.6
+const EAGLE_PITCH := 39.0
 
 
 func run(battle_view: View) -> void:
 	if battle_view.field.lighthouse_art == null:
-		push_error("T131 截图需要正式灯塔地图")
+		push_error("截图需要正式灯塔地图")
 		get_tree().quit(3)
 		return
 	await super.run(battle_view)
@@ -18,7 +24,7 @@ func shot(filename: String, target: Vector3, size: float, pitch: float) -> bool:
 		return false
 	if filename == "09-long-ramp.png":
 		aim_beam(Vector2(16, 50))
-		if not await super.shot("10-eagle-cliff.png", Vector3(15.8, 4.2, 48.1), 12.6, 39.0):
+		if not await super.shot("10-eagle-cliff.png", EAGLE_FOCUS, EAGLE_SIZE, EAGLE_PITCH):
 			return false
 		aim_beam(Vector2(76.0, 59.0))
 	return await super.shot(filename, target, size, pitch)
@@ -31,8 +37,7 @@ func kit_shot() -> bool:
 	add_child(stage)
 	var podium := MeshBatch.new()
 	var back := 0.0
-	var group := 0
-	for kind: StringName in kit:
+	for kind: StringName in GROUP_LABELS:
 		var start := back
 		for i in kit[kind].size():
 			var form: Array = Kit.FORMS[kind][i]
@@ -46,7 +51,7 @@ func kit_shot() -> bool:
 				Color("#354055"), Basis.IDENTITY, true)
 			back += width + 0.25
 		var label := Label3D.new()
-		label.text = GROUP_LABELS[group]
+		label.text = GROUP_LABELS[kind]
 		label.font_size = 35
 		label.pixel_size = 0.0057
 		label.outline_size = 0
@@ -55,7 +60,6 @@ func kit_shot() -> bool:
 		label.rotation.x = -deg_to_rad(43)
 		stage.add_child(label)
 		back += 0.45
-		group += 1
 	var board_width := back + 0.75
 	podium.box(Vector3((back - 0.70) * 0.5, -0.26, 0), Vector3(board_width, 0.18, 3.0),
 		Color("#222b41"), Basis.IDENTITY, true)
@@ -78,7 +82,7 @@ func kit_shot() -> bool:
 	var height := roundi(image.get_height() * 0.46)
 	var region := Rect2i(0, (image.get_height() - height) / 2, image.get_width(), height)
 	if image.get_region(region).save_png(path) != OK:
-		push_error("T131 无法裁切 " + path)
+		push_error("无法裁切 " + path)
 		get_tree().quit(3)
 		return false
 	return true
