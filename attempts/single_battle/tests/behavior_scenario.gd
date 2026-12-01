@@ -55,8 +55,6 @@ func make_world(overrides: Dictionary = {}, _use_phase_b: bool = false, keep_gar
 	var load_error := Assets.apply_terrain(params, {"terrain": fixture if not fixture.is_empty() else Assets.LEGACY_NAVIGATION})
 	assert(load_error.is_empty(), load_error)
 	merge_dict(params, overrides)
-	if not keep_garrisons:
-		params.garrisons = []
 	params.reinforcements.enabled = false
 	w = World.new()
 	w.params = params
@@ -77,13 +75,7 @@ func make_world(overrides: Dictionary = {}, _use_phase_b: bool = false, keep_gar
 		w.zones[zone.id] = {"owner": "defender", "progress": 0.0, "retake": 0.0, "captures": [], "losses": [], "contested_resets": []}
 	w.director.setup(w)
 	if keep_garrisons:
-		for group in params.garrisons:
-			for n in int(group.count):
-				var centered: bool = group.has("outpost") or w.terrain.lighthouse
-				var offset: Vector3 = w.formation_offset(n, int(group.count)) if centered else w.formation_offset(n)
-				var guard = w.spawn(group.kind, 1, w.terrain.vec(group.anchor) + offset, group.zone, group.get("victory_eligible", true))
-				guard.outpost = group.get("outpost", "")
-				guard.reserve = group.get("reserve", false)
+		w.spawn_garrisons(w.terrain.lighthouse)
 
 
 func add(kind: String, faction: int, pos: Vector3, zone: String, eligible: bool = true):

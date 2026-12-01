@@ -198,11 +198,7 @@ func _ready() -> void:
 	fire = float(params.economy.initial)
 	for z in params.map.zones:
 		zones[z.id] = {"owner": "defender", "progress": 0.0, "retake": 0.0, "captures": [], "losses": [], "contested_resets": []}
-	for group in params.garrisons:
-		for n in int(group.count):
-			var u = spawn(group.kind, 1, terrain.vec(group.anchor) + formation_offset(n, int(group.count)), group.zone, group.get("victory_eligible", true))
-			u.reserve = group.get("reserve", false)
-			u.outpost = group.get("outpost", "")
+	spawn_garrisons()
 	phase_b.sample_peaks()
 	map_metrics = describe_map()
 	director.setup(self)
@@ -210,9 +206,16 @@ func _ready() -> void:
 		bot = Bot.new()
 		bot.setup(self, strategy)
 	if not headless:
+		if args.get("capture") == "t128" and not args.has("out"):
+			args.out = ProjectSettings.globalize_path("res://shots/t128")
 		view = View.new()
 		add_child(view)
 		view.setup(self)
+		if args.get("capture") == "t128":
+			set_process(false)
+			var driver = load("res://attempts/single_battle/tests/t128_capture.gd").new()
+			view.add_child(driver)
+			driver.call_deferred("run", view)
 
 func describe_map() -> Dictionary:
 	var intents: Dictionary = params.map.routes
@@ -561,6 +564,28 @@ func formation_offset(n: int, count: int = -1) -> Vector3:
 		column = in_row - 1 - column
 	var spacing := float(params.director.garrison_spacing)
 	return Vector3((column - (in_row - 1) * 0.5) * spacing, 0, row * spacing)
+
+func spawn_garrisons(centered := true) -> void:
+	var posts := {}
+	for group in params.garrisons:
+		var post: String = group.get("post", "")
+		var escort_for: String = group.get("escort_for", "")
+		if not post.is_empty() and not posts.has(post):
+			posts[post] = []
+		if not escort_for.is_empty() and not posts.has(escort_for):
+			posts[escort_for] = []
+		for n in int(group.count):
+			var columns := int(group.count) if centered or group.has("outpost") else -1
+			var position := terrain.vec(group.anchor) + formation_offset(n, columns)
+			var guard: Soldier = spawn(group.kind, 1, position, group.zone, group.get("victory_eligible", true))
+			guard.reserve = group.get("reserve", false)
+			guard.outpost = group.get("outpost", "")
+			if not post.is_empty():
+				posts[post].append(guard)
+			if not escort_for.is_empty():
+				guard.escort_archers = posts[escort_for]
+			if group.get("hold_ramp", false):
+				guard.hold_ramp()
 
 func zone_point(id: String) -> Vector3:
 	for z in params.map.zones:

@@ -46,6 +46,10 @@ var attack_windup := 0.0
 var hit_stagger: float
 var stagger_until := -1.0
 var pike_moved_at := 0.0
+var ramp_post := {}
+var downhill := Vector3.ZERO
+var sliding_downhill := false
+var escort_archers: Array = []
 var archer_step := Vector3.INF
 var turn_rate: float
 var turn_at := -1.0
@@ -295,6 +299,8 @@ func can_engage(victim, distance := -1.0) -> bool:
 	var beam_target: bool = terrain.lighthouse and kind == "archer" and victim.beam_seen_until > main.time
 	if not beam_target and not main.phase_b.visible(victim):
 		return false
+	if not ramp_post.is_empty():
+		return (distance if distance >= 0.0 else distance_to(victim.nav_pos)) <= melee_reach(victim)
 	if beam_target:
 		return (distance if distance >= 0.0 else distance_to(victim.nav_pos)) <= ranged_reach(victim)
 	var leash := float(combat.defender_leash)
@@ -369,6 +375,10 @@ func sense_order() -> void:
 func refresh_target() -> void:
 	sense_dirty = false
 	sight_revision = terrain.topology_events.size()
+	var threat = archer_threat()
+	if threat != null:
+		set_enemy(threat)
+		return
 	var retained := can_track_enemy(enemy)
 	var wait_for_score_beat: bool = faction == 1 and (sense_phase != main.sense_phase or main.step_number < next_defender_score_step)
 	if retained and (now < enemy_lock_until or wait_for_score_beat):
@@ -468,6 +478,12 @@ func defender_target_score(victim, distance: float) -> float:
 			score += 1.5
 	elif attacking != null and attacking.faction == faction:
 		score *= 1.25
+	if not ramp_post.is_empty():
+		var offset := Vector3(victim.nav_pos.x - nav_pos.x, 0, victim.nav_pos.z - nav_pos.z)
+		if offset.dot(downhill) > 0.0:
+			score *= 9.0 if victim.kind == "giant" else 3.0
+		if offset.dot(facing) >= distance * 0.5:
+			score *= 2.0
 	if main.time < maxf(victim.stun_until, victim.stagger_until):
 		score *= 1.08
 	var anchor_distance := distance if marching else order_dist_to_anchor(victim.nav_pos)
@@ -543,6 +559,8 @@ func tick(dt: float) -> void:
 		update_knockdown()
 	elif now < maxf(maxf(stun_until, stagger_until), charge_recover_until):
 		pass
+	elif sliding_downhill:
+		pass
 	elif rallying:
 		apply_order()
 	elif special_unit:
@@ -583,7 +601,8 @@ func tick(dt: float) -> void:
 		walk_dir = detour
 		queued_behind = false
 	var separation := Vector3.ZERO
-	if walk_dir != Vector3.ZERO or not (waiting_for_passage or wants_to_move):
+	var holding_ramp := not ramp_post.is_empty() and not retreating
+	if not holding_ramp and (walk_dir != Vector3.ZERO or not (waiting_for_passage or wants_to_move)):
 		separation = main.separation(self)
 	if walk_dir == Vector3.ZERO and separation == Vector3.ZERO and velocity == Vector3.ZERO and knockback_source == null and nav_pos == grounded_position:
 		last_contact_step = Vector3.ZERO
@@ -604,6 +623,8 @@ func tick(dt: float) -> void:
 				begin_fall(edge)
 				return
 	var destination := move_safe(nav_pos, delta + separation * dt + velocity * dt)
+	if holding_ramp and not terrain.in_rect(destination, ramp_post.rect):
+		destination = nav_pos
 	if (yielding or detour != Vector3.ZERO) and not main.fine_spatial.enemy_path_clear(self, destination):
 		destination = move_safe(nav_pos, velocity * dt)
 	var step := destination - nav_pos
@@ -628,7 +649,9 @@ func tick(dt: float) -> void:
 		if brain.attack.active and not brain._hit_done:
 			cancel_windup()
 	walked += Vector2(nav_pos.x - before.x, nav_pos.z - before.z).length()
-	velocity = velocity.move_toward(Vector3.ZERO, dt * velocity_decay)
+	velocity = velocity.move_toward(Vector3.ZERO, dt * velocity_decay * (0.35 if sliding_downhill else 1.0))
+	if velocity == Vector3.ZERO:
+		sliding_downhill = false
 	movement_congestion()
 
 func tick_climb() -> void:
@@ -778,6 +801,30 @@ func close_archer_enemy(reach: float):
 			return victim
 	return null
 
+func archer_threat():
+	var best = null
+	var reach := float(main.params.units.archer.bow_min_range)
+	var closest := INF
+	for archer in escort_archers:
+		if not archer.targetable():
+			continue
+		var victim = archer.close_archer_enemy(reach)
+		if victim == null:
+			continue
+		var distance := distance_to(victim.nav_pos)
+		if distance < closest and can_see_enemy(victim, distance):
+			best = victim
+			closest = distance
+	return best
+
+func keeps_post() -> bool:
+	if not ramp_post.is_empty():
+		return true
+	for archer in escort_archers:
+		if archer.alive:
+			return true
+	return false
+
 func bow_blocked(victim) -> bool:
 	if victim.ranged:
 		return false
@@ -859,6 +906,27 @@ func tick_archer() -> void:
 func pike_braced() -> bool:
 	return main.time + 0.000001 >= pike_moved_at + float(unit_stats.brace_seconds)
 
+func hold_ramp() -> void:
+	var ramp_id := terrain.ramp_ids[terrain.index(cell)]
+	if ramp_id < 0:
+		return
+	ramp_post = terrain.ramps[ramp_id]
+	downhill = Vector3.RIGHT if ramp_post.axis == "x" else Vector3.BACK
+	if ramp_post.levels[0] < ramp_post.levels[1]:
+		downhill = -downhill
+	facing = downhill
+	can_climb = false
+	brain.recovery = minf(brain.recovery, 0.22)
+
+func receive_ramp_push(direction: Vector3, impulse: float) -> void:
+	if not targetable():
+		return
+	if pending_attack != "" or (brain.attack.active and not brain._hit_done):
+		cancel_windup()
+		play("hurt")
+	sliding_downhill = true
+	velocity += direction * maxf(0.0, impulse - velocity.dot(direction))
+
 func tick_pike() -> void:
 	if brain.attack.active:
 		brain.tick()
@@ -869,6 +937,8 @@ func tick_pike() -> void:
 		brain.try_attack(enemy)
 	else:
 		apply_order()
+		if walk_dir == Vector3.ZERO and not ramp_post.is_empty():
+			look(downhill)
 
 func counter_charge(attacker) -> bool:
 	if not pike_braced() or retreating or marching and not returning or not brain.can_start_attack(attacker):
@@ -1087,6 +1157,7 @@ func reassemble() -> void:
 	alive = true
 	hp = float(main.params.units.ghost.hp) * float(main.params.units.ghost.reassemble_hp_fraction)
 	velocity = Vector3.ZERO
+	sliding_downhill = false
 	walk_dir = Vector3.ZERO
 	enemy = null
 	structure_attack = false
@@ -1176,6 +1247,7 @@ func dispose() -> void:
 	knockback_source = null
 	charge_target = null
 	attack_target = null
+	escort_archers.clear()
 	_clear_state(root)
 	brain.target = null
 	brain.parry_attacker = null

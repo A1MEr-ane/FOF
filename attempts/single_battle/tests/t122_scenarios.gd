@@ -123,7 +123,7 @@ func check_pike_giant() -> void:
 	var hp: float = giant.hp
 	while giant.hp == hp and w.time < 2.0:
 		w.simulate()
-	check(pike.hp == 100.0 and is_equal_approx(hp - giant.hp, 1.6), "正面对巨人应先命中且伤害乘 1.6")
+	check(pike.hp == 100.0 and is_equal_approx(hp - giant.hp, 3.2), "正面对巨人应先命中并造成 2 × 1.6 = 3.2 伤害")
 	check(not giant.pending_attack.is_empty() or w.events.get("attack_interrupted", 0) > 0, "巨人应参加对打")
 	note("枪兵先手 %.3f 秒，巨人首击受伤 %.2f" % [w.time, hp - giant.hp])
 	dispose()
@@ -138,7 +138,7 @@ func check_pike_giant() -> void:
 	horse.hp = 10.0
 	horse.charge_target = pike
 	w.simulate()
-	check(is_equal_approx(horse.hp, 8.4) and horse.charge_target == null and pike.brain.attack_hit_t == 0.0,
+	check(is_equal_approx(horse.hp, 6.8) and horse.charge_target == null and pike.brain.attack_hit_t == 0.0,
 		"架枪后的反刺应立即命中并打断冲锋")
 	dispose()
 

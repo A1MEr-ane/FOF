@@ -37,6 +37,7 @@ const PATHING = preload("res://attempts/single_battle/tests/pathing_scenarios.gd
 const T121 = preload("t121_scenarios.gd")
 const T122 = preload("t122_scenarios.gd")
 const T124 = preload("t124_scenarios.gd")
+const T128 = preload("t128_scenarios.gd")
 const WATCH_DRIVER = preload("res://attempts/single_battle/tests/watch_driver.gd")
 const SIEGE_FIXES = preload("siege_fixes_scenarios.gd")
 const FEEDBACK = preload("res://attempts/single_battle/tests/feedback_scenarios.gd")
@@ -132,6 +133,10 @@ const TABLE := {
 	"L05": {"script": T124, "title": "木栅受击破坏并打通之字坡", "seconds": 0.0},
 	"L06": {"script": T124, "title": "东湾佯攻调出驻屯所预备队并触发回防", "seconds": 0.0},
 	"L07": {"script": T124, "title": "四种策略各 10 个种子验证三条路线与战报", "seconds": 0.0},
+	"L20": {"script": T128, "title": "真实长坡枪阵击退 30 名正面冲坡丧尸", "seconds": 60.0},
+	"L21": {"script": T128, "title": "真实长坡枪阵守住两名巨人和 10 名丧尸", "seconds": 60.0},
+	"L22": {"script": T128, "title": "三名巫妖从坡脚压制枪阵，丧尸 60 秒内抵达木栅", "seconds": 60.0},
+	"L23": {"script": T128, "title": "每队灯塔弓兵附近都有等量以上的步兵", "seconds": 0.0},
 }
 
 var args := {}

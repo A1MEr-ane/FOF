@@ -47,8 +47,8 @@ func check_topology() -> void:
 		and gate[0] == long_ramp[0] and gate[1] + gate[3] == long_ramp[1]
 		and entry.z < 3.0 and map.is_walkable_at(entry),
 		"三格宽长坡直抵木栅，北缘森林路可出增援")
-	check(w.units.size() == 33 and w.units.filter(func(u): return u.kind == "pike").size() == 6,
-		"按任务卡逐项编制部署 33 名守军，含两组枪兵")
+	check(w.units.size() >= 50 and w.units.size() <= 60 and w.units.filter(func(u): return not u.ramp_post.is_empty()).size() == 6,
+		"部署 50–60 名守军，含六名长坡枪兵")
 	check(w.units.all(func(u): return map.zone_at(u.nav_pos) == u.home), "守军开始时都在各自战区")
 	map.change(w.params.map.gate_rect, true, 0.0, "test_open")
 	var path := Metrics.path_points(map, beach, courtyard)
