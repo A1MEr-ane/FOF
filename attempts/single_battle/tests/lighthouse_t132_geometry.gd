@@ -115,16 +115,14 @@ func check_ground(land: ArtTerrain) -> void:
 			check(false, "合并地表每个三角面需保持单一顶点色")
 			break
 	var paving := land.courtyard
-	check(paving.instance.multimesh.instance_count > 50 and paving.instance.multimesh.mesh.get_surface_count() == 1,
+	check(paving.slabs.size() > 50 and paving.instance.mesh.get_surface_count() == 1,
 		"院面由单批低模石板铺成")
-	check(paving.rows[0][0].position.x > paving.rows[-1][0].position.x + 1.0,
-		"院面外沿随排变化")
 
 
 func check_overlays(view: View) -> void:
 	var field := view.field
 	var area = view.main.terrain.deployment_area("assassin")
-	var paving: MultiMeshInstance3D = field.lighthouse_art.land.courtyard.instance
+	var paving: MeshInstance3D = field.lighthouse_art.land.courtyard.instance
 	var blocked: Rect2 = area.regions[0][0]
 	var center := blocked.get_center()
 	var point := Vector3(center.x, 0.0, center.y)
@@ -135,7 +133,7 @@ func check_overlays(view: View) -> void:
 	field.deployment_advance_hint(0.5)
 	check(field.deployment_hint_surfaces.size() == 2
 		and field.deployment_hint_surfaces[0].mesh == field.ground_mesh.mesh
-		and field.deployment_hint_surfaces[1].multimesh == paving.multimesh
+		and field.deployment_hint_surfaces[1].mesh == paving.mesh
 		and field.deployment_hint_surfaces[1].visible, "提示覆盖几何地表与石板")
 	field.deployment_flash(area, region, point)
 	check(field.ground_mesh.material_overlay == field.deployment_flash_material

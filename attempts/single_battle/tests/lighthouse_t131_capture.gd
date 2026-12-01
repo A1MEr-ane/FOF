@@ -9,6 +9,10 @@ const GROUP_LABELS := {
 const EAGLE_FOCUS := Vector3(15.8, 4.2, 48.1)
 const EAGLE_SIZE := 12.6
 const EAGLE_PITCH := 39.0
+const VILLAGE_FOCUS := Vector3(35.8, 4.4, 44.7)
+const VILLAGE_SIZE := 10.4
+const VILLAGE_PITCH := 32.0
+const VILLAGE_YAW := -20.0
 
 
 func run(battle_view: View) -> void:
@@ -27,7 +31,27 @@ func shot(filename: String, target: Vector3, size: float, pitch: float) -> bool:
 		if not await super.shot("10-eagle-cliff.png", EAGLE_FOCUS, EAGLE_SIZE, EAGLE_PITCH):
 			return false
 		aim_beam(Vector2(76.0, 59.0))
+	if filename == "04-fishing-village.png" and str(world.args.capture) == "t133":
+		if not await village_closeup():
+			return false
 	return await super.shot(filename, target, size, pitch)
+
+
+func village_closeup() -> bool:
+	var camera := view.camera
+	camera.rotation = Vector3(-deg_to_rad(VILLAGE_PITCH), deg_to_rad(VILLAGE_YAW), 0)
+	camera.position = VILLAGE_FOCUS + camera.basis.z * camera.distance
+	camera.size = VILLAGE_SIZE
+	view.refresh()
+	await RenderingServer.frame_post_draw
+	var path := view.screenshot_dir.path_join("11-fishing-houses.png")
+	var image := get_viewport().get_texture().get_image()
+	if image == null or image.is_empty() or image.save_png(path) != OK:
+		push_error("无法写入 " + path)
+		get_tree().quit(3)
+		return false
+	print("SHOT " + path)
+	return true
 
 
 func kit_shot() -> bool:
