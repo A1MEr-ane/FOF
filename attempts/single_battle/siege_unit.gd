@@ -609,6 +609,10 @@ func tick(dt: float) -> void:
 		movement_congestion()
 		return
 	var movement_speed := speed * move_scale()
+	if faction == 0 and terrain.lighthouse and walk_dir != Vector3.ZERO and terrain.on_ramp(nav_pos):
+		var ramp: Dictionary = terrain.ramps[terrain.ramp_ids[terrain.index(cell)]]
+		if ramp.has("uphill_speed_scale") and terrain.height_in_tile(cell, nav_pos + walk_dir) > nav_pos.y + 0.00001:
+			movement_speed *= float(ramp.uphill_speed_scale)
 	if charge_target != null:
 		movement_speed *= float(main.params.units.cavalry.charge_speed_scale)
 	var delta := walk_dir.limit_length(minf(1.0, 1.0 / maxf(movement_speed * dt, 0.001))) * movement_speed * dt
@@ -1089,6 +1093,10 @@ func deal_damage(atk: Dictionary) -> void:
 		damage *= float(main.params.spell.weakness.damage_scale)
 	if not retreating and kind == "shield" and not spell and not backstab and not landing_hit and (-atk.dir as Vector3).dot(facing) >= float(main.params.brain.shield_front_dot):
 		damage *= float(main.params.units.shield.front_damage_scale)
+	elif ramp_post.has("braced_melee_damage_scale") and not retreating and pike_braced() and source != null \
+			and not (spell or backstab or landing_hit or atk.get("arrow", false)) \
+			and (-atk.dir as Vector3).dot(downhill) >= float(main.params.brain.shield_front_dot):
+		damage *= float(ramp_post.braced_melee_damage_scale)
 	if kind == "cavalry" and main.time < charge_recover_until:
 		damage *= float(main.params.units.cavalry.charge_recovery_damage_scale)
 	main.phase_b.damage(self, source, damage)

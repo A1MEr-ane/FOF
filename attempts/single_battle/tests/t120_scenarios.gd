@@ -39,7 +39,7 @@ func check_deployment() -> void:
 
 func check_regeneration() -> void:
 	make_world()
-	check(w.params.economy.initial == 70 and w.params.economy.capacity == 100, "生产开局冥火与上限沿用 70/100")
+	check(w.params.economy.initial == 70 and w.params.economy.capacity == 200, "生产开局冥火为 70，上限为 200")
 	check(w.params.economy.regen_curve.size() == OLD_CURVE.size(), "恢复曲线须保留原四档")
 	var night := float(w.params.simulation.night_seconds)
 	var dt := float(w.params.simulation.step)

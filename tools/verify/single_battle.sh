@@ -35,8 +35,8 @@ prefix = b'SINGLE_BATTLE '
 def run(log_dir, name, *args):
     command = [godot, '--headless', '--path', root, '--log-file', str(log_dir / (name + '.log')), *args]
     try:
-        # L07 runs forty full battles. Keep the original deadline for every other check.
-        timeout = 600 if name == 'behavior-L07' else 120
+        # L07 runs forty full battles, including both melee-only routes through dawn.
+        timeout = 1200 if name == 'behavior-L07' else 120
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
     except subprocess.TimeoutExpired as error:
         print((error.stdout or b'').decode(errors='replace'), file=sys.stderr)

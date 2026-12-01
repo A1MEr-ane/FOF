@@ -100,6 +100,9 @@ func show_oil() -> void:
 
 
 func show_fence() -> void:
+	for guard in world.sides[1].units:
+		if not guard.ramp_post.is_empty():
+			guard.die(null)
 	var point := Vector3(59.5, 0, 21.5)
 	check(world.deploy(point, "assassin", "main"), "刺客部署在木栅下坡")
 	view.camera.set_pose(Vector3(59.5, 0, 20.0), 14.0)

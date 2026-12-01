@@ -7,6 +7,8 @@ const ROUTES := ["main", "cove", "cave"]
 const SEEDS := 10
 const EPS := 0.000001
 
+var first_ramp_spell_hit := -1.0
+
 
 func run_headless() -> Array:
 	fixture = Assets.LIGHTHOUSE
@@ -230,7 +232,7 @@ func check_return() -> void:
 
 
 func check_replays() -> void:
-	var paths := {"main": false, "cove": false, "cave": false}
+	var mixed_breakthroughs := 0
 	for mode in MODES:
 		var wins := 0
 		var ended := 0.0
@@ -244,6 +246,9 @@ func check_replays() -> void:
 			w.strategy = mode
 			w.bot = Bot.new()
 			w.bot.setup(w, mode)
+			first_ramp_spell_hit = -1.0
+			if mode == "mixed":
+				w.hooks.subscribe("hurt", record_ramp_spell)
 			advance(float(w.params.simulation.night_seconds))
 			check(w.finished, "%s seed %d 必须结束" % [mode, replay_seed])
 			wins += int(w.won)
@@ -257,14 +262,33 @@ func check_replays() -> void:
 				if route == "cave":
 					arrived = arrived and w.cave_transits > 0 and w.beam_fade_started >= 0.0
 				arrivals[route] += int(arrived)
-				paths[route] = paths[route] or arrived
-				if replay_seed <= 3 and mode == ("cave_oil" if route == "cave" else route):
-					check(arrived, "%s seed %d 必须抵达岬顶" % [mode, replay_seed])
-					note("T127 %s seed=%d keep=%s cave=%d oil=%.3f" % [
-						mode, replay_seed, str(arrival.at) if arrived else "-", w.cave_transits, w.beam_fade_started])
+			var breach: float = w.structure_work.gate.breached_at
+			if mode in ["main", "cove"]:
+				var ground_arrival = w.route_observations.get(mode, {}).get("first_keep_arrival")
+				check(w.events.get("pike_crowd_push", 0) > 0 and breach < 0.0 and ground_arrival == null,
+					"%s seed %d 的纯丧尸在长坡受阻，木栅未破且未进岬顶" % [mode, replay_seed])
+			if replay_seed <= 3 and mode == "cave_oil":
+				var cave_arrival = w.route_observations.get("cave", {}).get("first_keep_arrival")
+				check(cave_arrival != null and w.cave_transits > 0 and w.beam_fade_started >= 0.0,
+					"cave_oil seed %d 穿洞并夺油后抵达岬顶" % replay_seed)
+				note("cave_oil seed=%d keep=%s cave=%d oil=%.3f" % [
+					replay_seed, str(cave_arrival.at) if cave_arrival != null else "-", w.cave_transits, w.beam_fade_started])
+			if replay_seed <= 3 and mode == "mixed":
+				var ground_arrival = w.route_observations.get("main", {}).get("first_keep_arrival")
+				var cove_arrival = w.route_observations.get("cove", {}).get("first_keep_arrival")
+				if ground_arrival == null or (cove_arrival != null and cove_arrival.at < ground_arrival.at):
+					ground_arrival = cove_arrival
+				mixed_breakthroughs += int(first_ramp_spell_hit >= 0.0 and first_ramp_spell_hit < breach
+					and ground_arrival != null and breach <= float(ground_arrival.at) + 0.001)
+				note("mixed seed=%d lich_hit=%.3f breach=%.3f ground_keep=%s" % [
+					replay_seed, first_ramp_spell_hit, breach, str(ground_arrival.at) if ground_arrival != null else "-"])
 			dispose()
 		note("%s wins=%d/%d avg_seconds=%.3f avg_fire=%.3f losses(main/cove/cave)=%d/%d/%d courtyard=%d/%d/%d oil=%d" % [
 			mode, wins, SEEDS, ended / SEEDS, fire / SEEDS, losses.main, losses.cove, losses.cave,
 			arrivals.main, arrivals.cove, arrivals.cave, oil])
-	for route in ROUTES:
-		check(paths[route], "%s 路线至少在一场对战抵达实际岬顶占领区" % route)
+	check(mixed_breakthroughs >= 2, "mixed 种子 1–3 至少两局先由巫妖命中长坡枪兵，再破栅从地面进岬顶")
+
+
+func record_ramp_spell(event: Dictionary) -> void:
+	if first_ramp_spell_hit < 0.0 and event.source != null and event.source.kind == "lich" and not event.unit.ramp_post.is_empty():
+		first_ramp_spell_hit = w.time

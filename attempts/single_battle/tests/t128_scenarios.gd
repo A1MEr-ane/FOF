@@ -16,10 +16,15 @@ func build() -> void:
 	make_world({}, false, label == "L23")
 	if label == "L23":
 		return
-	w.params.garrisons = w.params.garrisons.filter(func(group): return group.get("hold_ramp", false))
+	w.params.garrisons = w.params.garrisons.filter(func(group):
+		return group.zone == "switchback" or group.get("post", "") == "switchback")
 	w.spawn_garrisons()
-	pikes = w.units.duplicate()
+	pikes = w.units.filter(func(unit): return unit.kind == "pike")
 	assert(pikes.size() == 6 and not pikes[0].ramp_post.is_empty())
+	var archers: Array = w.units.filter(func(unit): return unit.kind == "archer")
+	var shields: Array = w.units.filter(func(unit): return unit.kind == "shield")
+	check(archers.size() == 2 and shields.size() == 3 and shields.all(func(guard): return guard.escort_archers == archers)
+		and not w.terrain.gate_open and not w.terrain.gate_broken, "完整长坡阵地含两排枪兵、闭合木栅、两名弓兵和三名盾兵护卫")
 	ramp = pikes[0].ramp_post.rect
 	var distant_guard = add("shield", 1, zone_center("oil"), "oil")
 	distant_guard.speed = 0.0
@@ -84,8 +89,9 @@ func evaluate() -> void:
 		return
 	check(not left_ramp and pikes.all(func(pike): return not pike.away_on_mission), "枪兵始终留在实际长坡内")
 	var survivors := pikes.filter(func(pike): return pike.alive).size()
-	note("t=%.3fs，枪兵存活 %d/6，木栅耐久 %.2f，后排击退 %d 次" % [
-		w.time, survivors, w.gate_hp, w.events.get("pike_crowd_push", 0)])
+	var arrows := int(w.events.get("archer_arrow", 0))
+	note("t=%.3fs，枪兵存活 %d/6，木栅耐久 %.2f，后排击退 %d 次，坡顶放箭 %d 次" % [
+		w.time, survivors, w.gate_hp, w.events.get("pike_crowd_push", 0), arrows])
 	if label == "L22":
 		check(first_spell_hit >= 0.0 and first_spell_at_foot and first_spell_range > float(w.params.units.pike.melee_range)
 			and first_spell_range <= float(w.params.units.lich.range),
@@ -94,6 +100,7 @@ func evaluate() -> void:
 			"巫妖先击倒枪兵，丧尸在 60 秒内抵达并攻击木栅")
 		note("首次巫妖命中 %.3fs、首发射程 %.2f 格；首击木栅 %.3fs" % [first_spell_hit, first_spell_range, w.structure_work.gate.started_at])
 	else:
+		check(arrows >= 2, "坡顶弓兵在木栅未破期间持续放箭")
 		check(w.events.get("pike_crowd_push", 0) > 0 and saw_slide, "丧尸拥挤时后排被击退且确实下滑")
 		check(not w.terrain.gate_broken and survivors >= 4, "木栅未破，枪兵至少存活 4 名")
 		if label == "L21":
