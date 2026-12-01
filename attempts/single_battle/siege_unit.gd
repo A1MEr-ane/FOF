@@ -190,6 +190,11 @@ var sense_phase: int
 var sight_revision := -1
 var can_climb := false
 var beam_seen_until := -1.0
+var beam_revealed_at := -INF
+var beam_glance_at := -INF
+var beam_glance_point := Vector3.INF
+var bow_pressed_at := -INF
+var bow_dropped_at := -INF
 var special_unit := false
 var dangerous := true
 var soft_int := 0.0
@@ -390,6 +395,9 @@ func set_enemy(candidate) -> void:
 		enemy_lock_until = now + float(targeting.defender_lock_seconds if faction == 1 else targeting.enemy_lock_seconds)
 		if enemy != null:
 			main.note("enemy_switch")
+			if faction == 1 and terrain.lighthouse and enemy.beam_seen_until > now:
+				beam_glance_at = now
+				beam_glance_point = enemy.nav_pos
 	enemy_visible = enemy != null
 
 func update_enemy_geometry(target_refreshed := false) -> void:
@@ -610,7 +618,10 @@ func tick(dt: float) -> void:
 	nav_pos = destination
 	cell = terrain.tile(nav_pos)
 	if terrain.in_bounds(cell) and terrain.land[cell.y * terrain.width + cell.x] != 0:
-		nav_pos.y = terrain.base_height if terrain.flat_height else terrain.height_at(nav_pos)
+		if terrain.level_height > 0:
+			nav_pos.y = terrain.height_in_tile(cell, nav_pos)
+		else:
+			nav_pos.y = terrain.base_height if terrain.flat_height else terrain.height_at(nav_pos)
 	grounded_position = nav_pos
 	if kind == "pike" and Vector2(step.x, step.z).length_squared() > 0.000025:
 		pike_moved_at = now
@@ -794,7 +805,9 @@ func tick_archer() -> void:
 	var cfg := unit_stats
 	var close = close_archer_enemy(float(cfg.bow_min_range))
 	if close != null:
+		bow_pressed_at = now
 		if pending_attack == "shoot":
+			bow_dropped_at = now
 			cancel_windup()
 			play("idle")
 		look(close.nav_pos - nav_pos)
@@ -1017,6 +1030,8 @@ func deal_damage(atk: Dictionary) -> void:
 	if damage > 0:
 		sense_dirty = true
 		if pending_attack != "" or (brain.attack.active and not brain._hit_done):
+			if pending_attack == "shoot":
+				bow_dropped_at = main.time
 			cancel_windup()
 			stagger_until = main.time + hit_stagger
 			play("hurt")
@@ -1041,7 +1056,10 @@ func deal_damage(atk: Dictionary) -> void:
 				main.note("knockdown")
 			elif impact > main.sim_rng.randf_range(0.7, 1.2):
 				sliding.set_true()
-		main.hooks.publish("hurt", {"unit": self, "source": atk.get("source"), "damage": damage, "step": main.step_number})
+		var flank := (terrain.lighthouse and kind == "shield" and source != null and not spell and not landing_hit
+			and (-atk.dir as Vector3).dot(facing) < float(main.params.brain.shield_front_dot))
+		main.hooks.publish("hurt", {"unit": self, "source": source, "damage": damage, "step": main.step_number,
+			"flank": flank, "landing": landing_hit})
 		var threshold := float(main.params.units[kind].hp) * float(main.params.events.near_death_fraction)
 		if before > threshold and hp <= threshold:
 			main.hooks.publish("near_death", {"unit": self, "source": atk.get("source"), "step": main.step_number})

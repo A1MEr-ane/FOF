@@ -3,6 +3,7 @@ extends Node3D
 const Sprites := preload("battle_sprites.gd")
 const Soldier := preload("siege_unit.gd")
 const TOON := preload("units3d/toon.gdshader")
+const LIGHTHOUSE_OUTLINE := preload("fx/lighthouse_outline.gdshader")
 const OUTLINE := preload("units3d/outline.gdshader")
 const GROUND_MARK := preload("units3d/ground_mark.gdshader")
 const MODEL_DIR := "res://assets/models/units/"
@@ -98,7 +99,7 @@ var sample_tilt := false
 var frame_max_tilt := 0.0
 
 
-func setup(heights: Dictionary, hurt_color: Color, frenzy_color: Color) -> void:
+func setup(heights: Dictionary, hurt_color: Color, frenzy_color: Color, lighthouse := false) -> void:
 	var folders := Sprites.FOLDERS.merged({
 		"pike": "pikeman", "zombie_stocky": "zombie_stocky", "zombie_hunched": "zombie_hunched",
 	})
@@ -127,7 +128,7 @@ func setup(heights: Dictionary, hurt_color: Color, frenzy_color: Color) -> void:
 		body_material.set_shader_parameter("frenzy_color", frenzy_color)
 		body_material.set_shader_parameter("battle_playback", true)
 		var outline := ShaderMaterial.new()
-		outline.shader = OUTLINE
+		outline.shader = LIGHTHOUSE_OUTLINE if lighthouse else OUTLINE
 		outline.set_shader_parameter("ink_color", Color("#24191e"))
 		if kind == "assassin":
 			body_material.set_shader_parameter("rim_color", Color("#79ada5"))
@@ -398,7 +399,7 @@ func end_frame() -> void:
 
 func push(model: Model, unit: Soldier, action: String, phase: float, position: Vector3, ground: Vector3,
 		height: float, stealth: bool, flash: float, squash: float, lean: float, yaw: float,
-		death := 0.0, frenzy := 0.0) -> void:
+		death := 0.0, frenzy := 0.0, shadow_scale := 1.0) -> void:
 	var name: String = model.actions.get(action, action)
 	if unit.kind == "ghost" and action == "walk":
 		name = "run_%d" % (unit.id % ZOMBIE_RUN_VARIANTS)
@@ -440,7 +441,7 @@ func push(model: Model, unit: Soldier, action: String, phase: float, position: V
 		var mark := model.airborne_shadow if position.y - ground.y > 0.25 else model.shadow
 		var shrink := smoothstep(-height * 0.75, -0.02, position.y - ground.y) * (1.0 - absf(death))
 		if shrink > 0.001:
-			var size := model.scale_factor * shrink
+			var size := model.scale_factor * shrink * shadow_scale
 			mark.push(Transform3D(Basis(Vector3.UP, yaw).scaled_local(Vector3(size, 1.0, size)),
 				ground + Vector3.UP * SHADOW_LIFT))
 

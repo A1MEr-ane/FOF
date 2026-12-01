@@ -87,6 +87,13 @@ with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
         sys.exit('SINGLE BATTLE FAIL: map topology and decoration summary missing')
     print(map_checks[0].decode())
 
+    lighthouse_view = run(logs, 'lighthouse-presentation', '--script',
+                          'res://attempts/single_battle/tests/t125_presentation.gd', '--', '--map=lighthouse')
+    if b'T125 PRESENTATION: 17 checks, 0 failures' not in lighthouse_view:
+        print(b'\n'.join(lighthouse_view).decode(errors='replace'), file=sys.stderr)
+        sys.exit('SINGLE BATTLE FAIL: Lighthouse presentation checks failed')
+    print('T125 PRESENTATION: 17 checks, 0 failures')
+
     water = run(logs, 'water-profile', '--script', 'res://attempts/single_battle/tests/presentation.gd',
                 '--', legacy, '--test-water-deploy', '--params=res://attempts/single_battle/tests/water_deploy_profile.json')
     if b'T98 WATER PROFILE: 0 failures' not in water:

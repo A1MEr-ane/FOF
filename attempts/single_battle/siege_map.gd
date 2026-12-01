@@ -68,6 +68,9 @@ var direct_path_sq := 0.0
 var cell_zones := PackedStringArray()
 var cell_capture_zones := PackedStringArray()
 var walkable_cells := PackedByteArray()
+var elevation_links := PackedByteArray()
+var elevation_seams := PackedInt32Array()
+var elevation_level_edges := PackedInt32Array()
 var blocked_prefix := PackedInt32Array()
 var margin_prefix := PackedInt32Array()
 var clear_cells := PackedByteArray()
@@ -153,6 +156,8 @@ func setup(params: Dictionary) -> void:
 				cliffs.append(j)
 		adjacency[i] = edges
 		climb_edges[i] = cliffs
+	if level_height > 0.0:
+		build_elevation_links()
 	if lighthouse:
 		build_cliff_feet(float(cfg.lighthouse.blind_distance))
 		build_water_routes()
@@ -213,7 +218,7 @@ func height_in_tile(t: Vector2i, p: Vector3) -> float:
 		var coordinate := p.x if axis == 0 else p.z
 		var progress := (coordinate - float(ramp.rect[axis])) / float(ramp.rect[axis + 2])
 		level = lerpf(float(ramp.levels[0]), float(ramp.levels[1]), progress)
-	return float(cfg.base_height) + level_height * level
+	return base_height + level_height * level
 
 func on_ramp(p: Vector3) -> bool:
 	return level_height > 0 and in_bounds(tile(p)) and ramp_ids[index(tile(p))] >= 0
@@ -631,7 +636,8 @@ func height_at(p: Vector3) -> float:
 	if flat_height:
 		return base_height
 	if level_height > 0:
-		return height_in_tile(tile(p), p) if in_bounds(tile(p)) else float(cfg.base_height)
+		var cell := tile(p)
+		return height_in_tile(cell, p) if in_bounds(cell) else base_height
 	if not surfaces.is_empty():
 		for surface in surfaces:
 			if not Geometry2D.is_point_in_polygon(Vector2(p.x, p.z), surface.rim):
@@ -761,7 +767,125 @@ func refresh_clearance() -> void:
 			var prefix_index := z * stride + x + 1
 			margin_prefix[prefix_index + stride] = margin_prefix[prefix_index] + margins_in_row
 
+func build_elevation_links() -> void:
+	elevation_links.resize(land.size())
+	var stride := width + 1
+	elevation_seams.resize(stride * (depth + 1))
+	elevation_level_edges.resize(stride * (depth + 1))
+	for z in depth:
+		var seams := 0
+		var level_edges := 0
+		for x in width:
+			var i := z * width + x
+			var links := 0
+			if land[i] != 0:
+				links = int(x > 0 and adjacency[i].has(i - 1))
+				links |= int(x < width - 1 and adjacency[i].has(i + 1)) << 1
+				links |= int(z > 0 and adjacency[i].has(i - width)) << 2
+				links |= int(z < depth - 1 and adjacency[i].has(i + width)) << 3
+			elevation_links[i] = links
+			seams += int(links != 15)
+			# Count actual links that cross a level label, including small
+			# custom steps whose surfaces join within the height tolerance.
+			for neighbor in adjacency[i]:
+				if levels[neighbor] != levels[i]:
+					level_edges += 1
+					break
+			var above := z * stride + x + 1
+			elevation_seams[above + stride] = elevation_seams[above] + seams
+			elevation_level_edges[above + stride] = elevation_level_edges[above] + level_edges
+
+func elevated_line_clear(a: Vector3, b: Vector3, mounted: bool, ranged: bool, avoid_edges: bool) -> bool:
+	var x := floori(a.x)
+	var z := floori(a.z)
+	var gx := floori(b.x)
+	var gz := floori(b.z)
+	if gx < 0 or gx >= width or gz < 0 or gz >= depth or x < 0 or x >= width or z < 0 or z >= depth:
+		return false
+	var from := z * width + x
+	var goal := gz * width + gx
+	var projectile := ranged and lighthouse
+	if (walkable_cells[goal] == 0 and not (projectile and land[goal] == 0)
+			or (from != goal and walkable_cells[from] == 0)
+			or (avoid_edges and clear_cells[goal] == 0)
+			or (mounted and mounted_cells[goal] == 0)):
+		return false
+	if from == goal:
+		return true
+
+	var sx := 1 if gx > x else -1
+	var sz := width if gz > z else -width
+	var x_link := 2 if sx > 0 else 1
+	var z_link := 8 if sz > 0 else 4
+	if absi(gx - x) + absi(gz - z) == 1:
+		return blocked[goal] == 0 if ranged else (elevation_links[from] & (x_link if z == gz else z_link)) != 0
+
+	# The prefix tables only prove shortcuts. A partially covered rectangle
+	# still follows the continuous ray through the same cells and corners.
+	if not mounted and not ranged:
+		var stride := width + 1
+		var upper := mini(z, gz) * stride
+		var lower := (maxi(z, gz) + 1) * stride
+		var left := mini(x, gx)
+		var right := maxi(x, gx) + 1
+		if (levels[from] != levels[goal] and elevation_level_edges[lower + right] - elevation_level_edges[lower + left]
+				== elevation_level_edges[upper + right] - elevation_level_edges[upper + left]):
+			return false
+		var obstacles := margin_prefix if avoid_edges else blocked_prefix
+		if (elevation_seams[lower + right] - elevation_seams[lower + left] == elevation_seams[upper + right] - elevation_seams[upper + left]
+				and obstacles[lower + right] - obstacles[lower + left] == obstacles[upper + right] - obstacles[upper + left]):
+			return true
+
+	var steps := mounted_cells if mounted else walkable_cells
+	var dx := float(b.x - a.x)
+	var dz := float(b.z - a.z)
+	var tx := (x + int(sx > 0) - a.x) / dx if x != gx else INF
+	var tz := (z + int(sz > 0) - a.z) / dz if z != gz else INF
+	var dtx := absf(1.0 / dx) if x != gx else INF
+	var dtz := absf(1.0 / dz) if z != gz else INF
+	while from != goal:
+		var next := from
+		var crossed := 0
+		if absf(tx - tz) < 0.000001:
+			var across_x := from + sx
+			var across_z := from + sz
+			next = across_x + sz
+			crossed = x_link | z_link
+			if avoid_edges and (clear_cells[across_x] == 0 or clear_cells[across_z] == 0):
+				return false
+			if ranged:
+				if blocked[across_x] != 0 or blocked[across_z] != 0:
+					return false
+			elif (steps[across_x] == 0 or steps[across_z] == 0
+					or elevation_links[across_x] & z_link == 0 or elevation_links[across_z] & x_link == 0):
+				return false
+			x += sx
+			z += 1 if sz > 0 else -1
+			tx = tx + dtx if x != gx else INF
+			tz = tz + dtz if z != gz else INF
+		elif tx < tz:
+			next += sx
+			crossed = x_link
+			x += sx
+			tx = tx + dtx if x != gx else INF
+		else:
+			next += sz
+			crossed = z_link
+			z += 1 if sz > 0 else -1
+			tz = tz + dtz if z != gz else INF
+		if ranged:
+			if blocked[next] != 0:
+				return false
+		elif steps[next] == 0 or elevation_links[from] & crossed != crossed:
+			return false
+		if avoid_edges and clear_cells[next] == 0:
+			return false
+		from = next
+	return true
+
 func line_clear(a: Vector3, b: Vector3, mounted := false, ranged := false, avoid_edges := false) -> bool:
+	if level_height > 0.0:
+		return elevated_line_clear(a, b, mounted, ranged, avoid_edges)
 	var here := tile(a)
 	var goal := tile(b)
 	if not walkable(goal) and not (lighthouse and ranged and in_bounds(goal) and land[index(goal)] == 0):

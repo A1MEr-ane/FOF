@@ -11,6 +11,7 @@ const FeedbackFx = preload("res://attempts/single_battle/units3d/feedback_fx.gd"
 const Soldier = preload("siege_unit.gd")
 const BattleHud = preload("hud/battle_hud.gd")
 const Occlusion := preload("camera/building_occlusion.gd")
+const LighthouseCombat := preload("fx/lighthouse_combat.gd")
 const Blood = preload("units3d/battle_blood.gd")
 const VIEW_PARAMS := "res://attempts/single_battle/view_params.json"
 const ENTRANCE_FX := "res://attempts/single_battle/units3d/entrance_fx.gd"
@@ -40,6 +41,8 @@ var observer := Observer.new()
 var sprites := Sprites.new()
 var units3d: Units3D
 var feedback: FeedbackFx
+var lighthouse_fx: LighthouseCombat
+var fence_hit_at := -INF
 var hurt_color: Color
 var frozen_frame: TextureRect
 var freeze_requested := 0.0
@@ -123,7 +126,7 @@ func setup(world) -> void:
 
 	field = PaintedField.new()
 	add_child(field)
-	field.setup(main)
+	field.setup(main, view_params.lighthouse)
 	field.deployment_hint_settings = view_params.deployment_hint
 	occlusion.setup(field, view_params.occlusion)
 	sprites.setup()
@@ -131,7 +134,7 @@ func setup(world) -> void:
 	if not main.args.has("sprites"):
 		units3d = Units3D.new()
 		add_child(units3d)
-		units3d.setup(main.params.view.sprite_heights, hurt_color, Color(view_params.frenzy.unit_tint))
+		units3d.setup(main.params.view.sprite_heights, hurt_color, Color(view_params.frenzy.unit_tint), main.terrain.lighthouse)
 	blood = Blood.new()
 	add_child(blood)
 	blood.setup(view_params.blood, field.blood_surface, main.seed_value)
@@ -145,6 +148,11 @@ func setup(world) -> void:
 	build_ui()
 	if DisplayServer.get_name() != "headless" and not main.args.has("no-feedback"):
 		setup_feedback()
+	if main.terrain.lighthouse:
+		lighthouse_fx = LighthouseCombat.new()
+		add_child(lighthouse_fx)
+		lighthouse_fx.setup(main, view_params.lighthouse, feedback)
+		main.fence_struck.connect(show_fence_hit)
 	gate_marker = map_label(17)
 	gate_marker.text = "城门"
 	for id in observer.ids:
@@ -175,7 +183,7 @@ func setup(world) -> void:
 			if main.bot != null:
 				main.bot.next_deploy = 1.0
 		screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path(default_dir)))
-		if capture_preset in ["t115", "t118", "t120", "t121", "t124"]:
+		if capture_preset in ["t115", "t118", "t120", "t121", "t124", "t125"]:
 			main.set_process(false)
 			screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path("res://shots/" + capture_preset)))
 			var driver = load("res://attempts/single_battle/tests/" + capture_preset + "_capture.gd").new()
@@ -453,6 +461,9 @@ func update_camera_and_pointer(delta: float) -> void:
 	occlusion.clock += delta
 	if feedback != null:
 		advance_feedback(delta)
+	if lighthouse_fx != null:
+		lighthouse_fx.advance(delta)
+		field.shake_fence(lighthouse_fx.clock - fence_hit_at)
 	field.deployment_advance_flash(delta)
 	field.deployment_advance_hint(delta)
 	var screen := get_viewport().get_mouse_position()
@@ -511,7 +522,9 @@ func mouse_world(screen: Vector2, include_blocked := false, include_water := fal
 
 func refresh(alpha := 1.0) -> void:
 	observer.poll()
-	field.sync()
+	if lighthouse_fx != null:
+		lighthouse_fx.camera_axes = camera.basis
+	field.sync(camera.basis)
 	if feedback != null:
 		field.update_damage_marks(feedback.clock)
 	refresh_frenzy_fields(main.time + finished_visual_time)
@@ -761,6 +774,8 @@ func refresh_units(alpha: float) -> void:
 		if not visible_here:
 			sweep_started.erase(u.id)
 			landings.erase(u.id)
+			if lighthouse_fx != null and u.kind == "shield":
+				lighthouse_fx.hit_stop.erase(u.id)
 			if actors.has(u.id):
 				actors[u.id].root.hide()
 				actors[u.id].root.queue_free()
@@ -810,7 +825,13 @@ func refresh_units(alpha: float) -> void:
 			# Sample the floor at the actual drawn point. Air and cliff
 			# traversal retain their independent elevation and reaction arc.
 			position = surface if u.alive and u.falling_until < 0.0 and u.cave_until < 0.0 else field.display_position(point)
-		var yaw := update_model_yaw(actor, u.facing, alpha)
+		var aim := u.facing
+		if lighthouse_fx != null and action in ["idle", "walk"] and main.time - u.beam_glance_at < 0.32:
+			var lit := u.beam_glance_point - point
+			lit.y = 0.0
+			if lit.length_squared() > 0.01:
+				aim = lit.normalized()
+		var yaw := update_model_yaw(actor, aim, alpha)
 		var height := float(main.params.view.sprite_heights.get(u.kind, main.params.view.sprite_heights.shield))
 		var reaction := display_reaction(u, action, clock, point, height, alpha)
 		if reaction.x >= 0.0 and not dying:
@@ -828,6 +849,23 @@ func refresh_units(alpha: float) -> void:
 		actor.stun.position.y = height * 0.88
 		var stealth: bool = u.kind == "assassin" and not main.phase_b.visible(u) and u.alive and action != "spawn"
 		var flash := feedback.unit_flash(u) if feedback != null else 0.0
+		var shadow_scale := 1.0
+		var beam_flash := 0.0
+		var pose_held := false
+		if lighthouse_fx != null:
+			lighthouse_fx.refresh_unit(u, actor, position, surface, height, yaw, card_selected)
+			var flash_age := now - u.beam_revealed_at
+			if u.targetable() and flash_age < float(view_params.lighthouse.outline_seconds):
+				beam_flash = 1.0 - smoothstep(0.09, float(view_params.lighthouse.outline_seconds), flash_age)
+			if surface.is_finite():
+				var levels := clampf((surface.y - main.terrain.base_height) / main.terrain.level_height, 0.0, 3.0)
+				shadow_scale += levels * float(view_params.lighthouse.high_shadow_scale)
+			if u.kind == "shield" and u.alive:
+				pose_held = lighthouse_fx.clock < lighthouse_fx.hit_stop.get(u.id, -INF) and actor.has("last_action")
+				if pose_held:
+					action = actor.last_action
+					clock = actor.last_clock
+					yaw = actor.last_yaw
 		var frenzy := unit_frenzy_tint(u, actor, point, now)
 		if frenzy > 0.0 and feedback != null and actor.frenzy_seen_at == now:
 			feedback.frenzy_particle(u.id, actor, position + Vector3.UP * height, now, frenzy)
@@ -839,14 +877,25 @@ func refresh_units(alpha: float) -> void:
 		var death_progress := 0.0
 		if dying:
 			death_progress = clampf((death_age - fall) / maxf(0.001, death_length - fall - step * 0.5), 0.0, 1.0)
+		if modeled and action == "idle" and stealth:
+			action = "stealth"
+		var phase := model_phase(u, action, clock, height, alpha) if modeled else 0.0
+		if pose_held:
+			phase = actor.last_phase
+		elif lighthouse_fx != null and u.kind == "shield":
+			actor.last_action = action
+			actor.last_clock = clock
+			actor.last_phase = phase
+			actor.last_yaw = yaw
 		if modeled:
-			if action == "idle" and stealth:
-				action = "stealth"
-			units3d.push(model, u, action, model_phase(u, action, clock, height, alpha),
-				position, surface, height, stealth, flash, squash, lean, yaw,
-				death_progress if u.faction == 0 else -death_progress, frenzy)
+			# The lighthouse silhouette reads the negative half of the instance flash channel.
+			units3d.push(model, u, action, phase, position, surface, height, stealth,
+				-0.25 * beam_flash if beam_flash > 0.0 else flash, squash, lean, yaw,
+				death_progress if u.faction == 0 else -death_progress, frenzy, shadow_scale)
 		else:
 			refresh_sprite(u, actor.sprite, action, clock, height, stealth, flash, squash, lean, yaw, death_progress, frenzy)
+			if lighthouse_fx != null:
+				lighthouse_fx.refresh_sprite_effects(actor, surface, height, shadow_scale, death_progress, beam_flash)
 	if units3d != null:
 		units3d.end_frame()
 	blood.update(now)
@@ -996,6 +1045,8 @@ func model_phase(u: Soldier, action: String, clock: float, height: float, alpha 
 			if u.kind == "ghost" and action == "walk":
 				strides = strides * float(view_params.motion.zombie_run_rate) / Units3D.ZOMBIE_RUN_CYCLES
 				return fposmod(strides + float(u.id) * 0.381966, 1.0)
+			if lighthouse_fx != null and u.returning and action == "walk":
+				strides *= float(view_params.lighthouse.return_stride_scale)
 			return fposmod(strides + float(u.id) * 0.13, 1.0)
 	return clock / action_seconds(u, action, true)
 
@@ -1041,6 +1092,8 @@ func setup_feedback() -> void:
 	field.structure_hit.connect(feedback.structure_hit)
 	field.structure_breached.connect(show_breach)
 
+	if main.terrain.lighthouse:
+		return
 	var snapshot_layer := CanvasLayer.new()
 	snapshot_layer.layer = 2
 	add_child(snapshot_layer)
@@ -1051,12 +1104,21 @@ func setup_feedback() -> void:
 	frozen_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	frozen_frame.hide()
 
+func show_fence_hit() -> void:
+	fence_hit_at = lighthouse_fx.clock
+	field.shake_fence(0.0)
+	if feedback != null:
+		var marks: PaintedField.DamageMarks = field.damage_marks.gate
+		feedback.structure_hit("gate", marks.center - marks.normal * 0.74, marks.tangent, marks.normal, marks.width)
+
 func show_breach(id: String, center: Vector3, tangent: Vector3, normal: Vector3, width: float) -> void:
 	feedback.structure_breached(id, center, tangent, normal, width)
 	camera.set_feedback_offset(feedback.camera_offset())
+	if frozen_frame == null:
+		return
 	var strength := 1.0 if id == "gate" else float(feedback.config.wall_breach_scale)
 	var duration := float(feedback.config.breach_freeze_seconds) * strength
-	if freeze_left > 0.0:
+	if frozen_frame != null and freeze_left > 0.0:
 		freeze_left = maxf(freeze_left, duration)
 	elif duration > 0.0:
 		freeze_requested = maxf(freeze_requested, duration)
@@ -1075,7 +1137,7 @@ func freeze_breach_frame() -> void:
 func advance_feedback(delta: float) -> void:
 	feedback.advance(delta)
 	camera.set_feedback_offset(feedback.camera_offset())
-	if freeze_left > 0.0:
+	if frozen_frame != null and freeze_left > 0.0:
 		freeze_left = maxf(0.0, freeze_left - delta)
 		if freeze_left == 0.0:
 			frozen_frame.hide()
