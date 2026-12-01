@@ -4,6 +4,7 @@ extends SceneTree
 ## godot --path . --disable-vsync --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --map=lighthouse
 
 const Battle := preload("res://attempts/single_battle/main.tscn")
+const View := preload("../siege_view.gd")
 const Assets := preload("res://attempts/single_battle/battle_assets.gd")
 const UNIT_COUNT := 300
 const WARMUP_USEC := 3_000_000
@@ -18,20 +19,37 @@ func _initialize() -> void:
 
 
 func run() -> void:
-	var cpu := OS.get_cmdline_user_args().has("--cpu")
-	var sprites := OS.get_cmdline_user_args().has("--sprites")
-	var stress := OS.get_cmdline_user_args().has("--feedback-stress")
-	if not cpu and (DisplayServer.get_name() == "headless" or RenderingServer.get_current_rendering_driver_name() == "dummy"):
+	var args := OS.get_cmdline_user_args()
+	var cpu := args.has("--cpu")
+	var sprites := args.has("--sprites")
+	var stress := args.has("--feedback-stress")
+	var art_metrics := args.has("--map-art-metrics")
+	if not cpu and not art_metrics and (DisplayServer.get_name() == "headless" or RenderingServer.get_current_rendering_driver_name() == "dummy"):
 		printerr("T105 FPS requires a graphical Godot session")
 		quit(2)
 		return
 	root.size = Vector2i(1280, 720)
+	var startup := Time.get_ticks_usec()
 	var world = Battle.instantiate()
 	root.add_child(world)
-	var lighthouse := OS.get_cmdline_user_args().has("--map=lighthouse")
+	var ready_at := Time.get_ticks_usec()
+	var lighthouse := args.has("--map=lighthouse")
 	if world.params.is_empty() or (not world.terrain.lighthouse if lighthouse else world.params.view.get("terrain_scene") != Assets.TERRAIN_SCENE):
 		printerr("T100 FPS requires a full map (Grey Tide or --map=lighthouse)")
 		quit(2)
+		return
+	if art_metrics:
+		world.set_process(false)
+		if world.view == null:
+			var view := View.new()
+			world.view = view
+			world.add_child(view)
+			view.setup(world)
+		var presentation_at := Time.get_ticks_usec()
+		print_field_geometry(world.view.field)
+		print("T126 STARTUP: %.1f ms battle, %.1f ms through view setup (%s)" % [
+			(ready_at - startup) / 1000.0, (presentation_at - startup) / 1000.0, DisplayServer.get_name()])
+		quit()
 		return
 	if not cpu and (world.view == null or (world.view.field.ground_mesh == null if lighthouse else world.view.field.grey_tide == null)):
 		printerr("T100 FPS requires the rendered full map")
@@ -86,6 +104,8 @@ func run() -> void:
 	var minimum_visible := UNIT_COUNT
 	var minimum_modeled := UNIT_COUNT
 	var minimum_blood := int(blood.config.limit)
+	var total_calls := 0
+	var total_primitives := 0
 	var started := Time.get_ticks_usec()
 	var next_burst := started
 	var unit_index := 0
@@ -101,6 +121,8 @@ func run() -> void:
 				unit_index += 1
 			next_burst = now + 250_000
 		frames += 1
+		total_calls += root.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
+		total_primitives += root.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)
 		minimum_visible = mini(minimum_visible, world.view.actors.size())
 		minimum_modeled = mini(minimum_modeled, world.view.units3d.visible_count if world.view.units3d != null else 0)
 		minimum_blood = mini(minimum_blood, blood.batch.visible_instance_count)
@@ -109,6 +131,9 @@ func run() -> void:
 	print("T105 FPS: %.2f avg, %d frames in %.2fs, %d units, %d minimum actors, %d minimum 3D models, %s, %s, %s" % [
 		fps, frames, seconds, UNIT_COUNT, minimum_visible, minimum_modeled, root.size,
 		RenderingServer.get_current_rendering_driver_name(), "sprites" if sprites else "3D + fallback"])
+	print("T126 RENDER: %.1f visible 3D draw calls/frame, %.0f visible 3D primitives/frame, %.1f ms through view setup" % [
+		float(total_calls) / frames, float(total_primitives) / frames, (ready_at - startup) / 1000.0])
+	print_field_geometry(world.view.field)
 	if feedback != null:
 		print("T107 FEEDBACK: enabled, stress=%s, peak=%d/%d" % [stress, feedback.peak_count, int(feedback.config.particle_limit)])
 	var rendered_expected_mode := minimum_modeled == 0 if sprites else minimum_modeled >= needed
@@ -116,6 +141,25 @@ func run() -> void:
 	if stress:
 		print("T118 BLOOD: %d minimum / %d limit" % [minimum_blood, int(blood.config.limit)])
 	quit(0 if fps >= MIN_FPS and minimum_visible == UNIT_COUNT and rendered_expected_mode and blood_full else 1)
+
+
+func print_field_geometry(field: Node3D) -> void:
+	var surfaces := 0
+	var vertices := 0
+	for node: MeshInstance3D in field.find_children("*", "MeshInstance3D", true, false):
+		if node.mesh == null or not node.is_visible_in_tree():
+			continue
+		surfaces += node.mesh.get_surface_count()
+		for surface in node.mesh.get_surface_count():
+			vertices += node.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX].size()
+	for node: MultiMeshInstance3D in field.find_children("*", "MultiMeshInstance3D", true, false):
+		var instances := node.multimesh
+		if instances == null or instances.mesh == null or not node.is_visible_in_tree():
+			continue
+		surfaces += instances.mesh.get_surface_count()
+		for surface in instances.mesh.get_surface_count():
+			vertices += instances.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX].size() * instances.instance_count
+	print("T126 GEOMETRY: %d visible scenery mesh surfaces, %d scenery vertices with instancing" % [surfaces, vertices])
 
 
 func measure_simulation(world) -> void:

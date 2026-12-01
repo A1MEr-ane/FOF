@@ -11,34 +11,44 @@ var lantern: StandardMaterial3D
 var config: Dictionary
 var ground_material := ShaderMaterial.new()
 var air_material := ShaderMaterial.new()
+var sweep_materials: Array[ShaderMaterial] = []
 var ground_surfaces: Array[MeshInstance3D] = []
 var air: MeshInstance3D
 var smoke: Array[MeshInstance3D] = []
+var oil_smoke: Array[MeshInstance3D] = []
+var oil_origin: Vector3
 var half_angle: float
 var warning_angle: float
 var opacity := 1.0
 var warning_strength := 1.0
 
 
-func setup(battle, point: Vector3, material: StandardMaterial3D, settings: Dictionary, terrain_surface: MeshInstance3D) -> void:
+func setup(battle, point: Vector3, material: StandardMaterial3D, settings: Dictionary,
+		terrain_surface: MeshInstance3D, opaque_surfaces: Array[ShaderMaterial] = [],
+		oil_point := Vector3.INF) -> void:
 	world = battle
 	lamp = point
 	lantern = material
 	config = settings
 	half_angle = deg_to_rad(float(world.lighthouse.beam_angle_degrees) * 0.5)
 	var reach := float(world.lighthouse.beam_range)
-	ground_material.shader = GROUND
-	ground_material.set_shader_parameter("origin", world.beam_origin)
-	ground_material.set_shader_parameter("reach", reach)
-	ground_material.set_shader_parameter("half_tangent", tan(half_angle))
-	ground_material.set_shader_parameter("ceiling", world.terrain.base_height + world.terrain.level_height + 0.023)
-	var sea := PlaneMesh.new()
-	sea.size = Vector2.ONE * reach * 2.0
-	var water := add_surface(sea, ground_material)
-	water.position = Vector3(lamp.x, world.terrain.water_height + 0.025, lamp.z)
-	terrain_surface.position.y = 0.020
-	terrain_surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	ground_surfaces.assign([terrain_surface, water])
+	if terrain_surface != null:
+		ground_material.shader = GROUND
+		var sea := PlaneMesh.new()
+		sea.size = Vector2.ONE * reach * 2.0
+		var water := add_surface(sea, ground_material)
+		water.position = Vector3(lamp.x, world.terrain.water_height + 0.025, lamp.z)
+		terrain_surface.position.y = 0.020
+		terrain_surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ground_surfaces.assign([terrain_surface, water])
+		sweep_materials.append(ground_material)
+	else:
+		sweep_materials.assign(opaque_surfaces)
+	for surface in sweep_materials:
+		surface.set_shader_parameter("origin", world.beam_origin)
+		surface.set_shader_parameter("reach", reach)
+		surface.set_shader_parameter("half_tangent", tan(half_angle))
+		surface.set_shader_parameter("ceiling", world.terrain.base_height + world.terrain.level_height + 0.023)
 
 	air_material.shader = AIR
 	var quad := QuadMesh.new()
@@ -50,6 +60,10 @@ func setup(battle, point: Vector3, material: StandardMaterial3D, settings: Dicti
 	smoke_material.shader = SMOKE
 	for i in 4:
 		smoke.append(add_surface(QuadMesh.new(), smoke_material))
+	if oil_point.is_finite():
+		oil_origin = oil_point
+		for i in 2:
+			oil_smoke.append(add_surface(QuadMesh.new(), smoke_material))
 
 
 func add_surface(mesh: Mesh, material: Material) -> MeshInstance3D:
@@ -81,18 +95,22 @@ func sync(camera_axes: Basis) -> void:
 	for surface in ground_surfaces:
 		surface.visible = on
 	air.visible = on
+	for surface in sweep_materials:
+		surface.set_shader_parameter("strength", opacity)
+		surface.set_shader_parameter("warning", warning_strength)
+		if on:
+			surface.set_shader_parameter("axis", axis)
+			surface.set_shader_parameter("warning_axis", Vector2.from_angle(warning_angle))
 	if on:
-		ground_material.set_shader_parameter("axis", axis)
-		ground_material.set_shader_parameter("strength", opacity)
-		ground_material.set_shader_parameter("warning", warning_strength)
-		ground_material.set_shader_parameter("warning_axis", Vector2.from_angle(warning_angle))
 		air_material.set_shader_parameter("strength", opacity)
 		air_material.set_shader_parameter("clock", now)
 		var reach := float(world.lighthouse.beam_range)
 		var ray := Vector3(axis.x * reach, (world.terrain.base_height - lamp.y) * 0.75, axis.y * reach)
 		var across := ray.cross(camera_axes.z).normalized()
 		air.basis = Basis(across * reach * tan(half_angle) * 1.52, -ray, across.cross(-ray).normalized())
-	lantern.albedo_color = Color(config.ember_color).lerp(Color(config.lamp_color), clampf(opacity * 1.7, 0.0, 1.0))
+	var light_color := Color(config.ember_color).lerp(Color(config.lamp_color), clampf(opacity * 1.7, 0.0, 1.0))
+	if lantern.albedo_color != light_color:
+		lantern.albedo_color = light_color
 	for i in smoke.size():
 		var puff := smoke[i]
 		var age := (now - fade_end) / 3.5 - float(i) / smoke.size()
@@ -101,5 +119,16 @@ func sync(camera_axes: Basis) -> void:
 			age = fposmod(age, 1.0)
 			var size := lerpf(0.7, 3.2, age)
 			puff.position = lamp + Vector3(sin(age * TAU) * 0.36 + age * 1.25, 0.8 + age * 4.0, age * 0.7)
+			puff.basis = camera_axes.scaled_local(Vector3(size, size * 1.4, 1.0))
+			puff.set_instance_shader_parameter("age", age)
+
+	for i in oil_smoke.size():
+		var puff := oil_smoke[i]
+		var age := (now - fade_start) / 2.6 - float(i) / oil_smoke.size()
+		puff.visible = fade_start >= 0.0 and age >= 0.0
+		if puff.visible:
+			age = fposmod(age, 1.0)
+			var size := lerpf(0.22, 1.46, age)
+			puff.position = oil_origin + Vector3(age * 0.79, age * 2.0, sin(age * TAU) * 0.17)
 			puff.basis = camera_axes.scaled_local(Vector3(size, size * 1.4, 1.0))
 			puff.set_instance_shader_parameter("age", age)

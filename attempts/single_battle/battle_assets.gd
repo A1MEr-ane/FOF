@@ -6,9 +6,14 @@ const LEGACY_NAVIGATION := "res://attempts/single_battle/map_style/grey_tide.jso
 const TERRAIN_SCENE := "res://attempts/single_battle/map_style/full_map.tscn"
 
 static func apply_terrain(params: Dictionary, args: Dictionary) -> String:
-	if args.has("graybox"):
+	var lighthouse: bool = args.get("map") == "lighthouse" or args.get("capture") in ["t124", "t125", "t126"]
+	if args.is_empty():
+		# Siege hands us an empty dictionary for the classic --graybox preset.
+		var cli := OS.get_cmdline_user_args()
+		lighthouse = cli.has("--graybox") and cli.has("--map=lighthouse")
+	var path := str(args.get("terrain", LIGHTHOUSE if lighthouse else NAVIGATION))
+	if args.has("graybox") and path != LIGHTHOUSE:
 		return ""
-	var path := str(args.get("terrain", LIGHTHOUSE if args.get("map") == "lighthouse" or args.get("capture") == "t124" else NAVIGATION))
 	if not FileAccess.file_exists(path):
 		return "找不到通行数据 " + path if args.has("terrain") else ""
 	var doc = JSON.parse_string(FileAccess.get_file_as_string(path))

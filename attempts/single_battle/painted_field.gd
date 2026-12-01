@@ -42,6 +42,7 @@ void fragment() {
 	ALPHA = clamp(weight, 0.0, 1.0);
 }
 """
+const LighthouseMap := preload("map_style/lighthouse_art/lighthouse_map.gd")
 const LighthouseLamp := preload("fx/lighthouse_lamp.gd")
 const SHORE_REACH := 3.0
 # Gate fissures use fractions of the doorway width and height, with a width multiplier at each bend.
@@ -76,6 +77,7 @@ var ink := ShaderMaterial.new()
 var sea := ShaderMaterial.new()
 var imported: Node3D
 var grey_tide: FullMap
+var lighthouse_art: LighthouseMap
 var structures := {}
 var banners := {}
 var ship: Node3D
@@ -112,7 +114,9 @@ func setup(main, lighthouse_settings: Dictionary = {}) -> void:
 	occluder_material.shader = Occlusion.SHADER
 	sea.shader = SEA_SHADER
 	var scene_path: String = world.params.view.get("terrain_scene", "")
-	if world.terrain.level_height > 0 or world.args.has("graybox") or scene_path.is_empty():
+	if world.terrain.lighthouse and not world.args.has("graybox"):
+		build_lighthouse_art()
+	elif world.terrain.level_height > 0 or world.args.has("graybox") or scene_path.is_empty():
 		build_fallback()
 	elif scene_path == GreyTideArt.resource_path:
 		grey_tide = GreyTideArt.instantiate()
@@ -140,6 +144,8 @@ func display_position(point: Vector3) -> Vector3:
 			grey_tide.land.paving_lift(Vector2(point.x, point.z)))
 	elif world.terrain.lighthouse and world.terrain.in_rect(point, world.lighthouse.gallery_rect):
 		point.y += world.terrain.level_height * 0.5
+	elif lighthouse_art != null:
+		point.y += lighthouse_art.land.surface_lift(point)
 	return point
 
 func walking_surface(point: Vector3) -> Vector3:
@@ -251,6 +257,24 @@ func build_fallback() -> void:
 	hull.instance(ship, "撤离船", ink)
 	if map.lighthouse:
 		build_lighthouse()
+
+func build_lighthouse_art() -> void:
+	lighthouse_art = LighthouseMap.new()
+	add_child(lighthouse_art)
+	lighthouse_art.setup(world.terrain, lighthouse_view)
+	var land := lighthouse_art.land
+	var settlement := lighthouse_art.settlement
+	ground_mesh = land.ground
+	water_mesh = land.water
+	structures.gate = settlement.gate
+	ship = settlement.boat
+	ship_origin = ship.position
+	courtyard_flag = settlement.flag_material
+	lamp = LighthouseLamp.new()
+	add_child(lamp)
+	lamp.setup(world, settlement.lamp_position, settlement.lamp_material, lighthouse_view, null,
+		[land.ground_material, land.water_material], settlement.oil_smoke_origin)
+
 
 func build_lighthouse() -> void:
 	var map: Map = world.terrain
@@ -487,14 +511,21 @@ func sync(camera_axes := Basis.IDENTITY) -> void:
 		grey_tide.set_ripple_clock(world.time)
 		grey_tide.settlement.sync(world)
 		return
+	var sail_seconds := float(world.params.retreat.boat_sail_seconds)
+	var sailing := clampf(world.time - world.boat_depart_at, 0.0, sail_seconds) if world.retreat_started else 0.0
+	if lighthouse_art != null:
+		sprite_light = Color("#d9deee").lerp(Color("#fff1d5"), dawn)
+		lighthouse_art.set_ripple_clock(world.time)
+		structures.gate.visible = not world.terrain.gate_open
+		sync_lighthouse(camera_axes)
+		ship.position.x = ship_origin.x + sailing * 2.5
+		return
 	var midnight := smoothstep(0.0, 0.27, hour) * (1.0 - dawn)
 	sprite_light = Color("#c6ccdb").lerp(Color("#fff1d5"), dawn)
 	var exposure := Vector3(0.74, 0.84, 0.98).lerp(Vector3(0.61, 0.74, 0.90), midnight)
 	exposure = exposure.lerp(Vector3(1.17, 1.16, 1.11), dawn)
 	ink.set_shader_parameter("exposure", exposure)
 	ink.set_shader_parameter("air", Vector3(0.027, 0.046, 0.066).lerp(Vector3(0.071, 0.074, 0.076), dawn))
-	var sail_seconds := float(world.params.retreat.boat_sail_seconds)
-	var sailing := clampf(world.time - world.boat_depart_at, 0.0, sail_seconds) if world.retreat_started else 0.0
 	if imported != null:
 		imported.set_time(hour)
 		sync_structure("gate", "broken" if world.terrain.gate_broken else "open" if world.terrain.gate_open else "closed")
@@ -514,14 +545,20 @@ func sync(camera_axes := Basis.IDENTITY) -> void:
 	if structures.has("weak"):
 		structures.weak.visible = not world.terrain.weak_broken
 	if lamp != null:
-		lamp.sync(camera_axes)
-		var state: Dictionary = world.zones.keep
-		var progress := 1.0 - float(state.retake) / float(world.params.capture.defender_seconds) if state.owner == "ghost" \
-			else float(state.progress) / float(world.params.capture.seconds)
-		courtyard_flag.albedo_color = Color(lighthouse_view.banner_defender).lerp(Color(lighthouse_view.banner_undead), clampf(progress, 0.0, 1.0))
+		sync_lighthouse(camera_axes)
 	for id in world.phase_b.walls:
 		structures[id].visible = not world.phase_b.walls[id].broken
 	ship.position.x = ship_origin.x + sailing * 2.5
+
+func sync_lighthouse(camera_axes: Basis) -> void:
+	lamp.sync(camera_axes)
+	var state: Dictionary = world.zones.keep
+	var progress := 1.0 - float(state.retake) / float(world.params.capture.defender_seconds) if state.owner == "ghost" \
+		else float(state.progress) / float(world.params.capture.seconds)
+	var tint := Color(lighthouse_view.banner_defender).lerp(Color(lighthouse_view.banner_undead), clampf(progress, 0.0, 1.0))
+	if courtyard_flag.albedo_color != tint:
+		courtyard_flag.albedo_color = tint
+
 
 func sync_structure(id: String, state: String) -> void:
 	if last_topology.get(id) != state:
@@ -709,6 +746,8 @@ func deployment_flash(area: Map.DeploymentArea, region: int, pos: Vector3) -> vo
 		ground_mesh.material_overlay = deployment_flash_material
 		if grey_tide != null:
 			grey_tide.land.paving_mesh.material_overlay = deployment_flash_material
+		elif lighthouse_art != null:
+			lighthouse_art.land.details.material_overlay = deployment_flash_material
 	if not world.terrain.is_land_at(pos) or (area.allow_water and region >= 0):
 		water_mesh.material_overlay = deployment_flash_material
 
@@ -718,6 +757,8 @@ func clear_deployment_flash() -> void:
 	water_mesh.material_overlay = null
 	if grey_tide != null:
 		grey_tide.land.paving_mesh.material_overlay = null
+	elif lighthouse_art != null:
+		lighthouse_art.land.details.material_overlay = null
 
 func deployment_advance_flash(delta: float) -> void:
 	if deployment_flash_left <= 0.0:
@@ -785,6 +826,8 @@ func setup_deployment_hint() -> void:
 	deployment_hint_surfaces.append(deployment_hint_surface(ground_mesh))
 	if grey_tide != null:
 		deployment_hint_surfaces.append(deployment_hint_surface(grey_tide.land.paving_mesh))
+	elif lighthouse_art != null:
+		deployment_hint_surfaces.append(deployment_hint_surface(lighthouse_art.land.details))
 	elif fallback_roads != null:
 		deployment_hint_surfaces.append(deployment_hint_surface(fallback_roads))
 	deployment_hint_water = deployment_hint_surface(water_mesh)
