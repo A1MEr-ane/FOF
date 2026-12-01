@@ -1,5 +1,6 @@
 {
   "lighthouse": {
+    "camera_pitch": 43.0,
     "terrace_colors": ["#79745d", "#87907d", "#9aa4a4", "#b9b2a1"],
     "reef_color": "#777573",
     "cliff_color": "#4f555a",

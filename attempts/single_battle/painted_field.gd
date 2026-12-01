@@ -766,8 +766,6 @@ func deployment_flash(area: Map.DeploymentArea, region: int, pos: Vector3) -> vo
 		ground_mesh.material_overlay = deployment_flash_material
 		if grey_tide != null:
 			grey_tide.land.paving_mesh.material_overlay = deployment_flash_material
-		elif lighthouse_art != null:
-			lighthouse_art.land.details.material_overlay = deployment_flash_material
 	if not world.terrain.is_land_at(pos) or (area.allow_water and region >= 0):
 		water_mesh.material_overlay = deployment_flash_material
 
@@ -777,8 +775,6 @@ func clear_deployment_flash() -> void:
 	water_mesh.material_overlay = null
 	if grey_tide != null:
 		grey_tide.land.paving_mesh.material_overlay = null
-	elif lighthouse_art != null:
-		lighthouse_art.land.details.material_overlay = null
 
 func deployment_advance_flash(delta: float) -> void:
 	if deployment_flash_left <= 0.0:
@@ -846,8 +842,6 @@ func setup_deployment_hint() -> void:
 	deployment_hint_surfaces.append(deployment_hint_surface(ground_mesh))
 	if grey_tide != null:
 		deployment_hint_surfaces.append(deployment_hint_surface(grey_tide.land.paving_mesh))
-	elif lighthouse_art != null:
-		deployment_hint_surfaces.append(deployment_hint_surface(lighthouse_art.land.details))
 	elif fallback_roads != null:
 		deployment_hint_surfaces.append(deployment_hint_surface(fallback_roads))
 	deployment_hint_water = deployment_hint_surface(water_mesh)

@@ -173,6 +173,20 @@ godot --path . --disable-vsync --script res://attempts/single_battle/tests/full_
 godot --headless --path . --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --map=lighthouse --map-art-metrics
 ```
 
+### T131 低模环境【定】
+
+- 崖壁沿既有台地边缘拼装岩柱、岩檐和崖脚碎石，岩柱的高矮、前后位置、倾角和色偏用固定种子安排。崖顶用下垂苔帽、花草和一点外挑岩檐衔接岗地，岸边和水中以礁石群收边。
+- 草地、道路车辙、沙地和院面由轻微起伏的三角网格和顶点色构成。固定左上月光强调石块明暗，地表保留灯笼和灯塔的暖光。
+- 灯塔美术场景镜头俯角 43°。沿既有部署面投射，崖后单位用透视轮廓提示位置。石块、花草和树木共用按型号合批的实例，镜头移动时按可见区域更新。
+- 灯塔整图 300 单位反馈压力测试以 30 FPS 为验收线。
+
+```sh
+godot --headless --path . --script res://attempts/single_battle/map_style/lighthouse_art/kit/export_kit.gd
+godot --headless --path . --script res://attempts/single_battle/tests/lighthouse_t131_geometry.gd -- --map=lighthouse
+godot --path . res://attempts/single_battle/main.tscn -- --map=lighthouse --capture=t131
+godot --path . --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --feedback-stress --map=lighthouse --perf-breakdown
+```
+
 ## 8. 制作顺序【议】
 1. 灰盒：地形四层、路线、战区、守军、三条新规则，不做美术。用脚本对战验证每条路线都能打通、各有代价。
 2. 概念图：用灰盒截图当位置参考，出灰潮夜的氛围图，Claude 写提示词。

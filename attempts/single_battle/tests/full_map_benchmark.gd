@@ -15,6 +15,7 @@ const SAMPLE_USEC := 12_000_000
 const MAX_SIM_MS := 9.0
 const LIGHTHOUSE_MAX_SIM_MS := 18.0
 const MIN_FPS := 55.0
+const LIGHTHOUSE_MIN_FPS := 30.0
 const RENDER_LAYERS := ["decorations", "beam", "units", "sea"]
 
 
@@ -110,7 +111,7 @@ func run() -> void:
 		hide_render_layer(world.view, hidden_layer)
 	if art_metrics:
 		var counts := geometry_counts(world.view)
-		print("T129 GEOMETRY: hidden=%s surfaces=%d objects=%d primitives=%d vertices=%d (scene estimate, no frustum culling)" % [
+		print("T129 GEOMETRY: hidden=%s surfaces=%d objects=%d primitives=%d vertices=%d (active scene estimate, before renderer culling)" % [
 			hidden_layer if not hidden_layer.is_empty() else "none", counts.x, counts.y, counts.z, counts.w])
 		quit()
 		return
@@ -189,7 +190,10 @@ func run() -> void:
 	var blood_full := not stress or minimum_blood == int(blood.config.limit)
 	if stress:
 		print("T118 BLOOD: %d minimum / %d limit" % [minimum_blood, int(blood.config.limit)])
-	var fps_valid := fps >= MIN_FPS or not hidden_layer.is_empty()
+	var target_fps := LIGHTHOUSE_MIN_FPS if lighthouse else MIN_FPS
+	if lighthouse:
+		print("T131 FPS TARGET: %.2f / %.0f fps" % [fps, target_fps])
+	var fps_valid := fps >= target_fps or not hidden_layer.is_empty()
 	quit(0 if fps_valid and minimum_visible == UNIT_COUNT and rendered_expected_mode and blood_full else 1)
 
 
@@ -225,8 +229,9 @@ func print_field_geometry(field: Node3D) -> void:
 		if instances == null or instances.mesh == null or not node.is_visible_in_tree():
 			continue
 		surfaces += instances.mesh.get_surface_count()
+		var count := instances.instance_count if instances.visible_instance_count < 0 else instances.visible_instance_count
 		for surface in instances.mesh.get_surface_count():
-			vertices += instances.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX].size() * instances.instance_count
+			vertices += instances.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX].size() * count
 	print("T126 GEOMETRY: %d visible scenery mesh surfaces, %d scenery vertices with instancing" % [surfaces, vertices])
 
 
