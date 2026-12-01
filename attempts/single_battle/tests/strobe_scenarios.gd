@@ -30,7 +30,9 @@ func run_headless() -> Array:
 			check_hit_tints(parent)
 		"K03", "K04":
 			fixture = Assets.NAVIGATION
-			make_world({}, false, true)
+			# Retain coverage of fractional prices and affordability thresholds.
+			make_world({"units": {"assassin": {"cost": 17.5}, "giant": {"cost": 30.0},
+				"lich": {"cost": 22.5}}}, false, true)
 			attach_view(parent)
 			if label == "K03":
 				check_hud_opacity(parent.get_tree())

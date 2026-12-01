@@ -34,7 +34,7 @@ func setup_assault() -> void:
 	make_world({"structures": {"gate_auto_open": false, "gate_hp": GATE_HP}})
 	var guard = add("shield", 1, zone_center("keep"), "keep")
 	guard.speed = 0.0
-	w.fire = 110.0
+	w.fire = 10 * w.phase_b.cost("ghost") + 2 * w.phase_b.cost("giant")
 	for i in 10:
 		check(w.deploy(cell(43 + i % 5, 62 + i / 5), "ghost", "main"), "丧尸必须从海滩合法部署")
 	for i in 2:
