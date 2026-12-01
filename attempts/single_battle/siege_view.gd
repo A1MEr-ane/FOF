@@ -19,9 +19,6 @@ const GOLD := Color("#c6aa74")
 const TEXT := Color("#ece5d5")
 const FIRE := Color("#55dac1")
 const FRENZY_GROUND := preload("units3d/frenzy_ground.gdshader")
-const DEPLOYMENT_EDGE := Color(1.0, 1.0, 1.0, 0.73)
-const DEPLOYMENT_LINE_PIXELS := 1.5
-const DEPLOYMENT_SWITCH_SECONDS := 0.15
 const T98_SHOTS := ["01-zombie-selected.png", "02-giant-selected.png", "03-assassin-selected.png", "04-forbidden-flash.png"]
 const FULL_MAP_SHOTS := ["01-full-map.png", "02-deploying-zombie.png", "03-gate.png", "04-keep.png"]
 const T105_FIELD_SHOTS := ["01-overview.png", "02-mid.png", "03-close.png"]
@@ -69,14 +66,6 @@ var zone_markers := {}
 var reinforcement_markers := {}
 var gate_marker: Label
 var map_label_exclusions: Array[Control] = []
-var deployment_outline: Node2D
-var deployment_outline_points := {}
-var deployment_outline_projected := {}
-var deployment_projection_pose: Array = []
-var deployment_outline_area: Map.DeploymentArea
-var deployment_outline_weights := {}
-var deployment_outline_from := {}
-var deployment_switch_elapsed := 0.0
 var deployment_drag_region := -1
 var card_selected := false
 var rejected_cursor: Label
@@ -135,11 +124,8 @@ func setup(world) -> void:
 	field = PaintedField.new()
 	add_child(field)
 	field.setup(main)
+	field.deployment_hint_settings = view_params.deployment_hint
 	occlusion.setup(field, view_params.occlusion)
-	for card in CARDS:
-		var area: Map.DeploymentArea = main.terrain.deployment_area(card[0])
-		if not deployment_outline_points.has(area):
-			deployment_outline_points[area] = build_deployment_outline(area.edges)
 	sprites.setup()
 	hurt_color = Color(view_params.feedback.hurt_color)
 	if not main.args.has("sprites"):
@@ -189,7 +175,7 @@ func setup(world) -> void:
 			if main.bot != null:
 				main.bot.next_deploy = 1.0
 		screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path(default_dir)))
-		if capture_preset in ["t115", "t118", "t120"]:
+		if capture_preset in ["t115", "t118", "t120", "t121"]:
 			main.set_process(false)
 			screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path("res://shots/" + capture_preset)))
 			var driver = load("res://attempts/single_battle/tests/" + capture_preset + "_capture.gd").new()
@@ -224,9 +210,6 @@ func cancel_pointer_actions() -> void:
 func build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	deployment_outline = Node2D.new()
-	layer.add_child(deployment_outline)
-	deployment_outline.draw.connect(draw_deployment_outline)
 	interface = Control.new()
 	interface.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(interface)
@@ -295,6 +278,7 @@ func toggle_pause() -> void:
 	cancel_pointer_actions()
 	get_tree().paused = not get_tree().paused
 	pause_panel.visible = get_tree().paused
+	field.clear_deployment_hint()
 	preview.hide()
 	rejected_cursor.hide()
 	refresh_hud()
@@ -347,6 +331,8 @@ func select_kind(kind: String) -> void:
 		main.selected_kind = kind
 		command = Command.DEPLOY
 		card_selected = true
+		if can_play() or main.capture_mode:
+			field.show_deployment_hint(main.terrain.deployment_area(kind))
 		if main.fire >= main.phase_b.cost(kind):
 			unit_cards[kind].confirm()
 			hud.confirm_sound.play()
@@ -357,6 +343,7 @@ func select_command(value: Command) -> void:
 	if not button.disabled:
 		command = Command.DEPLOY if command == value else value
 		card_selected = false
+		field.clear_deployment_hint()
 		if pause_panel.visible:
 			toggle_pause()
 
@@ -368,6 +355,7 @@ func _input(event: InputEvent) -> void:
 			if pan_button == MOUSE_BUTTON_RIGHT and not panning:
 				command = Command.DEPLOY
 				card_selected = false
+				field.clear_deployment_hint()
 				cancel_deploy()
 			pan_button = MOUSE_BUTTON_NONE
 			panning = false
@@ -390,6 +378,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					command = Command.DEPLOY
 					card_selected = false
+					field.clear_deployment_hint()
 					cancel_deploy()
 			KEY_P: toggle_pause()
 			KEY_TAB: toggle_speed()
@@ -450,6 +439,8 @@ func target_at(screen: Vector2) -> void:
 		else:
 			main.next_manual_deploy = main.time
 			update_deployment_drag(p)
+			if p.is_finite():
+				field.show_deployment_hint(main.terrain.deployment_area(main.selected_kind))
 	elif p.is_finite():
 		main.queue_input("rally" if command == Command.RALLY else "spell", p)
 		command = Command.DEPLOY
@@ -463,7 +454,7 @@ func update_camera_and_pointer(delta: float) -> void:
 	if feedback != null:
 		advance_feedback(delta)
 	field.deployment_advance_flash(delta)
-	advance_deployment_outline(delta)
+	field.deployment_advance_hint(delta)
 	var screen := get_viewport().get_mouse_position()
 	var aiming := can_play() and capture_preset != "t98" and pan_button == MOUSE_BUTTON_NONE and get_viewport().gui_get_hovered_control() == null
 	update_pointer(screen, aiming)
@@ -528,7 +519,8 @@ func refresh(alpha := 1.0) -> void:
 	refresh_effects()
 	refresh_hud()
 	refresh_world_markers()
-	refresh_deployment_outline()
+	if main.finished:
+		field.clear_deployment_hint()
 	rally_ring.visible = main.rally_until > main.time and main.outcome == main.Outcome.ACTIVE
 	rally_ring.position = ground(main.rally_pos) + Vector3.UP * 0.07
 	for name in markers:
@@ -636,80 +628,6 @@ func refresh_hud() -> void:
 		result_label.text = "攻城失败\n破晓已至"
 	escape_button.visible = main.presentation == main.Presentation.RETREAT
 
-func build_deployment_outline(edges: PackedVector2Array) -> PackedVector3Array:
-	var points := PackedVector3Array()
-	for i in range(0, edges.size(), 2):
-		var start := edges[i]
-		var end := edges[i + 1]
-		# 每段位于同一格，按可部署的一侧取高程，崖边不跨层连线。
-		var direction := (end - start).normalized()
-		var inside := start.lerp(end, 0.5) + Vector2(-direction.y, direction.x) * 0.0001
-		var tile: Vector2i = main.terrain.tile(Vector3(inside.x, 0, inside.y))
-		var on_land: bool = main.terrain.is_land_at(Vector3(inside.x, 0, inside.y))
-		var steps := maxi(1, ceili(start.distance_to(end) * 4.0))
-		var previous := Vector3.ZERO
-		for step in range(steps + 1):
-			var point := start.lerp(end, float(step) / steps)
-			var p := Vector3(point.x, main.terrain.water_height, point.y)
-			if on_land:
-				p.y = main.terrain.height_in_tile(tile, p) if main.terrain.level_height > 0 else main.terrain.height_at(p)
-			if step > 0:
-				points.append(previous)
-				points.append(p)
-			previous = p
-	return points
-
-func refresh_deployment_outline() -> void:
-	deployment_outline.visible = (can_play() and command == Command.DEPLOY and card_selected) or capture_preset == "t90"
-	if not deployment_outline.visible:
-		deployment_outline_area = null
-		deployment_outline_weights.clear()
-		deployment_outline_from.clear()
-		return
-	var area: Map.DeploymentArea = main.terrain.deployment_area(main.selected_kind)
-	if area != deployment_outline_area:
-		if deployment_outline_area == null:
-			deployment_outline_weights = {area: 1.0}
-		else:
-			deployment_outline_from = deployment_outline_weights.duplicate()
-			deployment_outline_from[area] = deployment_outline_from.get(area, 0.0)
-			deployment_switch_elapsed = 0.0
-		deployment_outline_area = area
-	deployment_outline.queue_redraw()
-
-func advance_deployment_outline(delta: float) -> void:
-	if deployment_outline_from.is_empty():
-		return
-	deployment_switch_elapsed += delta
-	var progress := minf(deployment_switch_elapsed / DEPLOYMENT_SWITCH_SECONDS, 1.0)
-	if progress >= 1.0:
-		deployment_outline_weights = {deployment_outline_area: 1.0}
-		deployment_outline_from.clear()
-		return
-	for area in deployment_outline_from:
-		deployment_outline_weights[area] = lerpf(deployment_outline_from[area], 1.0 if area == deployment_outline_area else 0.0, progress)
-
-func draw_deployment_outline() -> void:
-	var pose := [camera.transform, camera.size, get_viewport().get_visible_rect().size]
-	if pose != deployment_projection_pose:
-		deployment_outline_projected.clear()
-		deployment_projection_pose = pose
-	for area in deployment_outline_weights:
-		var weight: float = deployment_outline_weights[area]
-		if weight <= 0.0:
-			continue
-		if not deployment_outline_projected.has(area):
-			var source: PackedVector3Array = deployment_outline_points[area]
-			var projected := PackedVector2Array()
-			projected.resize(source.size())
-			for i in source.size():
-				projected[i] = camera.unproject_position(source[i])
-			deployment_outline_projected[area] = projected
-		var points: PackedVector2Array = deployment_outline_projected[area]
-		if not points.is_empty():
-			var color := Color(DEPLOYMENT_EDGE, DEPLOYMENT_EDGE.a * weight)
-			deployment_outline.draw_multiline(points, color, DEPLOYMENT_LINE_PIXELS, true)
-
 func map_label(font_size: int) -> Label:
 	var marker := label_to(interface, "", font_size)
 	marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -812,7 +730,8 @@ func refresh_units(alpha: float) -> void:
 	if feedback != null:
 		feedback.advance_deaths(visual_time)
 	for u: Soldier in main.units:
-		var modeled := units3d != null and units3d.models.has(u.kind)
+		var model := units3d.model_for(u) if units3d != null else null
+		var modeled := model != null
 		var death_age := 0.0
 		var death_length := 0.0
 		var dying := false
@@ -851,7 +770,11 @@ func refresh_units(alpha: float) -> void:
 			clock = clampf(inverse_lerp(u.spawn_time, u.entrance_until, main.time), 0.0, 1.0)
 		else:
 			action = pose_for(u, modeled)
+			if modeled and u.kind == "pike":
+				action = Units3D.pike_pose(u, action, actor, visual_time)
 			clock = main.time + float(u.id) * 0.13 if action in ["idle", "walk", "retreat", "stealth"] else u.anim_t
+			if action == "brace":
+				clock = visual_time - float(actor.brace_started)
 			if action == "hurt":
 				var started := u.hurt_until - float(main.params.combat.animation_lengths.hurt)
 				if modeled:
@@ -870,7 +793,7 @@ func refresh_units(alpha: float) -> void:
 			# traversal retain their independent elevation and reaction arc.
 			position = surface if u.alive and u.falling_until < 0.0 and u.cave_until < 0.0 else field.display_position(point)
 		var yaw := update_model_yaw(actor, u.facing, alpha)
-		var height := float(main.params.view.sprite_heights[u.kind])
+		var height := float(main.params.view.sprite_heights.get(u.kind, main.params.view.sprite_heights.shield))
 		var reaction := display_reaction(u, action, clock, point, height, alpha)
 		if reaction.x >= 0.0 and not dying:
 			action = "launch"
@@ -901,7 +824,7 @@ func refresh_units(alpha: float) -> void:
 		if modeled:
 			if action == "idle" and stealth:
 				action = "stealth"
-			units3d.push(u, action, model_phase(u, action, clock, height, alpha),
+			units3d.push(model, u, action, model_phase(u, action, clock, height, alpha),
 				position, surface, height, stealth, flash, squash, lean, yaw,
 				death_progress if u.faction == 0 else -death_progress, frenzy)
 		else:
@@ -1005,7 +928,7 @@ func refresh_sprite(u: Soldier, sprite: Sprite3D, action: String, clock: float, 
 	if action == "death":
 		var clip := sprites.clip_for(u.kind, "death")
 		sprite_clock *= float(clip.get("duration", 1.0)) / float(view_params.death.fall_seconds)
-	var art := sprites.appearance(u.kind, sprite_action, sprite_clock)
+	var art := sprites.appearance("shield" if u.kind == "pike" else u.kind, sprite_action, sprite_clock)
 	var texture: Texture2D = art.texture
 	var facing := Vector3(sin(yaw), 0, cos(yaw)) * (1.0 if art.faces_right else -1.0)
 	var flipped := camera.basis.x.dot(facing) < 0
@@ -1248,17 +1171,18 @@ func capture_if_due() -> void:
 				select_kind("ghost")
 			2:
 				card_selected = false
+				field.clear_deployment_hint()
 				var gate: Array = main.params.map.gate_rect
 				var point := Vector3(float(gate[0]) + float(gate[2]) * 0.5, 0, float(gate[1]))
 				camera.set_pose(ground(point), lerpf(camera.closest_size, camera.full_size, 0.19))
 			3:
 				camera.set_pose(ground(main.zone_point("keep") + Vector3.FORWARD * 0.45), camera.closest_size)
 		refresh()
-		advance_deployment_outline(DEPLOYMENT_SWITCH_SECONDS)
 	elif capture_preset == "t93":
 		if shot_index == 1:
 			select_kind("ghost")
 		elif shot_index == 2:
+			field.show_deployment_hint(main.terrain.deployment_area(main.selected_kind))
 			camera.set_pose(camera.focus, lerpf(camera.full_size, camera.closest_size, 0.48))
 		refresh()
 	elif capture_preset == "t94":
@@ -1273,6 +1197,7 @@ func capture_if_due() -> void:
 				cancel_deploy()
 			2:
 				field.deployment_advance_flash(PaintedField.DEPLOYMENT_FLASH_SECONDS)
+				field.show_deployment_hint(main.terrain.deployment_area(main.selected_kind))
 				camera.set_pose(camera.focus, lerpf(camera.full_size, camera.closest_size, 0.48))
 		refresh()
 	elif capture_preset == "t98":
@@ -1283,16 +1208,19 @@ func capture_if_due() -> void:
 			target_at(camera.unproject_position(forbidden))
 			cancel_deploy()
 		refresh()
-		advance_deployment_outline(DEPLOYMENT_SWITCH_SECONDS)
-	elif capture_preset == "t90" and shot_index > 0:
-		var point := camera.focus
-		for u in main.sides[0].units:
-			if u.kind == "ghost" and u.targetable():
-				point = u.nav_pos
-				break
-		var zoom := lerpf(camera.closest_size, camera.full_size, 0.40) if shot_index == 1 else camera.closest_size
-		camera.set_pose(point, zoom)
-		refresh_world_markers()
+	elif capture_preset == "t90":
+		field.show_deployment_hint(main.terrain.deployment_area(main.selected_kind))
+		if shot_index > 0:
+			var point := camera.focus
+			for u in main.sides[0].units:
+				if u.kind == "ghost" and u.targetable():
+					point = u.nav_pos
+					break
+			var zoom := lerpf(camera.closest_size, camera.full_size, 0.40) if shot_index == 1 else camera.closest_size
+			camera.set_pose(point, zoom)
+			refresh_world_markers()
+	if is_zero_approx(field.deployment_hint_strength):
+		field.deployment_advance_hint(float(view_params.deployment_hint.fade_in_seconds))
 	await RenderingServer.frame_post_draw
 	var name := "battle_seed%d_%03d.png" % [main.seed_value, int(shot_times[shot_index])]
 	if capture_preset == "t90":

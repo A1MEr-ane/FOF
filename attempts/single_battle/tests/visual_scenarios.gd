@@ -33,7 +33,10 @@ func check_reaction_tilt() -> void:
 		add("giant" if i % 17 == 0 else "ghost", 0, CENTER + Vector3(x, 0, 0.6 + row), "coast")
 		add("archer" if i % 11 == 0 else "shield", 1, CENTER + Vector3(x, 0, -0.6 - row), "coast")
 	attach_view()
-	check(view.units3d != null and view.units3d.models.size() == 7, "混战要读到两方七个兵种模型")
+	var required_models := ["ghost", "assassin", "giant", "lich", "shield", "archer", "cavalry",
+		"pike", "zombie_stocky", "zombie_hunched"]
+	check(view.units3d != null and view.units3d.models.size() == required_models.size()
+		and view.units3d.models.has_all(required_models), "混战须加载两方全部模型，含枪兵和两个丧尸变体")
 	if view.units3d == null:
 		return
 	view.units3d.sample_tilt = true

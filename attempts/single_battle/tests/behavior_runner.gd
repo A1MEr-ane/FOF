@@ -34,6 +34,7 @@ const W03 = preload("res://attempts/single_battle/tests/scenarios/w03_overtake.g
 const W04 = preload("res://attempts/single_battle/tests/scenarios/w04_crowd_bounds.gd")
 const W05 = preload("res://attempts/single_battle/tests/scenarios/w05_shield_line.gd")
 const PATHING = preload("res://attempts/single_battle/tests/pathing_scenarios.gd")
+const T121 = preload("t121_scenarios.gd")
 const WATCH_DRIVER = preload("res://attempts/single_battle/tests/watch_driver.gd")
 const SIEGE_FIXES = preload("siege_fixes_scenarios.gd")
 const FEEDBACK = preload("res://attempts/single_battle/tests/feedback_scenarios.gd")
@@ -82,9 +83,12 @@ const TABLE := {
 	"F03": {"script": FEEDBACK, "title": "城门与可破墙分级，破口震动不影响逻辑镜头", "seconds": 0.0},
 	"F04": {"script": FEEDBACK, "title": "普通小伤不变色，重击、低血量、倒地和击飞共用 0.5 秒节流", "seconds": 0.0},
 	"F05": {"script": FEEDBACK, "title": "固定种子混战中一秒变色至少三次的单位占比不超过 5%", "seconds": 0.0},
-	"P01": {"script": PATHING, "title": "20 名丧尸由海滩向城门推进，开阔地横向散开至少 6 格", "seconds": 10.0},
-	"P02": {"script": PATHING, "title": "守军沿墙行军，距墙不到 0.5 格的单位帧占比至多 10%", "seconds": 4.0},
-	"P03": {"script": PATHING, "title": "开阔地斜向行军，平均每秒转角低于基线的一半", "seconds": 4.0},
+	"P01": {"script": T121, "title": "开局和选卡 2 秒后均无部署底色", "seconds": 0.0},
+	"P02": {"script": T121, "title": "选卡淡入、停留与淡出，切卡立即替换区域", "seconds": 0.0},
+	"P03": {"script": T121, "title": "点击禁区时重播部署底色并保留禁区闪烁", "seconds": 0.0},
+	"P04": {"script": PATHING, "title": "20 名丧尸由海滩向城门推进，开阔地横向散开至少 6 格", "seconds": 10.0},
+	"P05": {"script": PATHING, "title": "守军沿墙行军，距墙不到 0.5 格的单位帧占比至多 10%", "seconds": 4.0},
+	"P06": {"script": PATHING, "title": "开阔地斜向行军，平均每秒转角低于基线的一半", "seconds": 4.0},
 	"V01": {"script": preload("visual_scenarios.gd"), "title": "200 单位混战，逐帧模型倾斜至多 20 度", "seconds": 0.0},
 	"V02": {"script": preload("visual_scenarios.gd"), "title": "两方死亡模型回收、守军留血迹、亡灵复活实例独立", "seconds": 0.0},
 	"V03": {"script": preload("visual_scenarios.gd"), "title": "三个种子的完整战报与固定基准、1×、2× 一致", "seconds": 0.0},
@@ -196,6 +200,10 @@ func run_headless() -> void:
 
 func start_watch(id: String) -> void:
 	var info: Dictionary = TABLE[id]
+	if info.script == T121:
+		printerr("P01–P03 为无头场景，窗口取证使用 --capture=t121")
+		quit(2)
+		return
 	if id in ["G02", "G03", "G04", "G05", "G06"]:
 		printerr("G02–G06 为无头场景，窗口取证使用 --capture=t114")
 		quit(2)

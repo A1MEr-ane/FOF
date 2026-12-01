@@ -7,6 +7,7 @@ const Map := preload("res://attempts/single_battle/siege_map.gd")
 const Assets := preload("res://attempts/single_battle/battle_assets.gd")
 const Sprites := preload("res://attempts/single_battle/battle_sprites.gd")
 const Units := preload("res://attempts/single_battle/battle_units3d.gd")
+const Soldier := preload("res://attempts/single_battle/siege_unit.gd")
 const Scenario := preload("res://attempts/single_battle/tests/behavior_scenario.gd")
 const EntranceScenario := preload("res://attempts/single_battle/tests/scenarios/u05_entrance.gd")
 const ELEVATION_FIXTURE := "res://attempts/single_battle/tests/fixtures/elevation_test.json"
@@ -93,8 +94,9 @@ func check_unit_models(view: View, world) -> void:
 		point.x += 1.5
 	view.refresh()
 	var modeled := 0
+	var zombie_models := {}
 	for unit in world.units:
-		var recipe: String = Sprites.FOLDERS[unit.kind]
+		var recipe: String = "pikeman" if unit.kind == "pike" else Sprites.FOLDERS[unit.kind]
 		var has_model: bool = not world.args.has("sprites") and ResourceLoader.exists("res://assets/models/units/" + recipe + ".scn", "PackedScene")
 		if has_model:
 			modeled += 1
@@ -102,14 +104,33 @@ func check_unit_models(view: View, world) -> void:
 		check((sprite == null) == has_model, "model or sprite fallback is selected for " + recipe)
 		if sprite != null:
 			check(sprite.texture != null, "fallback displays a texture for " + recipe)
+		if unit.kind == "ghost" and view.units3d != null:
+			zombie_models[view.units3d.model_for(unit)] = true
 	if view.units3d != null:
 		check(view.units3d.visible_count == modeled, "3D batches contain all modeled units")
+		check(zombie_models.size() == 3 and not zombie_models.has(null), "zombie IDs distribute across all three loaded meshes")
+		check_pike_poses(view.units3d)
 		for model in view.units3d.models.values():
 			check(model.atlas != null and model.atlas.get_height() > 1
 				and model.clips.has("idle") and model.clips.has("walk"), "model has distinct sampled pose rows")
 			check_atlas_boundaries(model)
 		if view.units3d.models.has("assassin"):
 			check_assassin_batches(view, world, world.terrain.nearest_deploy_point(point, "assassin"))
+
+func check_pike_poses(units: Units) -> void:
+	var unit := Soldier.new()
+	unit.kind = "pike"
+	var model := units.model_for(unit)
+	check(model != null and model.clips.has("brace") and model.clips.has("attack")
+		and model.body.instances.mesh != null, "pike selects the pikeman model and its authored poses")
+	var actor := {}
+	unit.walk_dir = Vector3.RIGHT
+	check(Units.pike_pose(unit, "walk", actor, 1.0) == "walk", "pikeman walks when moving")
+	unit.walk_dir = Vector3.ZERO
+	check(Units.pike_pose(unit, "idle", actor, 1.1) == "brace"
+		and Units.pike_pose(unit, "attack", actor, 1.5) == "brace", "pikeman finishes bracing after stopping")
+	check(Units.pike_pose(unit, "idle", actor, 1.8) == "idle"
+		and Units.pike_pose(unit, "attack", actor, 1.8) == "attack", "pikeman follows the simulation pose after bracing")
 
 func check_atlas_boundaries(model: Units.Model) -> void:
 	var image := model.atlas.get_image()
@@ -454,12 +475,13 @@ func check_deployment(view: View, world) -> void:
 	world.terrain.change(world.params.map.gate_rect, false, world.time, "deployment_test_close")
 	world.zones.plaza.owner = "defender"
 
-	check(not view.unit_cards.ghost.button_pressed and not view.deployment_outline.visible
+	check(not view.unit_cards.ghost.button_pressed and view.field.deployment_hint_strength == 0.0
 		and view.field.ground_mesh.material_overlay == null, "deployment starts without a line or tint")
 	view.unit_cards.ghost.pressed.emit()
 	view.refresh()
-	check(view.deployment_outline.visible and view.unit_cards.ghost.button_pressed
-		and view.field.ground_mesh.material_overlay == null, "selecting a card shows outlines without tint")
+	view.field.deployment_advance_hint(0.15)
+	check(view.field.deployment_hint_strength == 1.0 and view.unit_cards.ghost.button_pressed
+		and view.field.ground_mesh.material_overlay == null, "selecting a card displays its tint without triggering a forbidden flash")
 	var endpoint_counts := {}
 	var edges: PackedVector2Array = world.terrain.deployment_area("ghost").edges
 	for vertex in edges:
@@ -486,7 +508,9 @@ func check_deployment(view: View, world) -> void:
 	check(view.field.deployment_flash_region == cave_region and is_equal_approx(view.field.deployment_flash_left, 0.4),
 		"dragging into another forbidden region flashes only that region")
 	view.field.deployment_advance_flash(0.4)
-	check(view.field.ground_mesh.material_overlay == null and view.deployment_outline.visible, "the flash expires while the outline stays visible")
+	view.field.deployment_advance_hint(0.6)
+	check(view.field.ground_mesh.material_overlay == null and view.field.deployment_hint_strength == 1.0,
+		"the flash expires independently while the hint is still at full strength")
 	click.pressed = false
 	view._input(click)
 
@@ -495,7 +519,8 @@ func check_deployment(view: View, world) -> void:
 	cancel.pressed = true
 	view._unhandled_input(cancel)
 	view.refresh()
-	check(not view.unit_cards.ghost.button_pressed and not view.deployment_outline.visible, "cancelling the card hides the line")
+	check(not view.unit_cards.ghost.button_pressed and view.field.deployment_hint_strength == 0.0,
+		"cancelling the card clears a visible hint immediately")
 	view.update_pointer(inside_screen, true)
 	check(view.rejected_cursor.visible and not view.preview.visible, "the cursor rejects a city point")
 	view.update_pointer(shore_screen, true)
@@ -554,18 +579,21 @@ func check_unit_deployment(view: View, world) -> void:
 	var giant: Map.DeploymentArea = terrain.deployment_area("giant")
 	var assassin: Map.DeploymentArea = terrain.deployment_area("assassin")
 	check(zombie == terrain.deployment_area("lich") and giant == terrain.deployment_area("giant")
-		and zombie.edges != giant.edges and zombie.edges != assassin.edges and view.deployment_outline_points.size() == 3,
-		"all four cards load three distinct cached outlines before input")
+		and zombie.edges != giant.edges and zombie.edges != assassin.edges,
+		"all four cards share exactly three distinct deployment profiles")
 	view.select_kind("ghost")
-	view.refresh()
+	view.field.deployment_advance_hint(0.15)
 	view.select_kind("giant")
-	view.refresh()
-	view.advance_deployment_outline(View.DEPLOYMENT_SWITCH_SECONDS * 0.5)
-	check(view.deployment_outline_weights == {zombie: 0.5, giant: 0.5}, "the selected outlines crossfade halfway through the switch")
+	view.field.deployment_advance_hint(0.075)
+	check(view.field.deployment_hint_area == giant and is_equal_approx(view.field.deployment_hint_strength, 0.5)
+		and view.field.deployment_hint_material.get_shader_parameter("allowed_mask") == view.field.deployment_hint_masks[giant],
+		"the giant tint is the only active mask halfway through the switch")
 	view.select_kind("assassin")
-	view.refresh()
-	view.advance_deployment_outline(View.DEPLOYMENT_SWITCH_SECONDS)
-	check(view.deployment_outline_weights == {assassin: 1.0}, "rapid switching resolves to only the final profile after 0.15 seconds")
+	view.field.deployment_advance_hint(0.15)
+	check(view.field.deployment_hint_area == assassin and view.field.deployment_hint_strength == 1.0
+		and view.field.deployment_hint_masks.size() == 3
+		and view.field.deployment_hint_material.get_shader_parameter("allowed_mask") == view.field.deployment_hint_masks[assassin],
+		"rapid switching renders only the final profile at 0.15 seconds and caches each used profile once")
 	var interior_screen := view.camera.unproject_position(view.ground(interior))
 	view.update_pointer(interior_screen, true)
 	check(view.preview.visible and not view.rejected_cursor.visible, "the selected assassin has a placement ring inside the wall")
@@ -603,11 +631,13 @@ func check_water_deployment(view: View, world) -> void:
 		"independent city and wall restrictions still apply over water")
 	view.select_kind("ghost")
 	view.refresh()
+	view.field.deployment_advance_hint(0.15)
 	var screen := view.camera.unproject_position(water)
 	view.update_pointer(screen, true)
-	check(view.deployment_outline_area == area and view.deployment_outline.visible and view.preview.visible
+	check(view.field.deployment_hint_area == area and view.field.deployment_hint_water.visible
+		and view.field.deployment_hint_strength == 1.0 and view.preview.visible
 		and not view.rejected_cursor.visible and view.preview.position.is_equal_approx(water + Vector3.UP * 0.07),
-		"the test card draws its own outline and previews at sea level")
+		"the test card tints its allowed water and previews at sea level")
 	view.target_at(screen)
 	world.simulate()
 	check(world.spawned[0] == 1 and world.sides[0].units[0].nav_pos.distance_to(water) < 0.02

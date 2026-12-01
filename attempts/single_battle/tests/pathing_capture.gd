@@ -18,7 +18,7 @@ func start(args: Dictionary) -> void:
 		return
 	get_window().size = Vector2i(1440, 900)
 	scenario = Scenario.new()
-	scenario.configure("P01", "海滩向城门推进", TRAIL_SECONDS, args, Scenario.MAP_FIXTURE)
+	scenario.configure("P04", "海滩向城门推进", TRAIL_SECONDS, args, Scenario.MAP_FIXTURE)
 	scenario.make_world({"structures": {"gate_auto_open": false, "gate_hp": 500}})
 	var guard = scenario.add("shield", 1, scenario.zone_center("keep"), "keep")
 	guard.speed = 0.0
