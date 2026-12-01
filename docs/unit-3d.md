@@ -1,6 +1,6 @@
 # 实时 3D 小兵制作手册
 
-普通丧尸和缝合巨人共用 12 骨骨架、卡通材质和墨线。T101 将小兵材质对齐明亮月夜样张，调整了接触影、墨线和巨人的头部。比例、连体下半身和兵种辨识以 `docs/unit-sprites.md` 第 5 节及对应的 `*_in_game.png` 为准，巨人头宽以本页规格为准。
+八种实时 3D 小兵沿用 12 骨人形骨架、卡通材质、墨线和接触影。弓和坐骑在这套骨架上扩展专用骨骼。T101 将小兵材质对齐明亮月夜样张，调整了接触影、墨线和巨人的头部。比例、连体下半身和兵种辨识以 `docs/unit-sprites.md` 第 5 节及对应的 `*_in_game.png` 为准，巨人头宽以本页规格为准。
 
 ## 从 Blender 生成 Godot 资产
 
@@ -12,11 +12,43 @@ blender -b --factory-startup --python-exit-code 1 \
 godot --headless --path . --script tools/blender/units3d/pack.gd -- /tmp/unit3d-export
 ```
 
-第一步导出带骨架、顶点色和动作的 GLB，以及同名 JSON。第二步使用 Godot 自带的 glTF 载入器，以 60 Hz 打包为 `assets/models/units/*.scn`，并复制事件 JSON。仓库使用原生场景，可直接加载这两套资产。材质由 `unit_art.gd` 在运行时应用，GLB 方便在 Blender 和 Godot 之间检查或传递。
+第一步导出带骨架、顶点色和动作的 GLB，以及同名 JSON。第二步使用 Godot 自带的 glTF 载入器，以 60 Hz 打包为 `assets/models/units/*.scn`，并复制事件 JSON。构建命令可重复传入 `--kind`，打包命令可在导出目录参数后列出对应 ID。材质由 `unit_art.gd` 在运行时应用。
 
 - 在 `build.py` 复用 `Figure` 的环剖面、倒角、缝线和连体脚团。新角色以站高的比例建模，Blender 是 Z 向上、−Y 朝前，Godot 中对应 Y 向上、+Z 朝前。丧尸站高 1.50 世界单位，巨人 2.55。头部约占站高 43%。裆到地约 22%，站姿脚底中央缺口约 7%。
 - 站不稳的动作先改重心、肩头和武器剪影。脚团通过骨盆和两个脚骨产生交替变形，连接处由同一块网格蒙皮。提交前检查站姿和最大步幅、弓步、倒地时的连裆轮廓。
-- 每个兵种输出一个网格表面，每顶点最多三个非零权重。建模脚本检查丧尸的 600–1,200 面预算和巨人的 2,000 面上限。当前两套模型分别为 1,092 和 1,751 三角面。
+- 每套模型输出一个网格表面，每顶点最多三个非零权重。建模脚本检查步兵的 600–1,200 面预算，以及骑兵和巨人的 2,000 面上限。
+
+## T123 枪兵、骑兵与丧尸变体
+
+【定】枪兵 `pikeman` 使用暖金边光、守军蓝米白制服、圆盔护颈和交叉皮带。深木杆和钢枪尖合计 3.30 单位，约为 1.50 单位站高的 2.2 倍。网格为 808 三角面。
+
+| 动作 | 枪兵源帧（60 Hz） |
+|---|---|
+| `idle` | 枪立在身侧 |
+| `walk` | 肩扛长枪，枪尖朝后上方。左、右落脚在 0 和 30 帧 |
+| `brace` | 从肩扛抬枪过顶，跨步降低重心，前手托住枪杆。第 36 帧（0.60 秒）发出 `brace_done` |
+| `attack` | 从架枪姿势收枪，第 25 帧蓄势、第 29 帧直刺（`impact`）、第 33 帧结束定格，第 60 帧收回架枪姿势 |
+| `hit`、`death` | 第 7 帧受击回弹，第 40 帧倒地触地 |
+
+【定】骑兵使用 1,756 三角面。沿马身纵向调整胸、腹和臀的截面，颈部环在躯干与头骨间蒙皮，头部短圆。鬃毛和两段尾骨随小跑和冲锋甩动。
+
+【定】丧尸三套模型共享原来的 12 骨绑定和所有动作，出场动作继续按原来的三个变体编号选择。
+
+| 资源 ID | 剪影和衣色 | 三角面 |
+|---|---|---:|
+| `zombie` | 瘦高、左臂断在袖口、灰褐 | 1,010 |
+| `zombie_stocky` | 矮胖、破衣胸口露肋、暗绿 | 1,174 |
+| `zombie_hunched` | 驼背、头朝前下探并偏斜、旧蓝 | 1,038 |
+
+列队、出场预览和混编基准可以选用三套网格。当前战斗渲染通过 `zombie` 资源路径获取默认的瘦高变体。战斗里选用其他变体，以及把模拟兵种 `pike` 映射到 `pikeman` 并按架枪时序播放，由战斗接入处理。
+
+```sh
+git show 9441be3:assets/models/units/cavalry.scn > /tmp/t123-cavalry-before.scn
+godot --path . --resolution 1280x720 attempts/single_battle/units3d/lineup.tscn -- \
+  --capture-t123 --before-cavalry=/tmp/t123-cavalry-before.scn
+```
+
+截图写入 `shots/t123/`。依次为 `01-lineup.png`（八兵种）、`02-pikeman-actions.png`（待机、步行、架枪、直刺）、`03-cavalry.png`（左改前、右改后，上待机、下冲锋）、`04-zombies.png`（三变体）和 `05-zombies-mixed.png`（二十只混编）。
 
 ## 月夜光照、墨线和接触影
 
@@ -44,7 +76,7 @@ godot --headless --path . --script tools/blender/units3d/pack.gd -- /tmp/unit3d-
 | `death` | 后倒，40 帧发出触地事件 | 重心先塌，44 帧发出触地事件 |
 | `wall_slam` | — | 29 帧双拳举起，32–35 帧砸下定格 |
 
-在 `motion.py` 中给关键姿势写骨骼位移、旋转和缩放。每个动作播放一秒，帧 0–59 是实际采样，帧 60 是最后的端点，循环的端点与帧 0 一致。JSON 中的 `frames`、`loop` 和 `events` 都由该脚本生成。打击和落脚事件按源帧号发射，即使播放速度调整也跟随同一姿势。近景默认切换混合为 0.12 秒，实例播放速度在 0.92–1.08 随机取值，初始步态相位随机。用于碰撞、位移和伤害的时序由以后的单局接入任务决定。
+在 `motion.py` 和 `batch_motion.py` 中给关键姿势写骨骼位移、旋转和缩放。一秒动作以 60 帧为端点，循环的端点与帧 0 一致。架枪和出场等短动作使用各自的结束帧。生成的 JSON 包含 `frames`、`loop` 和 `events`。打击和落脚事件按源帧号发射，即使播放速度调整也跟随同一姿势。近景默认切换混合为 0.12 秒，实例播放速度在 0.92–1.08 随机取值，初始步态相位随机。用于碰撞、位移和伤害的时序由单局接入处理。
 
 ## 场景与验收
 
@@ -82,10 +114,12 @@ godot --path . --resolution 1280x720 --disable-vsync \
   attempts/single_battle/units3d/bench.tscn -- --benchmark --terrain-only
 godot --headless --path . \
   attempts/single_battle/units3d/bench.tscn -- --cpu-only
+godot --path . --resolution 1280x720 --disable-vsync \
+  --delta-smoothing disable attempts/single_battle/units3d/bench.tscn -- --benchmark --mixed --seconds=10
 ```
 
-同屏场景用 T85 的 42.5 单位总览机位，陆滩队列中有 280 个丧尸和 20 个巨人。实例以不同起始相位和 ±8% 播放速度在步行、攻击和转身之间循环。基准包括 T85 地形、两个兵种的主体、墨线外壳、边光和接触影。扬尘和死亡在近景演示。
+同屏场景用 T85 的 42.5 单位总览机位，默认陆滩队列有 280 个丧尸和 20 个巨人。T123 的 `--mixed` 把 300 个位置轮流分配给八个兵种，丧尸位置再轮流分配给三个变体。`T104 BENCH` 行记录八个兵种的数量和三个丧尸变体的子计数。实例以不同起始相位和 ±8% 播放速度在步行、攻击和转身之间循环。基准包括 T85 地形、兵种主体、墨线外壳、边光和接触影。扬尘和死亡在近景演示。
 
-每类角色启动时通过 Godot 的 `Skeleton3D` 采样三条动作，把切换混合和转身烘焙进 36 × 364 的 RGBA16F 骨骼矩阵图集，每个约 102.4 KiB。MultiMesh 的初始位置、参考朝向、相位和速率只上传一次。CPU 每帧更新共享材质时钟。GPU 按相位做图集插值、蒙皮和位移，接触影共享位移函数。每兵种预期各有一次主体、一次外壳、一次影子的可见绘制提交。提交方式和像素描边分别参照 [Godot MultiMesh](https://docs.godotengine.org/en/4.5/classes/class_multimesh.html) 和 [Godot 空间着色器](https://docs.godotengine.org/en/latest/tutorials/shaders/shader_reference/spatial_shader.html)。
+每套模型启动时通过 Godot 的 `Skeleton3D` 采样三条动作，把切换混合和转身烘焙进 RGBA16F 骨骼矩阵图集。12 骨的图集为 36 × 364，每个约 102.4 KiB。MultiMesh 的初始位置、参考朝向、相位和速率只上传一次。CPU 每帧更新共享材质时钟。GPU 按相位做图集插值、蒙皮和位移，接触影共享位移函数。每套模型预期各有一次主体、一次外壳、一次影子的可见绘制提交。提交方式和像素描边分别参照 [Godot MultiMesh](https://docs.godotengine.org/en/4.5/classes/class_multimesh.html) 和 [Godot 空间着色器](https://docs.godotengine.org/en/latest/tutorials/shaders/shader_reference/spatial_shader.html)。
 
 基准先预热 2 秒，默认采样 10 秒，可用 `--seconds=N` 调整。查看 `T92 BENCH` 的平均 FPS、P50／P95／P99、可见 draw calls、CPU 实例更新、渲染计时和采样期间的管线编译增量。T101 的交付门槛为 300 单位图形帧时间 P95 ≤20 ms，沿用项目 4× MSAA。可分别加 `--terrain-only`、`--no-outline`、`--no-shadows` 对照渲染开销，或用 `--msaa-2x` 对照抗锯齿开销。GPU 计时不可用时字段为 `null`。无头模式记录 `update_cpu_ms` 以比较实例更新，图形帧时间、FPS 和 draw calls 由图形会话的 `--benchmark` 测量。

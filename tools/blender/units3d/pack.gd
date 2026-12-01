@@ -2,8 +2,8 @@ extends SceneTree
 ## Pack the Blender export using the same glTF implementation as the Godot editor.
 
 const DEST := "res://assets/models/units"
-const UNITS := ["zombie", "stitched_giant", "shadow_assassin", "lich",
-	"shieldman", "archer", "cavalry"]
+const UNITS := ["zombie", "zombie_stocky", "zombie_hunched", "stitched_giant",
+	"shadow_assassin", "lich", "shieldman", "archer", "cavalry", "pikeman"]
 
 
 func _initialize() -> void:

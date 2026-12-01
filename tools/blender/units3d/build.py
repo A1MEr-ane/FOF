@@ -7,7 +7,7 @@ import sys
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from batch_models import EXTRA_PARENTS, MODELS
@@ -25,6 +25,13 @@ ZOMBIE = dict(skin="#aebfc5", skin_dark="#879da8", skin_light="#ccd5d5",
               coat="#53677d", lapel="#758696", lining="#404f66", pants="#414b64",
               boot="#2b334c", rope="#b89a6e", metal="#bab7a9", edge="#ddd3bc",
               rust="#945f44", grip="#54433e", ink="#282126")
+ZOMBIE_VARIANTS = {
+    "zombie": dict(ZOMBIE, coat="#75685e", lapel="#a18d7e", lining="#574d48",
+                   pants="#5c5351", hair="#514a46", fringe="#75685c", wound="#724b48"),
+    "zombie_stocky": dict(ZOMBIE, coat="#486344", lapel="#7c8a5c", lining="#364a39",
+                          pants="#444d39", hair="#33433c", fringe="#58674e", ribs="#c1bb9b"),
+    "zombie_hunched": ZOMBIE,
+}
 GIANT = dict(skin="#b9a397", skin_dark="#998389", skin_light="#d3bbaa",
              head_skin="#7d6c73", head_shadow="#63576c", scalp="#746470",
              scalp_patch="#64586b", scalp_thread="#947e85",
@@ -207,26 +214,51 @@ def cutlass(f, palm):
 
 
 def zombie(f):
+    thin = f.name == "zombie"
+    stocky = f.name == "zombie_stocky"
+    hunched = f.name == "zombie_hunched"
     f.pocket(.188, .125)
-    f.rings([(0, .007, .238, .15, .111), (-.013, 0, .277, .188, .127),
-             (-.011, -.019, .392, .155, .124), (.018, -.047, .512, .198, .132),
-             (.024, -.055, .565, .122, .108)],
-            ["lining", "coat", ["lapel", "coat", "coat", "coat", "lining", "lining", "coat", "coat"],
-             "coat"], "spine")
+    body = [(0, .007, .238, .15, .111), (-.013, 0, .277, .188, .127),
+            (-.011, -.019, .392, .155, .124), (.018, -.047, .512, .198, .132),
+            (.024, -.055, .565, .122, .108)]
+    if hunched:
+        body[2:] = [(-.012, .047, .396, .153, .166), (.033, .018, .542, .192, .206),
+                    (.034, .016, .620, .121, .130)]
+    f.rings(body, ["lining", "coat", ["lapel", "coat", "coat", "coat", "lining", "lining", "coat", "coat"],
+                   "coat"], "spine")
+    # Ragged tabs on the hem, attached to the same part of the coat.
+    for x, y, length in ((-.115, -.093, .058), (.041, -.112, .043), (.137, -.071, .068)):
+        f.add([(x-.028, y, .254), (x+.026, y+.003, .254), (x+.018, y-.014, .254-length),
+               (x-.007, y-.015, .228)], [(0, 3, 2, 1)], "lining", "spine", ink=False)
     f.belt(0, -.007, .299, .171, .131, .012, "rope", steps=10)
     f.bar((-.097, -.122, .306), (-.12, -.143, .246), .009, "rope", "spine", sides=5)
     f.bar((-.097, -.124, .302), (-.079, -.144, .263), .008, "rope", "spine", sides=5)
+    if stocky:
+        f.add([(-.104, -.146, .366), (.015, -.150, .376), (.123, -.169, .455),
+               (.025, -.174, .476), (-.090, -.169, .453), (-.075, -.159, .413)],
+              [(0, 1, 2, 3, 4, 5)], "hollow", "spine", ink=False, smooth=False)
+        for x, y, z, width in ((-.087, -.175, .449, .163), (-.062, -.166, .420, .109),
+                               (-.073, -.156, .391, .071)):
+            f.bar((x, y, z), (x+width*.58, y-.009, z-.014), .008, "ribs", "spine", sides=4)
+            f.bar((x+width*.58, y-.009, z-.014), (x+width, y, z-.007),
+                  .008, "ribs", "spine", sides=4)
+    head_start = len(f.vertices)
     f.rings([(-.006, -.067, .57, .109, .115), (-.006, -.079, .589, .131, .130),
              (-.002, -.08, .615, .155, .147), (0, -.068, .734, .197, .167),
              (.003, -.062, .864, .196, .159), (.016, -.052, .93, .151, .125)],
             ["ink", "skin_dark", "skin", "skin", "hair"], "head")
-    f.rings([(.009, -.054, .846, .201, .161), (-.004, -.044, .897, .206, .158),
-             (-.023, -.036, .954, .175, .137), (-.047, -.028, .989, .117, .097),
-             (-.059, -.035, 1, .071, .064)],
-            ["hair", "fringe", "hair", "hair"], "head")
-    f.rings([(.024, -.189, .820, .144, .143), (.027, -.188, .833, .150, .151),
-             (-.001, -.130, .868, .160, .107)],
-            ["ink", "fringe"], "head", section=BRIM)
+    if hunched:
+        f.rings([(.056, -.042, .844, .143, .153), (.064, -.038, .917, .156, .131),
+                 (.095, -.031, .969, .113, .100), (.157, -.017, .971, .027, .034)],
+                ["fringe", "hair", "hair"], "head")
+    else:
+        f.rings([(.009, -.054, .846, .201, .161), (-.004, -.044, .897, .206, .158),
+                 (-.023, -.036, .954, .175, .137), (-.047, -.028, .989, .117, .097),
+                 (-.059, -.035, 1, .071, .064)],
+                ["hair", "fringe", "hair", "hair"], "head")
+        f.rings([(.024, -.189, .820, .144, .143), (.027, -.188, .833, .150, .151),
+                 (-.001, -.130, .868, .160, .107)],
+                ["ink", "fringe"], "head", section=BRIM)
     f.bevel((.173, -.058, .711), (.032, .041, .041), "skin_dark", "head", ink=False, section=OCTAGON[::2])
     f.socket(-.080, -.232, .758, .047, .042)
     f.socket(.078, -.232, .746, .038, .033)
@@ -238,15 +270,33 @@ def zombie(f):
                   head=(0, -.053, .582), foot_l=(-.095, 0, .081), foot_r=(.095, 0, .081),
                   arm_l=(-.144, -.045, .465), fore_l=(-.203, -.152, .398), hand_l=(-.211, -.268, .436),
                   arm_r=(.160, -.035, .507), fore_r=(.218, -.079, .342), hand_r=(.239, -.207, .368))
-    f.bevel((-.179, -.079, .439), (.070, .078, .083), "coat", "arm_l", section=HEXAGON)
-    f.bevel((-.208, -.199, .420), (.046, .084, .044), "skin_dark", "fore_l", section=HEXAGON)
-    f.bevel((-.215, -.280, .438), (.060, .058, .048), "skin", "hand_l", section=HEXAGON)
-    f.bevel((-.166, -.276, .452), (.023, .036, .025), "skin_light", "hand_l", ink=False, section=OCTAGON[::2])
+    if hunched:
+        pivot = Vector(joints["head"]) * f.height
+        tilt = Matrix.Rotation(math.radians(-31), 3, 'Y') @ Matrix.Rotation(math.radians(12), 3, 'X')
+        for i in range(head_start, len(f.vertices)):
+            f.vertices[i] = pivot + tilt @ (f.vertices[i]-pivot) + Vector((-.055, -.091, -.14))*f.height
+    if thin:
+        f.rings([(-.203, -.105, .367, .033, .041), (-.200, -.084, .386, .050, .054),
+                 (-.177, -.074, .415, .064, .067), (-.150, -.051, .477, .060, .059)],
+                ["wound", "lining", "coat"], "arm_l", section=HEXAGON)
+        f.bevel((-.209, -.108, .371), (.017, .022, .020), "skin_light", "arm_l", section=OCTAGON[::2])
+    else:
+        f.bevel((-.179, -.079, .439), (.070, .078, .083), "coat", "arm_l", section=HEXAGON)
+        f.bevel((-.208, -.199, .420), (.046, .084, .044), "skin_dark", "fore_l", section=HEXAGON)
+        f.bevel((-.215, -.280, .438), (.060, .058, .048), "skin", "hand_l", section=HEXAGON)
+        f.bevel((-.166, -.276, .452), (.023, .036, .025), "skin_light", "hand_l", ink=False, section=OCTAGON[::2])
     f.bevel((.176, -.069, .461), (.081, .083, .102), "coat", "arm_r", section=HEXAGON)
     f.bevel((.216, -.101, .382), (.065, .080, .067), "lining", "fore_r", section=HEXAGON)
     f.bevel((.230, -.157, .361), (.050, .068, .048), "skin_dark", "fore_r", section=HEXAGON)
     f.bevel((.242, -.215, .368), (.053, .054, .051), "skin", "hand_r", section=HEXAGON)
     cutlass(f, joints["hand_r"])
+    # The mesh changes shape around the original bind pose; the joint positions
+    # and animation keys are identical for all three exports.
+    if not hunched:
+        for vertex in f.vertices:
+            vertex.x *= .79 if thin else 1.23
+            vertex.y *= .92 if thin else 1.14
+            vertex.z *= 1.09 if thin else .86
     return joints
 
 
@@ -359,7 +409,7 @@ def build(name, output, sources):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     giant_unit = name == "stitched_giant"
     height, palette, recipe = MODELS.get(
-        name, (2.55, GIANT, giant) if giant_unit else (1.50, ZOMBIE, zombie))
+        name, (2.55, GIANT, giant) if giant_unit else (1.50, ZOMBIE_VARIANTS.get(name), zombie))
     figure = Figure(name, height, palette)
     joints = recipe(figure)
     geometry = figure.finish(joints)
@@ -385,7 +435,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True, help="Staging directory for GLB and JSON")
     parser.add_argument("--blend-dir", type=Path, help="Optional editable copies, generated from the same sources")
-    names = ("zombie", "stitched_giant", *MODELS)
+    names = (*ZOMBIE_VARIANTS, "stitched_giant", *MODELS)
     parser.add_argument("--kind", action="append", choices=names, help="Rebuild only the selected units")
     args = parser.parse_args(sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else [])
     args.output.mkdir(parents=True, exist_ok=True)

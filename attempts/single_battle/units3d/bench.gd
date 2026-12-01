@@ -22,6 +22,7 @@ var _draw_gpu := PackedFloat64Array()
 var _empty := false
 var _mixed := false
 var _counts: Dictionary = {}
+var _zombie_variants: Dictionary = {}
 var _graphical := false
 var _outline := true
 var _shadows := true
@@ -59,6 +60,12 @@ func _ready() -> void:
 		for index in range(ZOMBIES + GIANTS):
 			var kind := Catalog.KINDS[index % Catalog.KINDS.size()] if _mixed else (
 				&"stitched_giant" if index % 15 == 7 else &"zombie")
+			_counts[kind] = _counts.get(kind, 0) + 1
+			if _mixed and kind == &"zombie":
+				@warning_ignore("integer_division")
+				var variant := (index / Catalog.KINDS.size()) % Catalog.ZOMBIE_VARIANTS.size()
+				kind = Catalog.ZOMBIE_VARIANTS[variant]
+				_zombie_variants[kind] = _zombie_variants.get(kind, 0) + 1
 			if not layout.has(kind):
 				layout[kind] = PackedInt32Array()
 			layout[kind].append(index)
@@ -78,7 +85,6 @@ func _make_crowd(kind: StringName, slots: PackedInt32Array, random: RandomNumber
 	_materials.append(toon)
 	if _outline:
 		_materials.append(toon.next_pass as ShaderMaterial)
-	_counts[kind] = slots.size()
 	var figures := _make_batch(atlas.mesh, slots.size(), String(kind))
 	var marks: MultiMesh
 	if _shadows:
@@ -196,6 +202,8 @@ func _finish() -> void:
 		for key in pipelines:
 			pipelines[key] -= _pipeline_start[key]
 		result["pipeline_compilations"] = pipelines
+	if _mixed:
+		result["zombie_variants"] = _zombie_variants
 	print(("T104 BENCH " if _mixed else "T92 BENCH ") + JSON.stringify(result))
 	get_tree().quit()
 

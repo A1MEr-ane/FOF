@@ -170,24 +170,29 @@ def euler_degrees(quaternion):
     return tuple(map(math.degrees, quaternion.to_euler()))
 
 
-def nock(p, joints, pull, arrow_length=1.0, arrow_travel=0.0):
-    """Solve the rear arm to the string in chest space at each draw landmark."""
-    left_rotation = Euler(tuple(map(math.radians, p["arm_l"][1]))).to_quaternion()
-    left_shoulder = Vector(joints["arm_l"])
-    target = left_shoulder + left_rotation @ (Vector(joints["bow_draw"]) - left_shoulder + Vector((0, pull, 0)))
-    shoulder = Vector(joints["arm_r"])
-    upper = Vector(joints["fore_r"]) - shoulder
-    lower = Vector(joints["hand_r"]) - Vector(joints["fore_r"])
+def aim_arm(joints, side, target, axis):
+    """Solve two rigid links in chest space, with axis pointing towards the elbow."""
+    shoulder = Vector(joints[f"arm_{side}"])
+    upper = Vector(joints[f"fore_{side}"]) - shoulder
+    lower = Vector(joints[f"hand_{side}"]) - Vector(joints[f"fore_{side}"])
     reach = target - shoulder
     direction = reach.normalized()
     distance = min(reach.length, upper.length+lower.length-.0001)
-    axis = Vector((.98, .32, .19))
     pole = (axis-direction*axis.dot(direction)).normalized()
     along = (upper.length_squared-lower.length_squared+distance*distance)/(2*distance)
     bend = math.sqrt(max(0, upper.length_squared-along*along))
     elbow = direction*along + pole*bend
     turn = upper.rotation_difference(elbow)
     forearm = lower.rotation_difference(turn.inverted() @ (direction*distance-elbow))
+    return turn, forearm
+
+
+def nock(p, joints, pull, arrow_length=1.0, arrow_travel=0.0):
+    """Solve the rear arm to the string in chest space at each draw landmark."""
+    left_rotation = Euler(tuple(map(math.radians, p["arm_l"][1]))).to_quaternion()
+    left_shoulder = Vector(joints["arm_l"])
+    target = left_shoulder + left_rotation @ (Vector(joints["bow_draw"]) - left_shoulder + Vector((0, pull, 0)))
+    turn, forearm = aim_arm(joints, "r", target, Vector((.98, .32, .19)))
     # The draw hand rotates with the palm across the nock, with no wrist translation.
     p["arm_r"] = joint(euler_degrees(turn))
     p["fore_r"] = joint(euler_degrees(forearm))
@@ -232,11 +237,82 @@ def archer(joints):
     }
 
 
+def pikeman(joints):
+    def grip(palm, direction, support=0.0, **body):
+        p = pose(**body)
+        palm = Vector(palm)
+        direction = Vector(direction).normalized()
+        shaft = Vector((0, 0, 1)).rotation_difference(direction)
+        arms = [("r", palm, Vector((1, .20, -.33)))]
+        if support > 0:
+            left_grip = palm + direction*.24
+            target = Vector(joints["hand_l"]).lerp(left_grip, support)
+            arms.append(("l", target, Vector((-1, .22, .15))))
+        for side, target, pole in arms:
+            upper, lower = aim_arm(joints, side, target, pole)
+            wrist = (upper @ lower).inverted() @ shaft
+            p[f"arm_{side}"] = joint(euler_degrees(upper))
+            p[f"fore_{side}"] = joint(euler_degrees(lower))
+            p[f"hand_{side}"] = joint(euler_degrees(wrist))
+        return p
+
+    def carry(sway=0, **body):
+        return grip((.266, -.092, .578), (.032, .932, .360+sway), **body)
+
+    def ready(draw=0, depth=-.080, lean=1, **body):
+        # Keep the shaft level as the chest winds back and lunges forward.
+        chest = Euler((math.radians(lean), 0, math.radians(31))).to_quaternion()
+        direction = chest.inverted() @ Vector((0, -1, 0))
+        palm = Vector((.151, .095, .423)) + direction*draw
+        return grip(palm, direction, 1, lean=lean, twist=31, head=(-lean, 0, -31),
+                    hip=(0, depth, -.044), **body)
+
+    stand = grip((.255, -.206, .481), (.023, -.033, 1))
+    shoulder = carry(lean=5, head=(-4, 0, 0), feet=(-.045, .040, 0, .004))
+    walk = [(0, shoulder),
+            (13, carry(.10, lean=8, left=(-7, 0, -8), feet=(-.014, .014, 0, .022))),
+            (30, carry(lean=5, left=(17, 0, -4), feet=(.040, -.045, .004, 0))),
+            (43, carry(-.09, lean=8, left=(8, 0, -6), feet=(.014, -.014, .022, 0))),
+            (60, shoulder)]
+    stance = (-.087, .066, 0, 0)
+    braced = ready(feet=stance)
+    brace = [(0, shoulder),
+             (9, grip((.246, -.120, .612), (.01, .50, .87), lean=4,
+                      hip=(0, -.015, -.010), feet=(-.064, .055, 0, .008))),
+             (18, grip((.218, -.098, .580), (-.19, -.32, .93), .18, twist=15,
+                       head=(0, 0, -15), hip=(0, -.043, -.026), feet=stance)),
+             (28, grip((.174, .008, .495), (-.47, -.79, .37), .72, twist=27,
+                       head=(0, 0, -27), hip=(0, -.069, -.038), feet=stance)),
+             (36, braced)]
+    pull = ready(-.068, -.053, -8, feet=stance)
+    strike = ready(.109, -.187, 10, feet=(-.172, .043, 0, .008))
+    withdraw = ready(.018, -.148, 7, feet=(-.144, .049, 0, 0))
+    return {
+        "idle": loop(stand, grip((.258, -.199, .489), (.028, -.051, 1), head=(2, 2, -3))),
+        "walk": (walk, {"step_l": 0, "step_r": 30}),
+        "brace": (brace, {"brace_done": 36}),
+        "attack": ([(0, braced), (18, pull), (25, pull), (29, strike), (33, strike),
+                    (43, withdraw), (60, braced)], {"windup": 25, "impact": 29, "hold_end": 33}),
+        "hit": stagger(stand, grip((.263, -.179, .486), (.01, -.24, .97), lean=12),
+                       grip((.278, -.095, .469), (.15, .30, .94), lean=-23,
+                            hip=(0, .052, -.027), left=(15, 0, -32)),
+                       grip((.254, -.186, .493), (.01, -.13, .99), lean=8)),
+        "death": collapse(stand, grip((.262, -.140, .506), (.08, -.09, 1), lean=-12),
+                          grip((.260, -.150, .477), (.06, .008, 1),
+                               root=(.027, .06, .065), fall=-52, left=(12, 0, -28)),
+                          grip((.260, -.150, .477), (.09, .0, 1),
+                               root=(.067, .074, .219), fall=-90, left=(35, 0, -39))),
+    }
+
+
 def mounted(*, gait=(0, 0, 0, 0), lifts=(0, 0, 0, 0), bob=0, pitch=0, roll=0, muzzle=0,
-            lance=0, fall_side=0, **rider):
+            lance=0, fall_side=0, swish=0, lift_tail=0, **rider):
     p = pose(**rider)
     p["horse"] = joint(rotation=(pitch, roll, 0), translation=(0, 0, bob))
     p["horse_head"] = joint(rotation=(muzzle, 0, 0))
+    p["mane"] = joint(rotation=(-.35*muzzle, swish*.36, swish*.27))
+    p["tail"] = joint(rotation=(lift_tail, -swish*.60, swish))
+    p["tail_tip"] = joint(rotation=(-lift_tail*.45, swish*.92, swish*.58))
     p["hand_r"] = joint(rotation=(lance, 0, 0))
     translation, rotation, scale = p["root"]
     p["root"] = joint((rotation[0], fall_side, 0), translation, scale)
@@ -247,20 +323,22 @@ def mounted(*, gait=(0, 0, 0, 0), lifts=(0, 0, 0, 0), bob=0, pitch=0, roll=0, mu
 
 def cavalry():
     rest = mounted()
-    trot_l = mounted(gait=(-21, 20, 20, -21), lifts=(0, .007, .008, 0), pitch=2, muzzle=-4, lean=5, lance=-3)
-    trot_r = mounted(gait=(20, -21, -21, 20), lifts=(.007, 0, 0, .008), pitch=-2, muzzle=3, lean=5, lance=-3)
+    trot_l = mounted(gait=(-21, 20, 20, -21), lifts=(0, .007, .008, 0), pitch=2, muzzle=-4,
+                     lean=5, lance=-3, swish=-18, lift_tail=8)
+    trot_r = mounted(gait=(20, -21, -21, 20), lifts=(.007, 0, 0, .008), pitch=-2, muzzle=3,
+                     lean=5, lance=-3, swish=18, lift_tail=-4)
     wind = mounted(root=(0, .030, .019), lean=-17, pitch=-10, muzzle=6, lance=-20,
                    gait=(-14, -27, 10, 5), lifts=(.050, .056, 0, 0), right=(-26, -2, 7))
     thrust = mounted(root=(0, -.073, .013), lean=31, head=(-28, 0, 0), pitch=5, muzzle=-6,
                      lance=26, gait=(-30, 19, 26, -16), lifts=(.007, .021, .014, 0),
-                     right=(-3, 1, -9), left=(-13, 0, 7))
+                     right=(-3, 1, -9), left=(-13, 0, 7), swish=-14, lift_tail=31)
     gather = mounted(root=(0, -.027, .108), lean=35, pitch=-5, muzzle=-7, lance=34,
                       gait=(28, 17, -18, -31), lifts=(.017, .019, .024, .010), right=(-3, 0, -9),
-                      head=(-24, 0, 0))
+                      head=(-24, 0, 0), swish=24, lift_tail=42)
     plant = mounted(root=(0, -.096, .011), lean=20, pitch=9, muzzle=-3, lance=24,
-                     gait=(-25, -11, 13, 24), right=(7, 0, -5), head=(-18, 0, 0))
+                     gait=(-25, -11, 13, 24), right=(7, 0, -5), head=(-18, 0, 0), swish=-24, lift_tail=18)
     return {
-        "idle": loop(rest, mounted(bob=.007, muzzle=9, lean=-5, lance=3)),
+        "idle": loop(rest, mounted(bob=.007, muzzle=9, lean=-5, lance=3, swish=10, lift_tail=5)),
         "walk": ([(0, trot_l), (14, mounted(bob=.018, lifts=(.014, .033, .028, .008), muzzle=4, lean=8)),
                   (30, trot_r), (45, mounted(bob=.018, lifts=(.032, .010, .009, .028), muzzle=4, lean=8)),
                   (60, trot_l)], {"step_l": 0, "step_r": 30}),
@@ -282,11 +360,13 @@ def cavalry():
 
 
 def actions_for(kind, joints):
-    if kind == "zombie":
+    if kind in ("zombie", "zombie_stocky", "zombie_hunched"):
         return {**zombie_actions(), "spawn": zombie_spawn(1, 0),
                 "spawn_1": zombie_spawn(-1, 2), "spawn_2": zombie_spawn(1, 1, long_reach=True)}
     if kind == "stitched_giant":
         return {**giant_actions(), "spawn": giant_spawn()}
     if kind == "archer":
         return archer(joints)
+    if kind == "pikeman":
+        return pikeman(joints)
     return {"shadow_assassin": assassin, "lich": lich, "shieldman": shieldman, "cavalry": cavalry}[kind]()

@@ -7,8 +7,16 @@ const Art := preload("unit_art.gd")
 const Catalog := preload("unit_catalog.gd")
 const FX := preload("entrance_fx.gd")
 const CAPTURE_DIR := "res://shots/t104"
+const T123_CAPTURE_DIR := "res://shots/t123"
 const TILE := Vector2i(288, 216)
-const YAW := [-22.0, -16.0, -29.0, 18.0, 16.0, -38.0, -48.0]
+const YAW := [-22.0, -16.0, -29.0, 18.0, 16.0, -38.0, -48.0, -26.0]
+const PIKE_FRAMES := {
+	&"idle": [0, 15, 30, 45, 59],
+	&"walk": [0, 13, 30, 43, 59],
+	&"brace": [0, 9, 18, 28, 36],
+	&"attack": [0, 25, 29, 43, 59],
+}
+const ZOMBIE_LABELS := ["Tall / broken arm", "Stocky / exposed ribs", "Hunched / tilted head"]
 const ACTION_FRAMES := {
 	&"idle": [0, 15, 30, 45, 59],
 	&"walk": [0, 13, 30, 43, 59],
@@ -54,7 +62,7 @@ func _ready() -> void:
 	add_child(_mixed)
 	add_child(_names)
 	for index in Catalog.KINDS.size():
-		var point := Vector2((index - 3) * 2.63, 7.45)
+		var point := Vector2((index - 3.5) * 2.55, 7.45)
 		var kind := Catalog.KINDS[index]
 		var actor := _place(_line, kind, point, YAW[index])
 		actor.pose_at(Art.IDLE, index * 5)
@@ -64,6 +72,9 @@ func _ready() -> void:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	for index in 16:
 		var kind := Catalog.KINDS[(index * 3) % Catalog.KINDS.size()]
+		if kind == &"zombie":
+			@warning_ignore("integer_division")
+			kind = Catalog.ZOMBIE_VARIANTS[index / 8]
 		var row := floori(index / 8.0)
 		var point := Vector2((index % 8 - 3.5) * 2.55 + row * 0.58, 6.40 + row * 2.25)
 		var actor := _place(_mixed, kind, point, YAW[index % YAW.size()] + row * 34.0)
@@ -72,11 +83,18 @@ func _ready() -> void:
 		actor.pose_at(clip, frame)
 	_view(0)
 	var args := OS.get_cmdline_user_args()
-	if args.has("--capture"):
+	if args.has("--capture") or args.has("--capture-t123"):
 		if DisplayServer.get_name() == "headless" or RenderingServer.get_current_rendering_driver_name() == "dummy":
 			_fail("Capture requires graphical Godot.")
 			return
-		_capture()
+		if args.has("--capture-t123"):
+			var before := ""
+			for arg in args:
+				if arg.begins_with("--before-cavalry="):
+					before = arg.trim_prefix("--before-cavalry=")
+			_capture_t123(before)
+		else:
+			_capture()
 	elif args.has("--smoke"):
 		_smoke()
 
@@ -98,10 +116,10 @@ func _view(index: int) -> void:
 	_mixed.visible = index != 0
 	match index:
 		0:
-			_aim(_camera, Vector3(0, 0.9, 7.35), 31.0, 0.0, 10.4)
+			_aim(_camera, Vector3(0, 1.15, 7.35), 31.0, 0.0, 21.0)
 			_position_labels()
-		1: _aim(_camera, Vector3(0, 2.25, 5.3), 43.0, -6.0, 16.0)
-		2: _aim(_camera, Vector3(0, 2.4, -0.2), 53.0, -7.0, 42.5)
+		1: _aim(_camera, Vector3(0, 2.25, 5.3), 43.0, -6.0, 16.0 * 16.0 / 9.0)
+		2: _aim(_camera, Vector3(0, 2.4, -0.2), 53.0, -7.0, 42.5 * 16.0 / 9.0)
 
 
 func _position_labels() -> void:
@@ -144,7 +162,8 @@ func _spawn_one(group: Node3D, kind: StringName, point: Vector2, yaw: float, var
 	await get_tree().create_timer(delay, false).timeout
 	if not is_instance_valid(group) or group.is_queued_for_deletion():
 		return
-	var actor := _place(group, kind, point, yaw)
+	var recipe := Catalog.ZOMBIE_VARIANTS[variant] if kind == &"zombie" and variant >= 0 else kind
+	var actor := _place(group, recipe, point, yaw)
 	actor.play_spawn(variant)
 	FX.play(group, kind, Vector3(point.x, _land.height_at(point), point.y), variant)
 	await get_tree().create_timer(FX.duration(kind), false).timeout
@@ -179,6 +198,32 @@ func _capture() -> void:
 		get_tree().quit()
 
 
+func _capture_t123(before_path: String) -> void:
+	if before_path.is_empty() or not ResourceLoader.exists(before_path, "PackedScene"):
+		_fail("--before-cavalry must point to the original cavalry SCN.")
+		return
+	var before := load(before_path) as PackedScene
+	_directory = ProjectSettings.globalize_path(T123_CAPTURE_DIR)
+	if DirAccess.make_dir_recursive_absolute(_directory) != OK:
+		_fail("Cannot create " + _directory)
+		return
+	if not _save(await _snapshot(get_viewport()), "01-lineup.png"):
+		return
+	_make_stage()
+	if not _save(await _action_sheet(&"pikeman"), "02-pikeman-actions.png"):
+		return
+	if not _save(await _cavalry_sheet(before), "03-cavalry.png"):
+		return
+	if not _save(await _zombie_sheet(), "04-zombies.png"):
+		return
+	_stage.size = Vector2i(1280, 720)
+	_aim(_stage_camera, Vector3(0, 0.74, 0), 34.0, -7.0, 7.0)
+	_tile_label.text = ""
+	_zombie_crowd()
+	if _save(await _snapshot(_stage), "05-zombies-mixed.png"):
+		get_tree().quit()
+
+
 func _make_stage() -> void:
 	_stage = SubViewport.new()
 	_stage.own_world_3d = true
@@ -208,16 +253,19 @@ func _make_stage() -> void:
 
 
 func _action_sheet(kind: StringName) -> Image:
+	var pike := kind == &"pikeman"
 	var actor := _actor(_stage_root, kind, Vector3.ZERO,
-		-49.0 if kind == &"archer" or kind == &"cavalry" else -26.0)
+		-64.0 if pike else (-49.0 if kind == &"archer" or kind == &"cavalry" else -26.0))
 	var spec := Catalog.spec(kind)
-	var clips: Array = spec.clips.keys().filter(func(name: String) -> bool: return ACTION_FRAMES.has(StringName(name)))
-	var size := 4.20 if kind == &"cavalry" else 3.03
-	_aim(_stage_camera, Vector3(0.0, spec.height * 0.41, 0.0), 29.0, 0.0, size)
+	var poses := PIKE_FRAMES if pike else ACTION_FRAMES
+	var clips: Array = poses.keys().filter(func(name: StringName) -> bool: return spec.clips.has(name))
+	var size := 4.20 if pike or kind == &"cavalry" else 3.03
+	var center := Vector3(-0.34, 1.28, 0.0) if pike else Vector3(0.0, spec.height * 0.41, 0.0)
+	_aim(_stage_camera, center, 22.0 if pike else 29.0, 0.0, size)
 	var sheet := Image.create_empty(TILE.x * 5, TILE.y * clips.size(), false, Image.FORMAT_RGBA8)
 	for row in clips.size():
 		var clip := StringName(clips[row])
-		var frames: Array = ACTION_FRAMES[clip]
+		var frames: Array = poses[clip]
 		if clip == &"attack":
 			var events: Dictionary = spec.clips[clip].events
 			frames = [0, events.windup, events.impact, 43, 59]
@@ -230,6 +278,58 @@ func _action_sheet(kind: StringName) -> Image:
 	return sheet
 
 
+func _cavalry_sheet(before: PackedScene) -> Image:
+	var sheet := Image.create_empty(TILE.x * 2, TILE.y * 2, false, Image.FORMAT_RGBA8)
+	_aim(_stage_camera, Vector3(0, 1.28, 0), 22.0, 0.0, 3.7)
+	var recipes := [before, Catalog.scene(&"cavalry")]
+	var spec := Catalog.spec(&"cavalry")
+	for column in recipes.size():
+		var horse := recipes[column].instantiate() as Node3D
+		_stage_root.add_child(horse)
+		horse.rotation_degrees.y = -74.0
+		var figure := Art.figure(horse)
+		figure.material_override = Art.material(null, Catalog.GUARD_RIM)
+		figure.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mark := MeshInstance3D.new()
+		mark.mesh = Art.shadow_mesh(false)
+		(mark.mesh as QuadMesh).size = Catalog.shadow_size(&"cavalry")
+		mark.position.y = Art.SHADOW_LIFT
+		horse.add_child(mark)
+		var player := horse.get_node("AnimationPlayer") as AnimationPlayer
+		for row in 2:
+			var clip := Art.IDLE if row == 0 else &"charge"
+			var frame: int = 0 if row == 0 else spec.clips.charge.events.impact
+			player.play(clip)
+			player.seek(frame / float(spec.fps), true)
+			player.pause()
+			_tile_label.text = "%s  /  %s %02df" % ["Before" if column == 0 else "After", clip, frame]
+			_blit(sheet, await _snapshot(_stage), column, row)
+		horse.free()
+	return sheet
+
+
+func _zombie_sheet() -> Image:
+	var sheet := Image.create_empty(TILE.x * 3, TILE.y, false, Image.FORMAT_RGBA8)
+	_aim(_stage_camera, Vector3(0, 0.82, 0), 18.0, 0.0, 2.08)
+	for index in Catalog.ZOMBIE_VARIANTS.size():
+		var actor := _actor(_stage_root, Catalog.ZOMBIE_VARIANTS[index], Vector3.ZERO, -22.0)
+		actor.pose_at(Art.IDLE, 0)
+		_tile_label.text = ZOMBIE_LABELS[index]
+		_blit(sheet, await _snapshot(_stage), index, 0)
+		actor.free()
+	return sheet
+
+
+func _zombie_crowd() -> void:
+	for index in 20:
+		@warning_ignore("integer_division")
+		var row := index / 5
+		var point := Vector3((index % 5 - 2) * 1.76 + (row % 2 - 0.5) * 0.64, 0.0, (row - 1.5) * 1.36)
+		var kind := Catalog.ZOMBIE_VARIANTS[index % Catalog.ZOMBIE_VARIANTS.size()]
+		var actor := _actor(_stage_root, kind, point, _random.randf_range(-39.0, 22.0))
+		actor.pose_at(Art.WALK, index * 17 % 60)
+
+
 func _spawn_sheet() -> Image:
 	var sheet := Image.create_empty(TILE.x * 7, TILE.y * SPAWN_ROWS.size(), false, Image.FORMAT_RGBA8)
 	var group := _stage_root
@@ -240,7 +340,8 @@ func _spawn_sheet() -> Image:
 		var frames: Array = SPAWN_ROWS[row][2]
 		var spec := Catalog.spec(kind)
 		var clip := Catalog.spawn_clip(kind, variant)
-		var actor := _actor(group, kind, Vector3.ZERO, -19.0)
+		var recipe := Catalog.ZOMBIE_VARIANTS[variant] if kind == &"zombie" else kind
+		var actor := _actor(group, recipe, Vector3.ZERO, -19.0)
 		var fx := FX.make_preview(group, kind, Vector3.ZERO, variant)
 		for column in frames.size():
 			var frame: int = frames[column]
@@ -300,10 +401,10 @@ func _smoke() -> void:
 	if not is_instance_valid(_spawns) or _spawns.get_child_count() != 7:
 		_fail("Expected seven actors after the flash and ground effects expired.")
 		return
-	print("T104 LINEUP 7 close, 16 mid/overview, 7 deployments finished")
+	print("T123 LINEUP 8 close, 16 mid/overview, 7 deployments finished")
 	get_tree().quit()
 
 
 func _fail(message: String) -> void:
-	push_error("T104 lineup: " + message)
+	push_error("Unit lineup: " + message)
 	get_tree().quit(2)

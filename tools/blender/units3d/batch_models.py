@@ -1,4 +1,4 @@
-"""Vertex-colour recipes for the five T104 units, in normalized Blender coordinates."""
+"""Vertex-colour recipes for the unit batch, in normalized Blender coordinates."""
 import math
 
 from mathutils import Vector
@@ -18,6 +18,8 @@ GUARD = dict(cloth="#485779", pants="#485779", stripe="#67789c", boot="#483949",
              gold="#e7bb76", gold_dark="#9f794f", blue="#485f8d", blue_light="#5b729c",
              hollow="#342b39", leather="#8b6548", linen="#c2a383",
              horse="#8f7158", muzzle="#b0917a", mane="#4b3b42")
+PIKEMAN = dict(GUARD, cloth="#506994", stripe="#d7c6a5", linen="#e1d6bb",
+               shaft="#564035", spear_edge="#c9dce4")
 
 
 def joints_for(palms):
@@ -133,7 +135,7 @@ def lich(f):
     return joints
 
 
-def uniform(f, archer=False):
+def uniform(f, archer=False, pikeman=False):
     f.pocket(.169, .114)
     f.rings([(0, .004, .237, .154, .111), (0, .002, .288, .181, .125),
              (0, -.010, .360, .156, .115), (0, -.024, .489, .182, .133),
@@ -148,6 +150,13 @@ def uniform(f, archer=False):
                  (.053, .088, 1, .061, .086)], ["stripe", "cloth", "cloth", "cloth"], "head")
         f.rings([(.040, .089, .785, .104, .097), (.035, .129, .874, .126, .107),
                  (.031, .095, .950, .126, .107)], "cloth", "head", section=ROUND)
+    elif pikeman:
+        f.rings([(0, .042, .641, .146, .105), (0, .049, .688, .177, .123),
+                 (0, .028, .800, .191, .143)], ["steel_dark", "steel"], "head")
+        f.rings([(0, -.047, .785, .189, .163), (0, -.045, .803, .199, .176),
+                 (0, -.034, .842, .197, .161), (0, -.025, .925, .157, .135),
+                 (0, -.023, .980, .100, .085), (0, -.021, 1, .046, .043)],
+                ["steel_dark", "gold_dark", "steel", "steel", "steel_light"], "head")
     else:
         f.rings([(0, -.042, .793, .223, .191), (0, -.042, .813, .234, .196),
                  (0, -.023, .841, .195, .163), (0, -.012, .923, .164, .132),
@@ -184,6 +193,28 @@ def shieldman(f):
     sleeves(f, joints, "stripe", "skin")
     shield(f, (-.222, -.321, .393))
     blade(f, joints["hand_r"], (.34, -.46, .82), .271, .076, "hand_r", "leather", "steel", "steel_light")
+    return joints
+
+
+def pikeman(f):
+    uniform(f, pikeman=True)
+    joints = joints_for({"l": (-.206, -.174, .381), "r": (.251, -.209, .432)})
+    sleeves(f, joints, "linen", "skin")
+    for sign in (-1, 1):
+        crossing = Vector((sign*.004, -.163 - sign*.005, .419))
+        f.bar((sign*.144, -.139, .516), crossing, .019, "leather", "spine", sides=4)
+        f.bar(crossing, (-sign*.137, -.117, .322), .019, "leather", "spine", sides=4)
+    x, y, z = joints["hand_r"]
+    butt = (x, y, z-.46)
+    f.bar(butt, (x, y, z+1.49), .017, "shaft", "hand_r", sides=6, ink=True)
+    f.bar(butt, (x, y, z-.414), .021, "steel_dark", "hand_r", sides=5, ink=True)
+    f.bar((x, y, z+1.42), (x, y, z+1.53), .027, "steel", "hand_r", sides=6, ink=True)
+    # Raised central ridge and four cutting faces.
+    f.add([(x, y, z+1.48), (x-.047, y, z+1.56), (x, y, z+1.74),
+           (x+.047, y, z+1.56), (x, y-.024, z+1.55), (x, y+.024, z+1.55)],
+          [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4),
+           (0, 5, 1), (1, 5, 2), (2, 5, 3), (3, 5, 0)],
+          ["steel", "spear_edge", "steel_light", "steel"] * 2, "hand_r", smooth=False)
     return joints
 
 
@@ -248,34 +279,57 @@ def cavalry(f):
     f.bar(palm+.74*(tip-palm), palm+.83*(tip-palm), .029, "gold_dark", "hand_r", sides=6, ink=True)
     blade(f, palm+.81*(tip-palm), tip-palm, .210, .075, "hand_r", "gold_dark", "steel", "steel_light")
 
-    joints.update(horse=(0, .0, .35), horse_head=(0, -.276, .432))
-    f.rings([(0, .040, .208, .100, .236), (0, .027, .247, .165, .337),
-             (0, .018, .357, .182, .387), (0, .024, .468, .165, .327),
-             (0, .048, .511, .114, .222)], ["horse", "horse", "horse", "horse"], "horse")
+    joints.update(horse=(0, 0, .35), horse_head=(0, -.239, .431),
+                  mane=(0, -.250, .618), tail=(0, .318, .411), tail_tip=(0, .455, .293))
+    # Longitudinal oval sections separate the round chest, tucked belly and croup.
+    profile = ((-.361, .349, .043, .062), (-.315, .350, .125, .128),
+               (-.230, .354, .179, .159), (-.123, .365, .172, .138),
+               (.022, .384, .138, .104), (.131, .383, .142, .119),
+               (.226, .359, .179, .152), (.315, .366, .152, .130), (.371, .375, .068, .070))
+    circle = [(math.cos(i * math.tau / 10), math.sin(i * math.tau / 10)) for i in range(10)]
+    f.rings([(0, z, y, rx, rz) for y, z, rx, rz in profile],
+            "horse", "horse", section=circle)
+    # Turn the loft so the section plane is across the horse, at each Y station.
+    for vertex in f.vertices[-len(profile)*len(circle):]:
+        vertex.y, vertex.z = vertex.z, vertex.y
     f.rings([(0, .069, .395, .161, .137), (0, .069, .413, .167, .146),
              (0, .057, .485, .161, .153), (0, .046, .519, .133, .117)],
             ["gold_dark", "cloth", "stripe"], "horse")
-    f.rings([(0, -.253, .321, .103, .107), (0, -.291, .361, .129, .113),
-             (0, -.311, .499, .118, .108), (0, -.338, .582, .081, .091)],
-            ["horse", "horse", "mane"], "horse_head")
-    f.rings([(0, -.472, .393, .087, .092), (0, -.484, .431, .110, .111),
-             (0, -.443, .532, .111, .140), (0, -.398, .610, .091, .113),
-             (0, -.367, .642, .067, .077)], ["muzzle", "horse", "horse", "mane"], "horse_head")
+    neck = [(0, -.223, .341, .113, .135), (0, -.235, .433, .126, .152),
+            (0, -.279, .505, .113, .130), (0, -.328, .568, .091, .115),
+            (0, -.371, .610, .071, .084)]
+    start = len(f.vertices)
+    f.rings(neck, "horse", "horse_head", section=circle)
+    for row, blend in enumerate((0, .12, .47, .83, 1)):
+        for index in range(start + row*len(circle), start + (row+1)*len(circle)):
+            f.weights[index] = {"horse": 1-blend, "horse_head": blend}
+    f.rings([(0, -.449, .434, .062, .063), (0, -.458, .456, .099, .102),
+             (0, -.453, .493, .117, .111), (0, -.425, .551, .119, .119),
+             (0, -.384, .600, .095, .102), (0, -.356, .630, .056, .065)],
+            ["muzzle", "muzzle", "horse", "horse", "horse"], "horse_head", section=circle)
+    f.rings([(.018, -.028, .465, .022, .034), (.011, -.095, .523, .072, .046),
+             (0, -.164, .582, .078, .068), (0, -.247, .638, .068, .083),
+             (0, -.327, .650, .043, .050)], "mane", "mane", section=ROUND)
     for sign in (-1, 1):
         x = sign*.083
         f.rings([(x, -.367, .603, .034, .036), (x+sign*.016, -.350, .669, .037, .028),
                  (x+sign*.023, -.358, .742, .009, .010)],
                 ["horse", "mane"], "horse_head", section=ROUND)
-        f.bevel((sign*.100, -.454, .533), (.016, .031, .019), "hollow", "horse_head",
+        f.bevel((sign*.112, -.451, .543), (.016, .029, .019), "hollow", "horse_head",
                 section=DIAMOND, ink=False)
-        f.bevel((sign*.059, -.581, .458), (.019, .013, .013), "hollow", "horse_head",
+        f.bevel((sign*.057, -.549, .479), (.018, .013, .013), "hollow", "horse_head",
                 section=DIAMOND, ink=False)
-    f.bar((-.093, -.526, .445), (.093, -.526, .445), .018, "gold_dark", "horse_head", sides=5)
-    f.bar((-.098, -.500, .465), (-.093, -.363, .601), .013, "leather", "horse_head", sides=5)
-    f.bar((-.077, -.348, .505), (-.117, -.145, .657), .010, "leather", "horse", sides=4)
-    f.rings([(0, .373, .172, .030, .049), (0, .405, .242, .053, .055),
-             (0, .377, .361, .046, .057), (0, .305, .444, .033, .042)],
-            "mane", "horse", section=ROUND)
+    f.bar((-.081, -.503, .456), (.081, -.503, .456), .016, "gold_dark", "horse_head", sides=5)
+    f.bar((-.096, -.486, .475), (-.082, -.363, .602), .013, "leather", "horse_head", sides=5)
+    f.bar((-.107, -.398, .533), (-.117, -.145, .657), .010, "leather", "horse", sides=4)
+    tail = [(-.023, .565, .112, .014, .019), (-.013, .517, .177, .053, .048),
+            (.011, .472, .255, .070, .064), (.012, .434, .344, .062, .062),
+            (0, .368, .411, .047, .069), (0, .308, .433, .032, .046)]
+    start = len(f.vertices)
+    f.rings(tail, "mane", "tail", section=ROUND)
+    for row, blend in enumerate((1, 1, .69, .18, 0, 0)):
+        for index in range(start + row*len(ROUND), start + (row+1)*len(ROUND)):
+            f.weights[index] = {"tail": 1-blend, "tail_tip": blend}
     for fore, y in (("front", -.225), ("hind", .241)):
         for side, sign in (("l", -1), ("r", 1)):
             name = f"horse_{fore}_{side}"
@@ -293,12 +347,14 @@ MODELS = {
     "lich": (1.50, LICH, lich),
     "shieldman": (1.50, GUARD, shieldman),
     "archer": (1.50, GUARD, archer),
+    "pikeman": (1.50, PIKEMAN, pikeman),
     "cavalry": (2.475, GUARD, cavalry),
 }
 
 EXTRA_PARENTS = {
     "archer": dict(bow_draw="hand_l", arrow="hand_l"),
-    "cavalry": dict(hips="horse", horse="root", horse_head="horse",
+    "cavalry": dict(hips="horse", horse="root", horse_head="horse", mane="horse_head",
+                    tail="horse", tail_tip="tail",
                     horse_front_l="horse", horse_front_r="horse",
                     horse_hind_l="horse", horse_hind_r="horse"),
 }
