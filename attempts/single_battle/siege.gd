@@ -48,6 +48,12 @@ var params: Dictionary:
 	set(value):
 		params = value
 		combat = value.combat
+		lighthouse = value.map.get("lighthouse", {})
+		if not lighthouse.is_empty():
+			var tower: Array = lighthouse.tower_rect
+			beam_origin = Vector2(tower[0] + tower[2] * 0.5, tower[1] + tower[3] * 0.5)
+			beam_range_sq = float(lighthouse.beam_range) ** 2
+			beam_cutoff = cos(deg_to_rad(float(lighthouse.beam_angle_degrees) * 0.5))
 		melee_spacing = value.melee_spacing
 		sense_steps = int(combat.get("sense_steps", ceili(float(combat.sense_seconds) / float(value.simulation.step))))
 var args := {}
@@ -108,6 +114,15 @@ var final_result := {}
 var headless := false
 var capture_mode := false
 var has_breach_lane := false
+var lighthouse := {}
+var beam_origin := Vector2.ZERO
+var beam_angle := 0.0
+var beam_strength := 1.0
+var beam_fade_started := -1.0
+var beam_range_sq := 0.0
+var beam_cutoff := 0.0
+var route_losses := {}
+var loss_reason := "dawn"
 
 func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -368,6 +383,8 @@ func simulate() -> void:
 	rebuild_spatial()
 	if phase_b.update_abilities():
 		rebuild_spatial()
+	if terrain.lighthouse:
+		update_lighthouse_beam()
 	refresh_rally_members()
 	director.tick()
 	update_gate()
@@ -411,6 +428,15 @@ func simulate() -> void:
 
 func resolve_outcome() -> void:
 	if outcome != Outcome.ACTIVE:
+		return
+	if terrain.lighthouse:
+		if time + 0.000001 >= float(params.simulation.night_seconds):
+			outcome = Outcome.LOST
+			finish()
+		elif fire < phase_b.cost("ghost") and sides[0].units.all(func(u): return not u.alive and u.bones_until < 0.0):
+			loss_reason = "fire_exhausted"
+			outcome = Outcome.LOST
+			finish()
 		return
 	if sides[1].units.filter(func(u): return effective_defender(u)).is_empty():
 		win("annihilation")
@@ -468,8 +494,24 @@ func observe_route(u: Soldier) -> void:
 		var reach: float = u.enemy.ranged_reach(u) if archer else float(combat.chase_radius)
 		if u.enemy_dist <= reach and (archer or terrain.line_clear(u.nav_pos, u.enemy.nav_pos)):
 			record_contact(u, u.enemy)
-	if record.first_keep_arrival == null and terrain.zone_at(u.nav_pos) == "keep":
+	var arrival_zone := terrain.capture_zone_at(u.nav_pos) if terrain.lighthouse else terrain.zone_at(u.nav_pos)
+	if record.first_keep_arrival == null and arrival_zone == "keep" and (not terrain.lighthouse or u.targetable()):
 		record.first_keep_arrival = {"at": snappedf(time, 0.001), "travel_seconds": snappedf(time - u.spawn_time, 0.001), "unit": u.id}
+
+func update_lighthouse_beam() -> void:
+	beam_angle = TAU * fposmod(time / float(lighthouse.beam_period), 1.0)
+	if beam_fade_started >= 0.0:
+		beam_strength = clampf(1.0 - (time - beam_fade_started) / float(lighthouse.beam_fade_seconds), 0.0, 1.0)
+	if beam_strength <= 0.0:
+		return
+	var axis := Vector2.from_angle(beam_angle)
+	var ceiling := terrain.base_height + terrain.level_height
+	for u: Soldier in sides[0].units:
+		if not u.targetable() or u.nav_pos.y > ceiling + 0.00001:
+			continue
+		var offset := Vector2(u.nav_pos.x, u.nav_pos.z) - beam_origin
+		if offset.length_squared() <= beam_range_sq and axis.dot(offset) >= beam_cutoff * offset.length():
+			u.beam_seen_until = time + float(lighthouse.beam_memory)
 
 func regenerate(dt: float) -> void:
 	var before := fire
@@ -534,7 +576,7 @@ func deploy(pos: Vector3, kind: String = "ghost", route_hint: String = "", focus
 	effect("entrance", u.nav_pos, u.nav_pos, 0.24, kind)
 	u.focus_archers = focus
 	u.route = route_hint if valid_route(u, route_hint) else choose_route(u, false)
-	if phase_b.cliff_shortcut(u):
+	if not terrain.lighthouse and phase_b.cliff_shortcut(u):
 		u.route = "cliff"
 	u.initial_route = u.route
 	if phase_b.analysis: phase_b.deployed(u, cost)
@@ -683,6 +725,11 @@ func passage(route: String, offset := 0.0, origin := Vector3.INF) -> Array[Vecto
 	return [terrain.nearest(middle - inside * half_depth), terrain.nearest(middle + inside * half_depth)]
 
 func choose_route(u, congestion_change: bool) -> String:
+	if terrain.lighthouse:
+		var area := terrain.zone_at(u.nav_pos)
+		if (area == "reef" or area in ["eastpost", "oil"]) and phase_b.can_cave(u):
+			return "cave"
+		return "cove" if area in ["reef", "cove"] else "main"
 	var best: String = u.route if valid_route(u, u.route) else ""
 	var best_distance := float(params.map.flow_infinity)
 	for route in params.map.routes:
@@ -720,6 +767,9 @@ func ghost_order(u: Soldier) -> void:
 			u.brain.ready.set_true()
 			try_cave(u)
 			return
+	if terrain.lighthouse:
+		lighthouse_order(u)
+		return
 	if not valid_route(u, u.route):
 		u.route = choose_route(u, false)
 		u.stage = 0
@@ -779,6 +829,42 @@ func ghost_order(u: Soldier) -> void:
 		u.stage = 0
 		u.slot = u.route_entrance if open else structure_stand(u.route_entrance, u.route_exit)
 		u.route_front = true
+
+func lighthouse_order(u: Soldier) -> void:
+	if not terrain.is_land_at(u.nav_pos):
+		u.slot = terrain.water_landing_step(u.nav_pos)
+		u.objective = "land"
+		return
+	if u.objective == "land":
+		u.route = choose_route(u, false)
+		u.initial_route = u.route
+	u.objective = "flag"
+	u.slot = zone_point("keep")
+	if u.route == "cave":
+		if u.stage < 2 and terrain.height_at(u.nav_pos) < terrain.base_height + terrain.level_height * 2.0:
+			u.slot = terrain.cave_start
+			u.objective = "cave"
+			queue_cave(u, terrain.cave_start, terrain.cave_end)
+			return
+		u.cave_queued_at = -1.0
+		if u.stage < 3 and terrain.zone_at(u.nav_pos) != "keep":
+			if beam_fade_started < 0.0:
+				u.slot = zone_point("oil")
+				return
+		u.stage = 3
+		u.slot = terrain.vec(params.map.routes.cave[-1])
+		return
+	u.cave_queued_at = -1.0
+	if terrain.gate_broken or terrain.zone_at(u.nav_pos) == "keep":
+		u.route_front = true
+		return
+	if u.planned_route != u.route:
+		var opening := passage("main", u.lateral_offset, u.nav_pos)
+		u.route_entrance = structure_stand(opening[0], opening[1])
+		u.planned_route = u.route
+	u.slot = u.route_entrance
+	u.objective = "gate"
+	u.route_front = true
 
 func structure_stand(entry: Vector3, exit: Vector3) -> Vector3:
 	return entry.move_toward(exit, 0.46)
@@ -1306,6 +1392,12 @@ func update_captures(dt: float) -> void:
 					state.owner = "ghost"
 					state.progress = 0.0
 					state.captures.append(snappedf(time, 0.001))
+					if terrain.lighthouse and z.id == "oil" and beam_fade_started < 0.0:
+						beam_fade_started = time
+					if z.id == "keep" and terrain.lighthouse:
+						win("summit_capture")
+						finish()
+						return
 					if z.id == "keep":
 						win("keep_retreat")
 						start_retreat()
@@ -1369,6 +1461,8 @@ func on_death(u) -> void:
 	if u.kind == "ghost" and not u.reassembled and terrain.is_walkable_at(u.nav_pos):
 		u.bones_until = time + float(params.units.ghost.reassemble_seconds)
 	casualties[u.faction] += 1
+	if terrain.lighthouse and u.faction == 0:
+		route_losses[u.initial_route] = route_losses.get(u.initial_route, 0) + 1
 	if u.faction == 1:
 		if u.kind == "archer":
 			archer_deaths.append(snappedf(time, 0.001))
@@ -1429,6 +1523,9 @@ func result() -> Dictionary:
 	if phase_b.analysis:
 		output.schema_version = 3
 		output.merge(phase_b.result())
+	if terrain.lighthouse:
+		output.lighthouse = {"beam_fade_started": beam_fade_started, "route_losses": route_losses,
+			"loss_reason": loss_reason if outcome == Outcome.LOST else ""}
 	return output
 
 func note(event: String) -> void:

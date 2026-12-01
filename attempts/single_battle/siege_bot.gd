@@ -8,6 +8,7 @@ var released := false
 var serial := 0
 var wave_index := 0
 var idle_end := 0.0
+var cave_party := 0
 
 func setup(world, name: String) -> void:
 	main = world
@@ -15,6 +16,9 @@ func setup(world, name: String) -> void:
 
 func tick() -> void:
 	if main.outcome != main.Outcome.ACTIVE:
+		return
+	if main.terrain.lighthouse:
+		tick_lighthouse()
 		return
 	if strategy == "mixed":
 		tick_mixed()
@@ -137,3 +141,28 @@ func tick_mixed() -> void:
 	next_deploy = main.time + float(main.params.economy.deploy_interval)
 	if main.deploy(main.terrain.nearest_deploy_point(pos, kind), kind, route):
 		serial += 1
+
+func tick_lighthouse() -> void:
+	if main.time < next_deploy:
+		return
+	var kind := "ghost"
+	var route := "cove" if strategy == "cove" else "main"
+	if strategy == "cave_oil" and cave_party < 3:
+		kind = "assassin"
+		route = "cave"
+	elif strategy == "cave_oil" and main.beam_fade_started < 0.0 and main.time < 45.0:
+		return
+	elif strategy == "mixed":
+		var roster := ["giant", "ghost", "assassin", "ghost", "lich", "ghost", "ghost", "ghost"]
+		kind = roster[serial % roster.size()]
+		route = "cave" if kind == "assassin" else "cove" if serial % 8 in [3, 6] else "main"
+	if main.fire < main.phase_b.cost(kind):
+		return
+	var p: Vector3 = main.terrain.vec(main.params.strategies.deploy_points[route])
+	var spread := float(main.params.strategies.lane_spread)
+	p.x += main.sim_rng.randf_range(-spread, spread)
+	p.z += main.sim_rng.randf_range(-0.5, 0.5)
+	next_deploy = main.time + float(main.params.economy.deploy_interval)
+	if main.deploy(main.terrain.nearest_deploy_point(p, kind), kind, route):
+		serial += 1
+		cave_party += int(kind == "assassin")

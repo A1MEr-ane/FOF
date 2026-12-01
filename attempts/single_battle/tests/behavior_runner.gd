@@ -36,6 +36,7 @@ const W05 = preload("res://attempts/single_battle/tests/scenarios/w05_shield_lin
 const PATHING = preload("res://attempts/single_battle/tests/pathing_scenarios.gd")
 const T121 = preload("t121_scenarios.gd")
 const T122 = preload("t122_scenarios.gd")
+const T124 = preload("t124_scenarios.gd")
 const WATCH_DRIVER = preload("res://attempts/single_battle/tests/watch_driver.gd")
 const SIEGE_FIXES = preload("siege_fixes_scenarios.gd")
 const FEEDBACK = preload("res://attempts/single_battle/tests/feedback_scenarios.gd")
@@ -124,6 +125,13 @@ const TABLE := {
 	"O01": {"script": T118, "title": "整图与近景下单个墙段或主堡透明、延迟恢复", "seconds": 0.0},
 	"O02": {"script": T118, "title": "队列沿城墙移动十秒时每个物体切换间隔至少一秒", "seconds": 10.0},
 	"S01": {"script": T118, "title": "倍速按钮与 Tab 分别将固定步模拟速度切换到 2× 并恢复 1×", "seconds": 0.0},
+	"L01": {"script": T124, "title": "四层台地连通、鹰岩唯一入口与海面部署", "seconds": 0.0},
+	"L02": {"script": T124, "title": "鹰岩高处弓手的崖脚死角", "seconds": 0.0},
+	"L03": {"script": T124, "title": "光束角度确定性、察觉保留与层高限制", "seconds": 0.0},
+	"L04": {"script": T124, "title": "占领油库后熄灯、夺回后继续衰减、岬顶胜利", "seconds": 0.0},
+	"L05": {"script": T124, "title": "木栅受击破坏并打通之字坡", "seconds": 0.0},
+	"L06": {"script": T124, "title": "东湾佯攻调出驻屯所预备队并触发回防", "seconds": 0.0},
+	"L07": {"script": T124, "title": "四种策略各 10 个种子验证三条路线与战报", "seconds": 0.0},
 }
 
 var args := {}

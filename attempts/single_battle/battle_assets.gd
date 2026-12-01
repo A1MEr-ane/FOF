@@ -1,13 +1,14 @@
 extends RefCounted
 ## 通行布局的磁盘入口。独立地图和正式单局读取同一份数据。
 const NAVIGATION := "res://attempts/single_battle/map_style/greytide_v2.json"
+const LIGHTHOUSE := "res://attempts/single_battle/map_style/lighthouse.json"
 const LEGACY_NAVIGATION := "res://attempts/single_battle/map_style/grey_tide.json"
 const TERRAIN_SCENE := "res://attempts/single_battle/map_style/full_map.tscn"
 
 static func apply_terrain(params: Dictionary, args: Dictionary) -> String:
 	if args.has("graybox"):
 		return ""
-	var path := str(args.get("terrain", NAVIGATION))
+	var path := str(args.get("terrain", LIGHTHOUSE if args.get("map") == "lighthouse" or args.get("capture") == "t124" else NAVIGATION))
 	if not FileAccess.file_exists(path):
 		return "找不到通行数据 " + path if args.has("terrain") else ""
 	var doc = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -30,6 +31,14 @@ static func apply_terrain(params: Dictionary, args: Dictionary) -> String:
 	merge(params.phase_b, doc.phase_b)
 	merge(params.strategies.deploy_points, doc.deploy_points)
 	params.map.surfaces = doc.surfaces
+	if doc.map.has("lighthouse"):
+		params.map.routes = doc.map.routes
+		params.strategies.deploy_points = doc.deploy_points
+		params.strategies.names = ["main", "cove", "cave_oil", "mixed"]
+		params.view.camera_yaw = 0.0
+		merge(params.structures, doc.structures)
+		for kind in ["ghost", "assassin", "giant", "lich"]:
+			params.units[kind].deploy_profile.allow_water = true
 	if doc.has("garrisons"):
 		params.garrisons = doc.garrisons
 	if doc.has("reinforcement_spawn"):

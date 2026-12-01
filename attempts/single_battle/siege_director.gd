@@ -95,6 +95,8 @@ func tick() -> void:
 			threat += maxf(0, 1 - distance / float(cfg.threat_radius)) * float(cfg.proximity_weight)
 		if main.zones[z.id].owner == "ghost" and threat > 0:
 			threat += float(cfg.retake_bias)
+		if main.terrain.lighthouse and z.id == "oil" and main.zones[z.id].owner == "ghost":
+			threat = maxf(threat, float(cfg.threat_threshold))
 		threats[z.id] = threat
 		var stationed := 0
 		var assigned := 0
@@ -153,9 +155,9 @@ func tick() -> void:
 			if a.reserve != b.reserve:
 				return a.reserve
 			if not distances.has(a.id):
-				distances[a.id] = main.terrain.distance(a.nav_pos, destination, false, a.kind == "cavalry")
+				distances[a.id] = main.terrain.distance(a.nav_pos, destination, false, a.kind == "cavalry", a.can_climb and main.terrain.lighthouse)
 			if not distances.has(b.id):
-				distances[b.id] = main.terrain.distance(b.nav_pos, destination, false, b.kind == "cavalry")
+				distances[b.id] = main.terrain.distance(b.nav_pos, destination, false, b.kind == "cavalry", b.can_climb and main.terrain.lighthouse)
 			var da: float = distances[a.id]
 			var db: float = distances[b.id]
 			return a.id < b.id if da == db else da < db)
@@ -343,7 +345,11 @@ func unit_order(u) -> void:
 		record({"event": "arrive", "unit": u.id, "from": u.mission_from, "to": u.assigned, "reason": reason, "estimated_arrival_at": snappedf(u.expected_arrival, 0.001), "actual_arrival_at": snappedf(main.time, 0.001), "actual_travel_seconds": snappedf(main.time - u.departed_at, 0.001), "arrival_error_seconds": snappedf(main.time - u.expected_arrival, 0.001), "locked_until": snappedf(u.mission_lock_until, 0.001)})
 	u.slot = u.anchor
 func perceived(ghost) -> bool:
-	if ghost.entrance_until >= 0.0 or not main.phase_b.visible(ghost):
+	if ghost.entrance_until >= 0.0:
+		return false
+	if main.terrain.lighthouse and ghost.beam_seen_until > main.time and ghost.targetable():
+		return true
+	if not main.phase_b.visible(ghost):
 		return false
 	if main.params.director.global_perception:
 		return true
@@ -353,5 +359,5 @@ func perceived(ghost) -> bool:
 	return false
 
 func travel_seconds(a: Vector3, b: Vector3, speed: float, mounted := false) -> float:
-	var distance: float = travel_map.distance(a, b, false, mounted)
+	var distance: float = travel_map.distance(a, b, false, mounted, travel_map.lighthouse and not mounted)
 	return -1.0 if distance >= float(main.params.map.flow_infinity) or speed <= 0.0 else distance / speed

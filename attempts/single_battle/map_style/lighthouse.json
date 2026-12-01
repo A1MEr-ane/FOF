@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "map": {
+    "width": 96,
+    "depth": 80,
+    "base_height": 0.3,
+    "highland_height": 0.3,
+    "keep_height": 0.3,
+    "water_height": 0.1,
+    "land_rects": [
+      [0, 0, 92, 6], [60, 6, 30, 16], [58, 18, 3, 2], [26, 22, 36, 8],
+      [68, 22, 20, 16], [6, 34, 16, 14], [22, 30, 46, 22],
+      [0, 52, 56, 14], [6, 48, 16, 4], [64, 44, 20, 16], [84, 40, 8, 22]
+    ],
+    "wall_rects": [[58, 19, 3, 1]],
+    "blocked_rects": [
+      [0, 0, 92, 6], [76, 10, 4, 4], [66, 12, 3, 2], [82, 24, 3, 3],
+      [30, 40, 3, 3], [36, 46, 3, 3], [48, 44, 3, 3], [56, 38, 3, 3],
+      [44, 31, 6, 4], [20, 57, 3, 2]
+    ],
+    "building_rects": [
+      [76, 10, 4, 4], [66, 12, 3, 2], [82, 24, 3, 3], [30, 40, 3, 3],
+      [36, 46, 3, 3], [48, 44, 3, 3], [56, 38, 3, 3], [44, 31, 6, 4], [20, 57, 3, 2]
+    ],
+    "highland_rect": [6, 34, 16, 14],
+    "keep_rect": [60, 6, 30, 16],
+    "keep_courtyard": [62, 8, 26, 13],
+    "gate_rect": [58, 19, 3, 1],
+    "weak_rect": [0, 0, 0, 0],
+    "dock_rect": [74, 56, 2, 8],
+    "deployment_line": [[22, 30], [68, 30], [68, 52], [22, 52], [22, 30]],
+    "cave_enabled": true,
+    "cave_a": [88, 56],
+    "cave_b": [84, 34],
+    "port": [74, 56],
+    "boat": [75, 65],
+    "elevation": {
+      "land_rects": [[30, 50, 8, 4], [46, 50, 2, 4], [22, 40, 2, 4], [64, 44, 2, 4], [40, 28, 3, 4], [58, 20, 3, 4]],
+      "terraces": [
+        {"rect": [0, 0, 92, 6], "level": 3},
+        {"rect": [22, 30, 46, 22], "level": 1},
+        {"rect": [64, 44, 20, 16], "level": 0},
+        {"rect": [26, 22, 36, 8], "level": 2},
+        {"rect": [6, 34, 16, 14], "level": 2},
+        {"rect": [68, 22, 20, 16], "level": 2},
+        {"rect": [60, 6, 30, 16], "level": 3},
+        {"rect": [58, 18, 3, 2], "level": 3}
+      ],
+      "ramps": [
+        {"rect": [30, 50, 8, 4], "axis": "z", "levels": [1, 0]},
+        {"rect": [46, 50, 2, 4], "axis": "z", "levels": [1, 0]},
+        {"rect": [22, 40, 2, 4], "axis": "x", "levels": [2, 1]},
+        {"rect": [64, 44, 2, 4], "axis": "x", "levels": [1, 0]},
+        {"rect": [40, 28, 3, 4], "axis": "z", "levels": [2, 1]},
+        {"rect": [58, 20, 3, 4], "axis": "z", "levels": [3, 2]}
+      ],
+      "climb_rect": [86, 21, 1, 2],
+      "climb_multiplier": 2
+    },
+    "lighthouse": {
+      "tower_rect": [76, 10, 4, 4],
+      "tower_height": 6.2,
+      "gallery_rect": [76, 14, 4, 2],
+      "beam_range": 60,
+      "beam_angle_degrees": 20,
+      "beam_period": 12,
+      "beam_memory": 1,
+      "beam_fade_seconds": 20,
+      "blind_distance": 1.5,
+      "reef_speed_scale": 0.7,
+      "archer_platforms": [[11, 40, 3, 3], [73, 30, 3, 5]]
+    },
+    "zones": [
+      {"id": "switchback", "label": "之字坡木栅", "center": [59, 18], "rects": [[58, 18, 3, 6]], "min_garrison": 3},
+      {"id": "keep", "label": "岬顶院子", "center": [73, 17], "rects": [[60, 6, 30, 16]], "min_garrison": 6},
+      {"id": "oil", "label": "油库", "center": [81, 25], "rects": [[79, 22, 9, 7]], "min_garrison": 0},
+      {"id": "eastpost", "label": "东崖哨", "center": [74, 33], "rects": [[68, 22, 20, 16]], "min_garrison": 0},
+      {"id": "terrace", "label": "中层平台", "center": [51, 25], "rects": [[26, 22, 36, 8]], "min_garrison": 0},
+      {"id": "eagle", "label": "鹰岩", "center": [12, 40], "rects": [[6, 34, 16, 14], [22, 40, 2, 4]], "min_garrison": 2},
+      {"id": "barracks", "label": "驻屯所", "center": [46, 36], "rects": [[41, 31, 13, 7]], "min_garrison": 0},
+      {"id": "cove", "label": "东湾栈桥前哨", "center": [71, 53], "rects": [[66, 44, 18, 16], [64, 52, 2, 8]], "min_garrison": 0},
+      {"id": "village", "label": "渔村", "center": [39, 40], "rects": [[22, 30, 46, 14], [22, 44, 42, 8]], "min_garrison": 0},
+      {"id": "reef", "label": "礁石滩", "center": [87, 53], "rects": [[84, 40, 8, 22]], "min_garrison": 0},
+      {"id": "coast", "label": "西滩船屋前哨", "center": [23, 58], "rects": [[0, 52, 56, 14], [6, 48, 16, 4]], "min_garrison": 0}
+    ],
+    "routes": {
+      "main": [[33, 55], [36, 48], [41, 32], [41, 27], [59, 24], [59, 18], [73, 17]],
+      "cove": [[67, 46], [63, 46], [41, 32], [41, 27], [59, 24], [59, 18], [73, 17]],
+      "cave": [[88, 56], [84, 34], [81, 25], [86, 22], [86, 21], [73, 17]]
+    }
+  },
+  "phase_b": {
+    "cave_permission": "assassin",
+    "cliff_entry": [86, 22],
+    "cliff_exit": [86, 21],
+    "breach_target": "gate",
+    "breakable_walls": []
+  },
+  "structures": {"gate_auto_open": false},
+  "deploy_points": {"main": [32, 57], "cove": [70, 51], "cave": [88, 54]},
+  "garrisons": [
+    {"zone": "coast", "kind": "shield", "count": 2, "anchor": [23, 57], "outpost": "west_beach"},
+    {"zone": "cove", "kind": "shield", "count": 2, "anchor": [73, 55], "outpost": "cove"},
+    {"zone": "village", "kind": "shield", "count": 4, "anchor": [41, 46]},
+    {"zone": "barracks", "kind": "shield", "count": 4, "anchor": [46, 36], "reserve": true},
+    {"zone": "barracks", "kind": "cavalry", "count": 3, "anchor": [51, 36], "reserve": true},
+    {"zone": "eagle", "kind": "archer", "count": 3, "anchor": [12, 42]},
+    {"zone": "eagle", "kind": "shield", "count": 2, "anchor": [19, 42]},
+    {"zone": "eastpost", "kind": "archer", "count": 2, "anchor": [74, 34]},
+    {"zone": "switchback", "kind": "pike", "count": 3, "anchor": [59, 18]},
+    {"zone": "keep", "kind": "shield", "count": 3, "anchor": [71, 18]},
+    {"zone": "keep", "kind": "pike", "count": 3, "anchor": [79, 17]},
+    {"zone": "keep", "kind": "archer", "count": 2, "anchor": [77, 14]}
+  ],
+  "reinforcement_spawn": [74, 7],
+  "surfaces": []
+}

@@ -147,7 +147,8 @@ func visible(u) -> bool:
 	return not enabled or u.kind != "assassin" or (u.detected and (u.cave_until < 0.0 or u.transit_kind != "cliff"))
 
 func can_climb(u) -> bool:
-	return enabled and u.kind == "assassin" and main.terrain.level_height > 0 and cfg.get("cliff_enabled", true)
+	return (enabled and main.terrain.level_height > 0 and cfg.get("cliff_enabled", true)
+		and (u.kind == "assassin" or (main.terrain.lighthouse and u.faction == 1 and u.kind in ["shield", "pike"])))
 
 func cliff_approach() -> Vector3:
 	return main.terrain.vec(main.params.map.get("elevation", {}).get("assassin_deploy", cfg.cliff_entry))
