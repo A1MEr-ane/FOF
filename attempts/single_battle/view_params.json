@@ -1,4 +1,23 @@
 {
+  "lighthouse": {
+    "terrace_colors": ["#79745d", "#87907d", "#9aa4a4", "#b9b2a1"],
+    "reef_color": "#777573",
+    "cliff_color": "#4f555a",
+    "cliff_rim_color": "#d1ceb1",
+    "cliff_rim_width": 0.13,
+    "ramp_color": "#b6a280",
+    "ramp_stripe_color": "#857252",
+    "high_shadow_scale": 0.08,
+    "lamp_color": "#ffeaae",
+    "ember_color": "#854338",
+    "warning_seconds": 1.5,
+    "outline_seconds": 0.15,
+    "banner_defender": "#c19162",
+    "banner_undead": "#55dac1",
+    "return_marker_seconds": 1.15,
+    "return_stride_scale": 1.32,
+    "flank_hold_seconds": 0.05
+  },
   "motion": {
     "turn_degrees_per_second": 168.0,
     "zombie_run_rate": 1.3

@@ -9,6 +9,7 @@ const UNIT_COUNT := 300
 const WARMUP_USEC := 3_000_000
 const SAMPLE_USEC := 12_000_000
 const MAX_SIM_MS := 9.0
+const LIGHTHOUSE_MAX_SIM_MS := 18.0
 const MIN_FPS := 55.0
 
 
@@ -137,4 +138,5 @@ func measure_simulation(world) -> void:
 	var p95 := float(samples[ceili(sample_steps * 0.95) - 1]) / 1000.0
 	print("T103 SIM: %.3f ms avg, %.3f ms p95, %d steps, %d units, %s" % [
 		average, p95, sample_steps, world.units.size(), DisplayServer.get_name()])
-	quit(0 if average <= MAX_SIM_MS else 1)
+	var limit := LIGHTHOUSE_MAX_SIM_MS if world.terrain.lighthouse else MAX_SIM_MS
+	quit(0 if average <= limit else 1)

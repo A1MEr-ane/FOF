@@ -133,6 +133,19 @@ godot --path . --disable-vsync --script res://attempts/single_battle/tests/full_
 godot --path . res://attempts/single_battle/main.tscn -- --map=lighthouse --capture=t124
 ```
 
+### T125 灰盒表现【定】
+
+- 四层台地用明度递增的顶面、深色崖壁和崖顶亮边表达高差。坡道条纹垂直于上坡方向，高处单位的脚下影子略大。
+- 地面预告线标出 1.5 秒后光束的前沿。亡灵首次被照中时闪白边，眼睛在暴露计时结束时消失。守军发现暴露目标时朝它望一眼。
+- 油库沿用首次失守后 20 秒熄灭的规则。到期前灯室闪烁两次，熄灯后塔顶显示余烬和黑烟。本战役当前没有复燃时间。
+- 回防、弓手近身、枪兵架枪和骑兵冲锋硬直各有提示。木栅命中和攻破、盾兵侧背受击及坠崖落地有对应反馈。院边旗帜按占领进度变色。
+
+```sh
+godot --headless --path . --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --map=lighthouse --cpu
+godot --path . --disable-vsync --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --feedback-stress --map=lighthouse
+godot --path . res://attempts/single_battle/main.tscn -- --map=lighthouse --capture=t125
+```
+
 ## 8. 制作顺序【议】
 1. 灰盒：地形四层、路线、战区、守军、三条新规则，不做美术。用脚本对战验证每条路线都能打通、各有代价。
 2. 概念图：用灰盒截图当位置参考，出灰潮夜的氛围图，Claude 写提示词。

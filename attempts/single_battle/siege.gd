@@ -12,6 +12,8 @@ const Hooks = preload("res://attempts/single_battle/siege_events.gd")
 const Metrics = preload("res://attempts/single_battle/siege_metrics.gd")
 const BattleAssets = preload("res://attempts/single_battle/battle_assets.gd")
 const PhaseB = preload("res://attempts/single_battle/siege_phase_b.gd")
+signal fence_struck
+
 enum Outcome { ACTIVE, WON, LOST }
 enum Presentation { BATTLE, RETREAT, COMPLETE }
 const DEFAULT_PARAMS := "res://attempts/single_battle/siege_params.json"
@@ -54,6 +56,8 @@ var params: Dictionary:
 			beam_origin = Vector2(tower[0] + tower[2] * 0.5, tower[1] + tower[3] * 0.5)
 			beam_range_sq = float(lighthouse.beam_range) ** 2
 			beam_cutoff = cos(deg_to_rad(float(lighthouse.beam_angle_degrees) * 0.5))
+			lighthouse_keep = zone_point("keep")
+			lighthouse_oil = zone_point("oil")
 		melee_spacing = value.melee_spacing
 		sense_steps = int(combat.get("sense_steps", ceili(float(combat.sense_seconds) / float(value.simulation.step))))
 var args := {}
@@ -68,6 +72,8 @@ var entrances: Array[Soldier] = []
 var sides: Array = [{"units": []}, {"units": []}]
 var fine_spatial := Spatial.new()
 var spatial_stale := true
+var lighthouse_keep := Vector3.ZERO
+var lighthouse_oil := Vector3.ZERO
 var combat: Dictionary
 var sense_steps: int
 var sense_phase := 0
@@ -506,12 +512,15 @@ func update_lighthouse_beam() -> void:
 		return
 	var axis := Vector2.from_angle(beam_angle)
 	var ceiling := terrain.base_height + terrain.level_height
+	var exposure_ends := time + float(lighthouse.beam_memory)
 	for u: Soldier in sides[0].units:
 		if not u.targetable() or u.nav_pos.y > ceiling + 0.00001:
 			continue
 		var offset := Vector2(u.nav_pos.x, u.nav_pos.z) - beam_origin
 		if offset.length_squared() <= beam_range_sq and axis.dot(offset) >= beam_cutoff * offset.length():
-			u.beam_seen_until = time + float(lighthouse.beam_memory)
+			if u.beam_seen_until <= time:
+				u.beam_revealed_at = time
+			u.beam_seen_until = exposure_ends
 
 func regenerate(dt: float) -> void:
 	var before := fire
@@ -839,7 +848,7 @@ func lighthouse_order(u: Soldier) -> void:
 		u.route = choose_route(u, false)
 		u.initial_route = u.route
 	u.objective = "flag"
-	u.slot = zone_point("keep")
+	u.slot = lighthouse_keep
 	if u.route == "cave":
 		if u.stage < 2 and terrain.height_at(u.nav_pos) < terrain.base_height + terrain.level_height * 2.0:
 			u.slot = terrain.cave_start
@@ -849,7 +858,7 @@ func lighthouse_order(u: Soldier) -> void:
 		u.cave_queued_at = -1.0
 		if u.stage < 3 and terrain.zone_at(u.nav_pos) != "keep":
 			if beam_fade_started < 0.0:
-				u.slot = zone_point("oil")
+				u.slot = lighthouse_oil
 				return
 		u.stage = 3
 		u.slot = terrain.vec(params.map.routes.cave[-1])

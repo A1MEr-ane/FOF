@@ -474,6 +474,8 @@ func attack_structures(dt: float) -> void:
 				if not u.brain.attack.active and u.pending_attack == "":
 					u.play("slam" if u.kind == "giant" else "attack")
 				main.effect("dust", u.nav_pos, u.nav_pos, 0.39)
+				if terrain.lighthouse and id == "gate":
+					main.fence_struck.emit()
 				reveal(u, "structure")
 			var amount := minf(maxf(0, wall.hp), dps * dt)
 			wall.hp -= amount

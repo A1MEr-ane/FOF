@@ -42,36 +42,7 @@ void fragment() {
 	ALPHA = clamp(weight, 0.0, 1.0);
 }
 """
-const LIGHTHOUSE_BEAM_SHADER := """
-shader_type spatial;
-render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
-
-uniform vec2 origin;
-uniform vec2 axis;
-uniform float reach;
-uniform float cutoff;
-uniform float ceiling;
-uniform float strength;
-varying vec3 ground_position;
-
-void vertex() {
-	ground_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-
-void fragment() {
-	vec3 face = cross(dFdx(ground_position), dFdy(ground_position));
-	vec2 offset = ground_position.xz - origin;
-	float distance = length(offset);
-	float alignment = dot(offset, axis) / max(distance, 0.001);
-	if (ground_position.y > ceiling + 0.001 || abs(face.y) < length(face) * 0.3
-			|| distance > reach || alignment < cutoff) {
-		discard;
-	}
-	ALBEDO = vec3(1.0, 0.83, 0.49);
-	ALPHA = 0.32 * strength * smoothstep(0.0, 0.006, alignment - cutoff)
-		* (1.0 - smoothstep(reach * 0.9, reach, distance));
-}
-"""
+const LighthouseLamp := preload("fx/lighthouse_lamp.gd")
 const SHORE_REACH := 3.0
 # Gate fissures use fractions of the doorway width and height, with a width multiplier at each bend.
 const GATE_FISSURES := [
@@ -128,12 +99,15 @@ var deployment_hint_surfaces: Array[MeshInstance3D] = []
 var deployment_hint_water: MeshInstance3D
 var damage_marks: Dictionary[String, DamageMarks] = {}
 var damage_feedback: Dictionary
-var beam_material: ShaderMaterial
-var beam_surfaces: Array[MeshInstance3D] = []
-var lantern: StandardMaterial3D
+var lighthouse_view: Dictionary
+var lamp: LighthouseLamp
+var beam_ground: Ink
+var courtyard_flag: StandardMaterial3D
+var fence_offset := 0.0
 
-func setup(main) -> void:
+func setup(main, lighthouse_settings: Dictionary = {}) -> void:
 	world = main
+	lighthouse_view = lighthouse_settings
 	ink.shader = INK_SHADER
 	occluder_material.shader = Occlusion.SHADER
 	sea.shader = SEA_SHADER
@@ -188,6 +162,8 @@ func build_fallback() -> void:
 	build_water()
 	var land := Ink.new()
 	var paths := Ink.new()
+	if map.lighthouse:
+		beam_ground = Ink.new()
 	for z in map.depth:
 		for x in map.width:
 			var tile := Vector2i(x, z)
@@ -291,7 +267,7 @@ func build_lighthouse() -> void:
 	glass.size = Vector3(3.3, 1.4, 3.3)
 	light.mesh = glass
 	light.position = tower + Vector3.UP * (height - 0.4)
-	lantern = solid(Color("#ffeaae"))
+	var lantern := solid(Color(lighthouse_view.lamp_color))
 	light.material_override = lantern
 	add_child(light)
 	var ground_props := Ink.new()
@@ -309,22 +285,37 @@ func build_lighthouse() -> void:
 		ground_props.block(p + Vector3.UP * 0.9, Vector3(0.4, 1.8, 0.4), Color("#594f49"))
 		ground_props.block(p + Vector3.UP * 1.9, Vector3(1.7, 1.8, 1.5), Color("#4b625b"), 0.3)
 	ground_props.instance(self, "回廊、弓手台与北缘树林", ink)
-	var shader := Shader.new()
-	shader.code = LIGHTHOUSE_BEAM_SHADER
-	beam_material = ShaderMaterial.new()
-	beam_material.shader = shader
-	beam_material.set_shader_parameter("origin", world.beam_origin)
-	beam_material.set_shader_parameter("reach", float(cfg.beam_range))
-	beam_material.set_shader_parameter("cutoff", world.beam_cutoff)
-	beam_material.set_shader_parameter("ceiling", map.base_height + map.level_height + 0.015)
-	for source: MeshInstance3D in [ground_mesh, water_mesh]:
-		var surface := MeshInstance3D.new()
-		surface.mesh = source.mesh
-		surface.material_override = beam_material
-		surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		surface.position.y = 0.015
-		source.add_child(surface)
-		beam_surfaces.append(surface)
+	lamp = LighthouseLamp.new()
+	add_child(lamp)
+	var projection := beam_ground.instance(lamp, "光束地面投影", lamp.ground_material)
+	lamp.setup(world, light.position, lantern, lighthouse_view, projection)
+	beam_ground = null
+	build_courtyard_flags()
+
+func build_courtyard_flags() -> void:
+	var rect: Array = world.params.map.keep_courtyard
+	var corner := Vector2(rect[0], rect[1]) + Vector2.ONE * 0.35
+	var extent := Vector2(rect[2], rect[3]) - Vector2.ONE * 0.70
+	var poles := Ink.new()
+	var cloth := Ink.new()
+	var origin := Vector3(corner.x, 0, corner.y)
+	for side in 4:
+		var horizontal := side % 2 == 0
+		var along := Vector3.RIGHT if horizontal else Vector3.BACK
+		var start := origin + (Vector3.BACK * extent.y if side == 2 else Vector3.RIGHT * extent.x if side == 1 else Vector3.ZERO)
+		var length := extent.x if horizontal else extent.y
+		var count := ceili(length / 3.6)
+		for i in count:
+			var p := start + along * (float(i) + 0.5) / count * length
+			p.y = world.terrain.height_at(p)
+			poles.block(p + Vector3.UP * 0.59, Vector3(0.055, 1.18, 0.055), Color("#877962"))
+			var flag := p + Vector3.UP * 1.13
+			cloth.quad(flag, flag + along * 0.65 - Vector3.UP * 0.095,
+				flag + along * 0.58 - Vector3.UP * 0.43, flag - Vector3.UP * 0.43, Color.WHITE)
+	poles.instance(self, "院子旗杆", ink)
+	courtyard_flag = solid(Color(lighthouse_view.banner_defender))
+	cloth.instance(self, "院子占领旗", courtyard_flag)
+
 
 func paint_tile(mesh, tile: Vector2i) -> void:
 	var map = world.terrain
@@ -332,13 +323,18 @@ func paint_tile(mesh, tile: Vector2i) -> void:
 	var y: float = map.height_at(p)
 	var variation := 0.025 * sin(tile.x * 1.81 + tile.y * 0.713)
 	var color := Color("#636853")
-	if map.level_height > 0:
+	if map.lighthouse:
+		var index: int = map.index(tile)
+		color = Color(lighthouse_view.terrace_colors[map.levels[index]])
+		if map.ramp_ids[index] >= 0:
+			color = Color(lighthouse_view.ramp_color)
+		elif map.zone_at(p) == "reef":
+			color = Color(lighthouse_view.reef_color)
+	elif map.level_height > 0:
 		var palette := [Color("#8b7f62"), Color("#677e76"), Color("#7d8893"), Color("#8a8390")]
 		color = palette[roundi((y - float(map.cfg.base_height)) / map.level_height)]
 		if map.on_ramp(p):
 			color = Color("#ab9472")
-		elif map.lighthouse and map.zone_at(p) == "reef":
-			color = Color("#777573")
 	elif map.in_rect(p, map.cfg.highland_rect):
 		color = Color("#555f58")
 	elif map.in_rect(p, map.cfg.keep_rect):
@@ -351,6 +347,17 @@ func paint_tile(mesh, tile: Vector2i) -> void:
 		for i in corners.size():
 			corners[i].y = map.height_in_tile(tile, corners[i])
 	mesh.quad(corners[0], corners[1], corners[2], corners[3], color.lightened(variation))
+	if map.lighthouse:
+		var ramp: int = map.ramp_ids[map.index(tile)]
+		if ramp >= 0:
+			var across := int(map.ramps[ramp].axis == "x")
+			var left := corners[0].lerp(corners[3 - 2 * across], 0.32)
+			var right := corners[1 + 2 * across].lerp(corners[2], 0.32)
+			var forward := (corners[3 - 2 * across] - corners[0]) * 0.16
+			mesh.quad(left + Vector3.UP * 0.012, right + Vector3.UP * 0.012,
+				right + forward + Vector3.UP * 0.012, left + forward + Vector3.UP * 0.012, Color(lighthouse_view.ramp_stripe_color))
+		if corners.any(func(c: Vector3): return c.y <= map.base_height + map.level_height):
+			beam_ground.quad(corners[0], corners[1], corners[2], corners[3], Color.WHITE)
 	for direction: Vector2i in map.DIRS:
 		var q := tile + direction
 		var edge := p + Vector3(direction.x, 0, direction.y) * 0.5
@@ -373,6 +380,16 @@ func paint_tile(mesh, tile: Vector2i) -> void:
 				low_right.y = low_left.y
 		if low_left.y < left.y - 0.001 or low_right.y < right.y - 0.001:
 			var face := Color("#4f5359") if map.level_height > 0 else color.darkened(0.23)
+			if map.lighthouse:
+				face = Color(lighthouse_view.cliff_color).darkened(0.08 if direction.x != 0 else 0.0)
+				if maxf(left.y - low_left.y, right.y - low_right.y) >= map.level_height * 0.5:
+					var inset := Vector3(direction.x, 0, direction.y) * float(lighthouse_view.cliff_rim_width)
+					var inner_left := left - inset
+					var inner_right := right - inset
+					inner_left.y = map.height_in_tile(tile, inner_left)
+					inner_right.y = map.height_in_tile(tile, inner_right)
+					var lift := Vector3.UP * 0.014
+					mesh.quad(left + lift, right + lift, inner_right + lift, inner_left + lift, Color(lighthouse_view.cliff_rim_color))
 			mesh.quad(left, right, low_right, low_left, face.lightened(variation))
 
 func build_banners() -> void:
@@ -461,7 +478,7 @@ func build_water() -> void:
 	water_mesh.position = Vector3(size.x * 0.5, map.water_height, size.y * 0.5)
 	add_child(water_mesh)
 
-func sync() -> void:
+func sync(camera_axes := Basis.IDENTITY) -> void:
 	var hour := clampf(world.time / float(world.params.simulation.night_seconds), 0.0, 1.0)
 	var dawn := smoothstep(0.30, 1.0, hour)
 	for id in banners:
@@ -496,12 +513,12 @@ func sync() -> void:
 	structures.gate.visible = not world.terrain.gate_open
 	if structures.has("weak"):
 		structures.weak.visible = not world.terrain.weak_broken
-	if beam_material != null:
-		beam_material.set_shader_parameter("axis", Vector2.from_angle(world.beam_angle))
-		beam_material.set_shader_parameter("strength", world.beam_strength)
-		for surface in beam_surfaces:
-			surface.visible = world.beam_strength > 0.0
-		lantern.albedo_color = Color("#35424a").lerp(Color("#ffeaae"), world.beam_strength)
+	if lamp != null:
+		lamp.sync(camera_axes)
+		var state: Dictionary = world.zones.keep
+		var progress := 1.0 - float(state.retake) / float(world.params.capture.defender_seconds) if state.owner == "ghost" \
+			else float(state.progress) / float(world.params.capture.seconds)
+		courtyard_flag.albedo_color = Color(lighthouse_view.banner_defender).lerp(Color(lighthouse_view.banner_undead), clampf(progress, 0.0, 1.0))
 	for id in world.phase_b.walls:
 		structures[id].visible = not world.phase_b.walls[id].broken
 	ship.position.x = ship_origin.x + sailing * 2.5
@@ -510,6 +527,18 @@ func sync_structure(id: String, state: String) -> void:
 	if last_topology.get(id) != state:
 		imported.set_structure_state(id, state)
 		last_topology[id] = state
+
+func shake_fence(age: float) -> void:
+	var offset := 0.0
+	if age < 0.14 and not world.terrain.gate_broken:
+		offset = sin(0.85 + age * 85.0) * 0.10 * (1.0 - age / 0.14)
+	if offset == fence_offset:
+		return
+	fence_offset = offset
+	structures.gate.position.z = offset
+	if damage_marks.has("gate"):
+		damage_marks.gate.cracks.position.z = offset
+		damage_marks.gate.chips.position.z = offset
 
 func setup_damage(feedback: Dictionary) -> void:
 	damage_feedback = feedback
@@ -548,6 +577,8 @@ func damage_stage(id: String, hp: float, maximum: float) -> Damage:
 		_: broken = world.phase_b.walls[id].broken
 	if broken or hp <= 0.000001:
 		return Damage.BROKEN
+	if world.terrain.lighthouse and id == "gate":
+		return Damage.SHATTERED if hp < maximum / 3.0 else Damage.INTACT
 	if hp <= maximum * float(damage_feedback.shattered_fraction):
 		return Damage.SHATTERED
 	if hp <= maximum * float(damage_feedback.cracked_fraction):
@@ -564,7 +595,7 @@ func update_damage_marks(clock: float) -> void:
 		marks.chips.visible = closed and stage == Damage.SHATTERED
 		if stage == Damage.BROKEN and marks.stage != Damage.BROKEN:
 			structure_breached.emit(id, marks.center, marks.tangent, marks.normal, marks.width)
-		elif closed and hp < marks.hp and clock >= marks.next_chip:
+		elif closed and hp < marks.hp and clock >= marks.next_chip and (not world.terrain.lighthouse or id != "gate"):
 			marks.next_chip = clock + float(damage_feedback.chip_interval)
 			structure_hit.emit(id, marks.center, marks.tangent, marks.normal, marks.width)
 		marks.stage = stage
@@ -580,7 +611,9 @@ func build_damage_marks(id: String, marks: DamageMarks, thickness: float, materi
 	for side: float in [-1.0, 1.0]:
 		var normal := marks.normal * side
 		var offset := thickness * 0.5 + 0.012
-		if grey_tide != null:
+		if world.terrain.lighthouse and is_gate:
+			offset = 0.226 if side > 0.0 else 0.156
+		elif grey_tide != null:
 			offset = thickness * 0.5 + 0.01 if not is_gate else 0.337 if side > 0.0 else -0.023
 		var face := marks.center + normal * offset
 		var x := marks.tangent * marks.width
