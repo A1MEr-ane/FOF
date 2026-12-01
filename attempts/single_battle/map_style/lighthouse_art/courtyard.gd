@@ -1,93 +1,142 @@
 extends RefCounted
 
 const MeshBatch := preload("geometry.gd")
-const LIFT := 0.061
-const PALETTE := [Color("#a09b92"), Color("#898b8b"), Color("#97929d"), Color("#8e928e")]
+const PITCH := 1.23
+const LIFT := 0.064
+const PALETTE := [Color("#a39a88"), Color("#898d8f"), Color("#9b949a"), Color("#818780")]
+
+class Slab:
+	var face: PackedVector2Array
+	var lift: float
 
 var bounds: Rect2
-var rows: Array[Array] = []
-var pitch: float
-var instance: MultiMeshInstance3D
+var outline: PackedVector2Array
+var slabs: Array[Slab] = []
+var bins: Dictionary[Vector2i, Array] = {}
+var instance: MeshInstance3D
 
 
 func _init(rect: Rect2) -> void:
-	bounds = rect.grow(-0.46)
+	bounds = rect.grow(-0.36)
+	# The paving spreads out from the west gate, then rounds the tower.
+	for p: Vector2 in [
+		Vector2(0.0, 0.62), Vector2(0.10, 0.44), Vector2(0.21, 0.36),
+		Vector2(0.24, 0.19), Vector2(0.38, 0.09), Vector2(0.54, 0.11),
+		Vector2(0.71, 0.06), Vector2(0.86, 0.14), Vector2(0.95, 0.30),
+		Vector2(0.94, 0.53), Vector2(0.99, 0.71), Vector2(0.89, 0.89),
+		Vector2(0.72, 0.94), Vector2(0.61, 0.87), Vector2(0.47, 0.96),
+		Vector2(0.28, 0.91), Vector2(0.15, 0.96), Vector2(0.04, 0.82),
+	]:
+		outline.append(bounds.position + p * bounds.size)
 
 
 func install(parent: Node3D, height: float, material: Material) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 132027
-	var row_count := ceili(bounds.size.y / 1.03)
-	pitch = bounds.size.y / row_count
-	var transforms: Array[Transform3D] = []
-	var tints := PackedColorArray()
-	for row in row_count:
-		var slabs: Array[Rect2] = []
-		rows.append(slabs)
-		var z := bounds.position.y + row * pitch
-		var t := (row + 0.5) / row_count
-		var west := bounds.position.x + lerpf(0.64, 1.42, 0.5 + 0.5 * sin(t * 7.0))
-		var east := bounds.end.x - lerpf(0.34, 2.85, pow(absf(t * 2.0 - 1.0), 1.8))
-		west += 3.4 * minf(1.0, maxf(0.0, 0.64 - t) * 3.1)
-		var cursor := west
-		var span := 0.94 if row % 2 == 0 else 1.75
-		while east - cursor >= 0.65:
-			var end := minf(cursor + span, east)
-			if east - end < 0.65:
-				end = east
-			var stone := Rect2(cursor + 0.045, z + 0.045, end - cursor - 0.09, pitch - 0.09)
-			var center := stone.get_center()
-			var y := height + rng.randf_range(-0.007, 0.008)
-			var axes := Basis.from_scale(Vector3(stone.size.x, 1, stone.size.y))
-			transforms.append(Transform3D(axes, Vector3(center.x, y, center.y)))
-			var tint: Color = PALETTE[rng.randi_range(0, PALETTE.size() - 1)]
-			tints.append(tint.lightened(rng.randf_range(-0.07, 0.07)).srgb_to_linear())
-			slabs.append(stone)
-			cursor = end
-			span = rng.randf_range(1.34, 2.20)
-	var batch := MultiMesh.new()
-	batch.transform_format = MultiMesh.TRANSFORM_3D
-	batch.use_colors = true
-	batch.mesh = slab_mesh(material)
-	batch.instance_count = transforms.size()
-	var extent := transforms[0] * batch.mesh.get_aabb()
-	for i in transforms.size():
-		batch.set_instance_transform(i, transforms[i])
-		batch.set_instance_color(i, tints[i])
-		extent = extent.merge(transforms[i] * batch.mesh.get_aabb())
-	batch.custom_aabb = extent.grow(0.01)
-	instance = MultiMeshInstance3D.new()
-	instance.name = "灯塔院石板"
-	instance.multimesh = batch
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(instance)
+	rng.seed = 133027
+	var sites := PackedVector2Array()
+	var dimensions := Vector2i((bounds.size / PITCH).ceil())
+	var stride := bounds.size / Vector2(dimensions)
+	for z in dimensions.y:
+		for x in dimensions.x:
+			var center := Vector2(x + rng.randf_range(0.09, 0.91), z + rng.randf_range(0.09, 0.91))
+			sites.append(bounds.position + center * stride)
+
+	var batch := MeshBatch.new()
+	for i in sites.size():
+		var center := sites[i]
+		var rim := distance_to_rim(center)
+		var inside := Geometry2D.is_point_in_polygon(center, outline)
+		var keep := smoothstep(-0.93, 1.25, rim if inside else -rim) * 0.985
+		if rng.randf() >= keep:
+			if (inside or rim < 0.67) and rng.randf() < 0.53:
+				add_grass(batch, center, height, rng.randf_range(0.08, 0.19))
+			continue
+		var cell := cell_at(i, sites, dimensions)
+		if cell.size() < 3:
+			continue
+		var gap := rng.randf_range(0.045, 0.135)
+		if rim < 0.8:
+			gap += rng.randf_range(0.06, 0.21)
+		var slab := Slab.new()
+		slab.lift = LIFT + rng.randf_range(-0.015, 0.019)
+		var tint: Color = PALETTE[rng.randi_range(0, PALETTE.size() - 1)]
+		var edge: Array[Vector3] = []
+		var top: Array[Vector3] = []
+		for p in cell:
+			var side := p.lerp(center, gap)
+			var face := p.lerp(center, gap + 0.066)
+			edge.append(Vector3(side.x, height - 0.038, side.y))
+			top.append(Vector3(face.x, height + slab.lift, face.y))
+			slab.face.append(face)
+		batch.face(top, Vector3.UP, tint, true)
+		for j in top.size():
+			var next := (j + 1) % top.size()
+			var outward := Vector3.UP.cross(edge[next] - edge[j])
+			batch.face([edge[j], edge[next], top[next], top[j]], outward, tint.darkened(0.22), true)
+		slabs.append(slab)
+		var area := Rect2(slab.face[0], Vector2.ZERO)
+		for p in slab.face:
+			area = area.expand(p)
+		var first := Vector2i(area.position.floor())
+		var last := Vector2i(area.end.floor())
+		for y in range(first.y, last.y + 1):
+			for x in range(first.x, last.x + 1):
+				bins.get_or_add(Vector2i(x, y), []).append(slab)
+	instance = batch.install(parent, "灯塔院石板", material)
 
 
 func lift_at(at: Vector2) -> float:
-	if not bounds.has_point(at) or rows.is_empty():
-		return 0.0
-	var index := mini(rows.size() - 1, floori((at.y - bounds.position.y) / pitch))
-	for slab: Rect2 in rows[index]:
-		if slab.has_point(at):
-			return LIFT
+	for slab: Slab in bins.get(Vector2i(at.floor()), []):
+		if Geometry2D.is_point_in_polygon(at, slab.face):
+			return slab.lift
 	return 0.0
 
 
-static func slab_mesh(material: Material) -> ArrayMesh:
-	var shape := PackedVector2Array([
-		Vector2(-0.47, -0.5), Vector2(0.42, -0.49), Vector2(0.5, -0.34),
-		Vector2(0.49, 0.37), Vector2(0.41, 0.49), Vector2(-0.41, 0.5),
-		Vector2(-0.5, 0.38), Vector2(-0.49, -0.37),
-	])
-	var mesh := MeshBatch.new()
-	var top: Array[Vector3] = []
-	var bottom: Array[Vector3] = []
-	for p in shape:
-		top.append(Vector3(p.x * 0.93, LIFT, p.y * 0.91))
-		bottom.append(Vector3(p.x, -0.040, p.y))
-	mesh.face(top, Vector3.UP, Color.WHITE, true)
-	for i in shape.size():
-		var j := (i + 1) % shape.size()
-		var outward := Vector3.UP.cross(bottom[j] - bottom[i])
-		mesh.face([bottom[i], bottom[j], top[j], top[i]], outward, Color("#d6d1ce"), true)
-	return mesh.surface(material)
+func distance_to_rim(at: Vector2) -> float:
+	var distance := INF
+	for i in outline.size():
+		var near := Geometry2D.get_closest_point_to_segment(at, outline[i], outline[(i + 1) % outline.size()])
+		distance = minf(distance, at.distance_squared_to(near))
+	return sqrt(distance)
+
+
+func cell_at(index: int, sites: PackedVector2Array, dimensions: Vector2i) -> PackedVector2Array:
+	var cell := PackedVector2Array([bounds.position, Vector2(bounds.end.x, bounds.position.y),
+		bounds.end, Vector2(bounds.position.x, bounds.end.y)])
+	var center := sites[index]
+	var column := index % dimensions.x
+	var row := index / dimensions.x
+	# Clip the convex cell against the bisectors of the surrounding jittered sites.
+	for z in range(maxi(0, row - 3), mini(dimensions.y, row + 4)):
+		for x in range(maxi(0, column - 3), mini(dimensions.x, column + 4)):
+			var neighbor := z * dimensions.x + x
+			if neighbor == index:
+				continue
+			var axis := sites[neighbor] - center
+			var midpoint := (sites[neighbor] + center) * 0.5
+			var clipped := PackedVector2Array()
+			var a := cell[-1]
+			var previous := (a - midpoint).dot(axis)
+			for b in cell:
+				var current := (b - midpoint).dot(axis)
+				if (current > 0.0) != (previous > 0.0):
+					clipped.append(a.lerp(b, previous / (previous - current)))
+				if current <= 0.0:
+					clipped.append(b)
+				a = b
+				previous = current
+			cell = clipped
+	return cell
+
+
+func add_grass(batch: MeshBatch, center: Vector2, height: float, blade: float) -> void:
+	var base := Vector3(center.x, height - 0.035, center.y)
+	for i in 3:
+		var angle := i * TAU / 3.0 + center.x
+		var direction := Vector3(cos(angle), 0, sin(angle))
+		var root := base + direction * 0.058
+		var cross := Vector3.UP.cross(direction) * 0.047
+		var tip := root + Vector3.UP * blade + direction * 0.16
+		var tint := Color("#697943").lightened(i * 0.045)
+		batch.face([root - cross, root + cross, tip], direction, tint, true)
+		batch.face([root - cross, root + cross, tip], -direction, tint.darkened(0.10), true)

@@ -263,7 +263,7 @@ func build_fallback() -> void:
 func build_lighthouse_art() -> void:
 	lighthouse_art = LighthouseMap.new()
 	add_child(lighthouse_art)
-	lighthouse_art.setup(world.terrain, lighthouse_view, float(world.params.reinforcements.spawn[0]) + 0.5)
+	lighthouse_art.setup(world.terrain, lighthouse_view)
 	var land := lighthouse_art.land
 	var settlement := lighthouse_art.settlement
 	ground_mesh = land.ground
@@ -325,10 +325,6 @@ func paint_graybox_mainland(mesh: Ink) -> void:
 	var y := map.top_height
 	mesh.quad(Vector3(-100, y, -105), Vector3(map.width + 100, y, -105),
 		Vector3(map.width, y, 0), Vector3(0, y, 0), Color("#333e3b"))
-	var road_x := float(world.params.reinforcements.spawn[0]) + 0.5
-	var road_y := y + 0.025
-	mesh.quad(Vector3(road_x - 2, road_y, -28), Vector3(road_x + 2, road_y, -28),
-		Vector3(road_x + 1.3, road_y, 9), Vector3(road_x - 1.3, road_y, 9), Color("#746653"))
 
 func build_courtyard_flags() -> void:
 	var rect: Array = world.params.map.keep_courtyard
