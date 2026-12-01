@@ -189,6 +189,7 @@ var sense_dirty := false
 var sense_phase: int
 var sight_revision := -1
 var can_climb := false
+var beam_seen_until := -1.0
 var special_unit := false
 var dangerous := true
 var soft_int := 0.0
@@ -286,8 +287,11 @@ func can_engage(victim, distance := -1.0) -> bool:
 		return false
 	if faction == 0:
 		return true
-	if not main.phase_b.visible(victim):
+	var beam_target: bool = terrain.lighthouse and kind == "archer" and victim.beam_seen_until > main.time
+	if not beam_target and not main.phase_b.visible(victim):
 		return false
+	if beam_target:
+		return (distance if distance >= 0.0 else distance_to(victim.nav_pos)) <= ranged_reach(victim)
 	var leash := float(combat.defender_leash)
 	var target: Vector3 = victim.nav_pos
 	if marching or order_dist_to_anchor(nav_pos) > leash:
@@ -340,7 +344,7 @@ func sense_order() -> void:
 		order_revision = revision
 		order_mode = mode
 		order_dist = distance_to(slot)
-		if crossing_passage:
+		if crossing_passage or (terrain.lighthouse and objective == "land"):
 			order_way = Vector3(slot.x - nav_pos.x, 0.0, slot.z - nav_pos.z).normalized()
 		else:
 			order_way = terrain.direction(nav_pos, slot, cave, mounted, can_climb, structure_goal)
@@ -436,6 +440,8 @@ func target_rank(victim, distance: float) -> int:
 	return preferences.size()
 
 func target_in_range(victim, distance: float) -> bool:
+	if terrain.lighthouse and faction == 1 and kind == "archer":
+		return distance <= sight_range or (victim.beam_seen_until > main.time and distance <= ranged_reach(victim))
 	return (distance <= sight_range or (ranged and distance <= ranged_reach(victim))
 		or target_rank(victim, distance) < preferences.size())
 
@@ -469,6 +475,8 @@ func current_attack_target():
 func can_see_enemy(victim, distance := -1.0) -> bool:
 	return (victim != null and victim.targetable() and can_engage(victim, distance)
 		and target_in_range(victim, distance_to(victim.nav_pos) if distance < 0.0 else distance)
+		and (not terrain.lighthouse or kind != "archer" or nav_pos.y - victim.nav_pos.y < terrain.level_height - 0.00001
+			or not terrain.at_cliff_foot(victim.nav_pos))
 		and terrain.line_clear(nav_pos, victim.nav_pos, false, ranged))
 
 func can_track_enemy(victim, distance := -1.0) -> bool:
@@ -503,7 +511,7 @@ func tick(dt: float) -> void:
 		var exit: Vector3 = terrain.climb_destination(nav_pos, slot, uses_cave())
 		if exit.is_finite():
 			cancel_windup()
-			main.phase_b.start_transit(self, exit, float(main.params.elevation.climb_seconds_per_level), "cliff")
+			main.phase_b.start_transit(self, exit, float(main.params.elevation.climb_seconds_per_level) * terrain.climb_multiplier, "cliff")
 			climb_origin = nav_pos
 			velocity = Vector3.ZERO
 			knockback_source = null
@@ -613,7 +621,7 @@ func tick(dt: float) -> void:
 	movement_congestion()
 
 func tick_climb() -> void:
-	var seconds := float(main.params.elevation.climb_seconds_per_level)
+	var seconds := float(main.params.elevation.climb_seconds_per_level) * terrain.climb_multiplier
 	var progress := clampf(1.0 - (cave_until - main.time) / seconds, 0.0, 1.0)
 	var wall: Vector3 = (terrain.point(terrain.index(terrain.tile(climb_origin))) + cave_exit) * 0.5
 	var direction := (cave_exit - wall).normalized()
@@ -686,7 +694,10 @@ func finish_entrance() -> void:
 		clear_since = -1.0
 
 func move_scale() -> float:
-	return float(main.params.spell.frenzy.speed_scale) if main.time < frenzy_until else 1.0
+	var scale := float(main.params.spell.frenzy.speed_scale) if main.time < frenzy_until else 1.0
+	if terrain.lighthouse and terrain.zone_at(nav_pos) == "reef":
+		scale *= float(main.lighthouse.reef_speed_scale)
+	return scale
 
 func attack_scale(target := Vector3.INF) -> float:
 	var scale := float(main.params.spell.frenzy.attack_scale) if main.time < frenzy_until else 1.0
@@ -962,6 +973,10 @@ func move_safe(pos: Vector3, delta: Vector3) -> Vector3:
 		return pos
 	var mounted := kind == "cavalry" and not retreating
 	var q := pos + delta
+	if terrain.lighthouse and objective == "land" and not terrain.is_land_at(pos):
+		var next := terrain.tile(terrain.water_landing_step(pos))
+		var dest := terrain.tile(q)
+		return q if dest == terrain.tile(pos) or dest == next else pos
 	if terrain.line_clear(pos, q, mounted):
 		return q
 	q = pos + Vector3(delta.x, 0, 0)

@@ -17,15 +17,20 @@ static func describe(world) -> Dictionary:
 			area += 1
 			low = low.min(Vector2i(i % m.width, i / m.width))
 			high = high.max(Vector2i(i % m.width, i / m.width))
+	m.change(params.map.gate_rect, true, 0, "defender_estimate")
 	var routes := {}
 	for name in params.map.routes:
 		if name == "cave" and not params.map.cave_enabled:
 			routes[name] = {"enabled": false}
 			continue
-		var probe = Map.new()
-		probe.setup(params)
-		probe.change(params.map.gate_rect if name == "main" else params.map.weak_rect, true, 0, "probe")
-		var points: Array = [probe.edge_deploy_point(probe.vec(params.strategies.deploy_points[name]))]
+		var probe = m
+		if not m.lighthouse:
+			probe = Map.new()
+			probe.setup(params)
+			probe.change(params.map.gate_rect if name == "main" else params.map.weak_rect, true, 0, "probe")
+		var kind := "assassin" if m.lighthouse and name == "cave" else "ghost"
+		var speed := float(params.units[kind].speed)
+		var points: Array = [probe.nearest_deploy_point(probe.vec(params.strategies.deploy_points[name]), kind)]
 		for p in params.map.routes[name]:
 			points.append(probe.vec(p))
 		var elapsed := 0.0
@@ -34,6 +39,9 @@ static func describe(world) -> Dictionary:
 		for n in range(1, points.size()):
 			if name == "cave" and n == 2:
 				elapsed += float(params.map.cave_travel_seconds)
+				continue
+			if m.lighthouse and name == "cave" and n == 5:
+				elapsed += float(params.elevation.climb_seconds_per_level) * m.climb_multiplier
 				continue
 			var path := path_points(probe, points[n - 1], points[n])
 			if path.is_empty():
@@ -49,13 +57,12 @@ static func describe(world) -> Dictionary:
 					for guard in world.sides[1].units:
 						var reach := float(params.units.archer.range) if guard.kind == "archer" else float(params.combat.chase_radius)
 						if world.effective_defender(guard) and p.distance_to(guard.nav_pos) <= reach and probe.line_clear(p, guard.nav_pos):
-							contact = snappedf(elapsed + segment * sample / samples / float(params.units.ghost.speed), 0.001)
+							contact = snappedf(elapsed + segment * sample / samples / speed, 0.001)
 							break
-				elapsed += segment / float(params.units.ghost.speed)
+				elapsed += segment / speed
 				length += segment
-		var wall_hp := float(params.structures.gate_hp if name == "main" else params.structures.weak_hp if name == "side" else 0)
+		var wall_hp := float(params.structures.gate_hp if name == "main" or (m.lighthouse and name == "cove") else params.structures.weak_hp if name == "side" else 0)
 		routes[name] = {"enabled": true, "movement_distance": snappedf(length, 0.001), "contact_seconds_no_combat": contact, "keep_seconds_no_combat": snappedf(elapsed, 0.001), "obstacle_seconds_one_ghost": snappedf(wall_hp / float(params.structures.damage_per_second), 0.001)}
-	m.change(params.map.gate_rect, true, 0, "defender_estimate")
 	var support: Array = []
 	for source in params.map.zones:
 		for target in params.map.zones:

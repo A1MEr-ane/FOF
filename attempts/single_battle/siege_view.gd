@@ -175,7 +175,7 @@ func setup(world) -> void:
 			if main.bot != null:
 				main.bot.next_deploy = 1.0
 		screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path(default_dir)))
-		if capture_preset in ["t115", "t118", "t120", "t121"]:
+		if capture_preset in ["t115", "t118", "t120", "t121", "t124"]:
 			main.set_process(false)
 			screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path("res://shots/" + capture_preset)))
 			var driver = load("res://attempts/single_battle/tests/" + capture_preset + "_capture.gd").new()
@@ -612,7 +612,8 @@ func refresh_hud() -> void:
 	spell_button.set_pressed_no_signal(command == Command.SPELL)
 	spell_button.disabled = not commands_available or left <= 0 or main.fire < float(main.params.spell[name].cost)
 	if pause_panel.visible:
-		gate_status.text = "城门  %d / %d" % [ceili(maxf(0.0, main.gate_hp)), int(main.params.structures.gate_hp)]
+		gate_status.text = "%s  %d / %d" % ["木栅" if main.terrain.lighthouse else "城门",
+			ceili(maxf(0.0, main.gate_hp)), int(main.params.structures.gate_hp)]
 		spell_button.text = "%s  [G]  ·  %d/%d 次  ·  %s 冥火" % ["狂化" if name == "frenzy" else "虚弱", left,
 			int(main.params.spell.charges), cost_text(float(main.params.spell[name].cost))]
 		match command:
@@ -624,8 +625,10 @@ func refresh_hud() -> void:
 	end_panel.visible = main.outcome != main.Outcome.ACTIVE
 	if main.won:
 		result_label.text = "胜利\n%s" % ("主堡攻占 · 登船 %d" % main.escaped if main.retreat_started else "守军全歼")
+		if main.terrain.lighthouse:
+			result_label.text = "胜利\n岬顶已攻占"
 	elif main.finished:
-		result_label.text = "攻城失败\n破晓已至"
+		result_label.text = "攻城失败\n%s" % ("冥火耗尽" if main.loss_reason == "fire_exhausted" else "破晓已至")
 	escape_button.visible = main.presentation == main.Presentation.RETREAT
 
 func map_label(font_size: int) -> Label:
@@ -663,12 +666,16 @@ func refresh_world_markers() -> void:
 			occupied.append(control.get_global_rect())
 	var gate: Array = main.params.map.gate_rect
 	var gate_center := Vector3(gate[0] + gate[2] * 0.5, 0, gate[1] + gate[3] * 0.5)
-	place_map_label(gate_marker, ground(gate_center) + Vector3.UP * 2.5, 1.0, occupied)
-	for id in OVERVIEW_ZONES:
+	if main.terrain.lighthouse:
+		gate_marker.hide()
+	else:
+		place_map_label(gate_marker, ground(gate_center) + Vector3.UP * 2.5, 1.0, occupied)
+	var overview := ["keep", "switchback", "eagle", "oil", "cove", "coast"] if main.terrain.lighthouse else OVERVIEW_ZONES
+	for id in overview:
 		if zone_markers.has(id):
 			place_zone_label(id, zoom, 1.0, occupied)
 	for id in observer.ids:
-		if id not in OVERVIEW_ZONES:
+		if id not in overview:
 			place_zone_label(id, zoom, secondary_opacity, occupied)
 	for marker in reinforcement_markers.values():
 		marker.hide()
@@ -699,6 +706,17 @@ func place_zone_label(id: String, zoom: float, opacity: float, occupied: Array[R
 	var marker: Label = zone_markers[id]
 	var alert: Dictionary = observer.latest.get(id, {})
 	var caption: String = observer.labels[id]
+	if main.terrain.lighthouse:
+		var state: Dictionary = main.zones[id]
+		if state.progress > 0.0 or state.retake > 0.0:
+			var capture_cfg: Dictionary = main.params.capture
+			var taking: bool = state.progress > 0.0
+			var ratio: float = state.progress / capture_cfg.seconds if taking else state.retake / capture_cfg.defender_seconds
+			caption += "\n%s %d%%" % ["攻占" if taking else "夺回", floori(ratio * 100.0)]
+		if id == "switchback":
+			caption += "\n已破坏" if main.terrain.gate_broken else "\n耐久 %d / %d" % [ceili(main.gate_hp), int(main.params.structures.gate_hp)]
+		if id == "oil" and main.beam_fade_started >= 0.0:
+			caption += "\n灯塔已熄灭" if main.beam_strength <= 0.0 else "\n灯火 %d%%" % ceili(main.beam_strength * 100.0)
 	if zoom >= 0.42:
 		var count: Array = observer.counts[id]
 		caption += "\n%s · 亡%d / 守%d" % [observer.zone_status(id), count[0], count[1]]

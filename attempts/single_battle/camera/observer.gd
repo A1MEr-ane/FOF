@@ -67,7 +67,8 @@ func poll() -> void:
 				rect = world.phase_b.walls[id].rect
 			var center := Vector3(float(rect[0]) + float(rect[2]) * 0.5, 0, float(rect[1]) + float(rect[3]) * 0.5)
 			var zone: String = world.terrain.zone_at(center - Vector3.BACK * 0.75)
-			add_alert(zone, "breach", "城门告破" if id == "gate" else "城墙告破", e.time)
+			var message := "城墙告破" if id != "gate" else ("木栅告破" if world.terrain.lighthouse else "城门告破")
+			add_alert(zone, "breach", message, e.time)
 	for id in ids:
 		for field in ["captures", "losses"]:
 			var history: Array = world.zones[id][field]

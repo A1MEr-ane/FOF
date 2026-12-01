@@ -1,6 +1,7 @@
 extends SceneTree
 ## godot --path . --disable-vsync --script res://attempts/single_battle/tests/full_map_benchmark.gd
 ## godot --headless --path . --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --cpu
+## godot --path . --disable-vsync --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --map=lighthouse
 
 const Battle := preload("res://attempts/single_battle/main.tscn")
 const Assets := preload("res://attempts/single_battle/battle_assets.gd")
@@ -26,15 +27,22 @@ func run() -> void:
 	root.size = Vector2i(1280, 720)
 	var world = Battle.instantiate()
 	root.add_child(world)
-	if world.params.is_empty() or world.params.view.get("terrain_scene") != Assets.TERRAIN_SCENE:
-		printerr("T100 FPS requires the default full map")
+	var lighthouse := OS.get_cmdline_user_args().has("--map=lighthouse")
+	if world.params.is_empty() or (not world.terrain.lighthouse if lighthouse else world.params.view.get("terrain_scene") != Assets.TERRAIN_SCENE):
+		printerr("T100 FPS requires a full map (Grey Tide or --map=lighthouse)")
 		quit(2)
 		return
-	if not cpu and (world.view == null or world.view.field.grey_tide == null):
-		printerr("T100 FPS requires the default full map")
+	if not cpu and (world.view == null or (world.view.field.ground_mesh == null if lighthouse else world.view.field.grey_tide == null)):
+		printerr("T100 FPS requires the rendered full map")
 		quit(2)
 		return
 	var points: PackedVector3Array = world.terrain.deployment_area("ghost").cells.duplicate()
+	if lighthouse:
+		var land := PackedVector3Array()
+		for point in points:
+			if world.terrain.is_walkable_at(point):
+				land.append(point)
+		points = land
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	var needed: int = UNIT_COUNT - world.units.size()

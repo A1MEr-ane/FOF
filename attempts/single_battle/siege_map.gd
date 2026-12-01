@@ -37,6 +37,10 @@ var ramp_ids := PackedInt32Array()
 var ramps: Array = []
 var level_height := 0.0
 var climb_cost := 0.0
+var climb_multiplier := 1.0
+var lighthouse := false
+var water_next := PackedInt32Array()
+var cliff_feet := {}
 var cave_a: int
 var cave_b: int
 var cave_cost: float
@@ -77,6 +81,7 @@ var parapet_sight := PackedByteArray()
 
 func setup(params: Dictionary) -> void:
 	cfg = params.map
+	lighthouse = cfg.has("lighthouse")
 	width = int(cfg.width)
 	depth = int(cfg.depth)
 	base_height = float(cfg.base_height)
@@ -129,6 +134,7 @@ func setup(params: Dictionary) -> void:
 	cave_end = point(cave_b)
 	adjacency.resize(land.size())
 	climb_edges.resize(land.size())
+	var climb_path: Array = cfg.get("elevation", {}).get("climb_rect", [])
 	for i in land.size():
 		if land[i] == 0:
 			continue
@@ -142,10 +148,14 @@ func setup(params: Dictionary) -> void:
 			var j := index(q)
 			if joined(t, q):
 				edges.append(j)
-			elif ramp_ids[i] < 0 and ramp_ids[j] < 0 and absi(int(levels[i]) - int(levels[j])) == 1:
+			elif (ramp_ids[i] < 0 and ramp_ids[j] < 0 and absi(int(levels[i]) - int(levels[j])) == 1
+					and (climb_path.is_empty() or (in_rect(point(i), climb_path) and in_rect(point(j), climb_path)))):
 				cliffs.append(j)
 		adjacency[i] = edges
 		climb_edges[i] = cliffs
+	if lighthouse:
+		build_cliff_feet(float(cfg.lighthouse.blind_distance))
+		build_water_routes()
 	refresh_mounted_cells()
 	var openings := rect_cells(cfg.gate_rect) + rect_cells(cfg.weak_rect)
 	for wall in params.phase_b.get("breakable_walls", []):
@@ -175,7 +185,8 @@ func setup_elevation(params: Dictionary) -> void:
 	if not cfg.has("elevation") or not params.has("elevation"):
 		return
 	level_height = float(params.elevation.level_height)
-	climb_cost = float(params.elevation.climb_seconds_per_level) * float(params.units.assassin.speed)
+	climb_multiplier = float(cfg.elevation.get("climb_multiplier", 1.0))
+	climb_cost = float(params.elevation.climb_seconds_per_level) * float(params.units.assassin.speed) * climb_multiplier
 	top_height = float(cfg.base_height) + level_height * 2.0
 	for rect in cfg.elevation.get("land_rects", []):
 		for t in rect_cells(rect):
@@ -186,6 +197,7 @@ func setup_elevation(params: Dictionary) -> void:
 	for terrace: Dictionary in cfg.elevation.terraces:
 		for t in rect_cells(terrace.rect):
 			levels[index(t)] = int(terrace.level)
+			top_height = maxf(top_height, base_height + levels[index(t)] * level_height)
 	ramps = cfg.elevation.ramps
 	for id in ramps.size():
 		for t in rect_cells(ramps[id].rect):
@@ -214,11 +226,76 @@ func joined(a: Vector2i, b: Vector2i) -> bool:
 	return (is_equal_approx(height_in_tile(a, mid - half_edge), height_in_tile(b, mid - half_edge))
 		and is_equal_approx(height_in_tile(a, mid + half_edge), height_in_tile(b, mid + half_edge)))
 
+func build_cliff_feet(radius: float) -> void:
+	var reach := ceili(radius)
+	for i in land.size():
+		if land[i] == 0:
+			continue
+		var t := Vector2i(i % width, i / width)
+		for delta: Vector2i in DIRS:
+			var other := t + delta
+			if not in_bounds(other):
+				continue
+			var middle := point(i) + Vector3(delta.x, 0, delta.y) * 0.5
+			var higher := height_in_tile(t, middle)
+			var lower := height_in_tile(other, middle) if land[index(other)] != 0 else base_height
+			if higher - lower < level_height * 0.5:
+				continue
+			var side := Vector2(delta.y, -delta.x) * 0.5
+			var center := Vector2(middle.x, middle.z)
+			var edge := [center - side, center + side, higher]
+			for z in range(maxi(0, other.y - reach), mini(depth, other.y + reach + 1)):
+				for x in range(maxi(0, other.x - reach), mini(width, other.x + reach + 1)):
+					var cell := z * width + x
+					if height_at(point(cell)) + 0.01 < higher:
+						if not cliff_feet.has(cell):
+							cliff_feet[cell] = []
+						cliff_feet[cell].append(edge)
+
+func at_cliff_foot(p: Vector3) -> bool:
+	var t := tile(p)
+	if not in_bounds(t):
+		return false
+	var xy := Vector2(p.x, p.z)
+	var radius_sq := float(cfg.lighthouse.blind_distance) ** 2
+	for edge: Array in cliff_feet.get(index(t), []):
+		if height_at(p) + 0.01 < float(edge[2]) and xy.distance_squared_to(
+				Geometry2D.get_closest_point_to_segment(xy, edge[0], edge[1])) <= radius_sq:
+			return true
+	return false
+
+func build_water_routes() -> void:
+	water_next.resize(land.size())
+	water_next.fill(-1)
+	var frontier := PackedInt32Array()
+	for i in land.size():
+		if walkable_cells[i] != 0 and levels[i] == 0 and ramp_ids[i] < 0:
+			frontier.append(i)
+	var cursor := 0
+	while cursor < frontier.size():
+		var i := frontier[cursor]
+		cursor += 1
+		var t := Vector2i(i % width, i / width)
+		for delta: Vector2i in DIRS:
+			var q := t + delta
+			if not in_bounds(q):
+				continue
+			var j := index(q)
+			if land[j] == 0 and water_next[j] < 0:
+				water_next[j] = i
+				frontier.append(j)
+
+func water_landing_step(p: Vector3) -> Vector3:
+	var t := tile(p)
+	if in_bounds(t) and water_next[index(t)] >= 0:
+		return point(water_next[index(t)])
+	return p
+
 func battle_reachable(p: Vector3) -> bool:
 	return is_walkable_at(p) and battle_cells.has(index(tile(p)))
 
 func inside_city(p: Vector3) -> bool:
-	if not cfg.has("cliff_rects"):
+	if not lighthouse and not cfg.has("cliff_rects"):
 		return zone_at(p) in ["plaza", "keep"]
 	var t := tile(p)
 	return in_bounds(t) and city_cells[index(t)] == 2
@@ -247,6 +324,9 @@ func permits_deployment(p: Vector3, area: DeploymentArea) -> bool:
 	return p.is_finite() and deployment_surface_allowed(p, area) and area.region_at(p) < 0
 
 func deployment_surface_allowed(p: Vector3, area: DeploymentArea) -> bool:
+	if lighthouse and not is_land_at(p):
+		var t := tile(p)
+		return area.allow_water and in_bounds(t) and water_next[index(t)] >= 0
 	return is_walkable_at(p) if is_land_at(p) else area.allow_water
 
 func deployment_region_at(p: Vector3, kind := "ghost") -> int:
@@ -311,6 +391,8 @@ func setup_deployment(params: Dictionary, openings: Array) -> PackedByteArray:
 	var city := walls.duplicate()
 	var frontier := PackedInt32Array()
 	for zone: Dictionary in cfg.zones:
+		if lighthouse:
+			break
 		if zone.id not in ["plaza", "keep"]:
 			continue
 		var start := tile(vec(zone.center))
@@ -329,6 +411,10 @@ func setup_deployment(params: Dictionary, openings: Array) -> PackedByteArray:
 				frontier.append(index(q))
 		cursor += 1
 
+	if lighthouse:
+		for i in land.size():
+			if land[i] != 0 and height_at(point(i)) > base_height:
+				city[i] = 2
 	for z in depth:
 		var x := 0
 		while x < width:
@@ -678,7 +764,9 @@ func refresh_clearance() -> void:
 func line_clear(a: Vector3, b: Vector3, mounted := false, ranged := false, avoid_edges := false) -> bool:
 	var here := tile(a)
 	var goal := tile(b)
-	if not walkable(goal) or (here != goal and not walkable(here)):
+	if not walkable(goal) and not (lighthouse and ranged and in_bounds(goal) and land[index(goal)] == 0):
+		return false
+	if here != goal and not walkable(here):
 		return false
 	if avoid_edges and clear_cells[index(goal)] == 0:
 		return false

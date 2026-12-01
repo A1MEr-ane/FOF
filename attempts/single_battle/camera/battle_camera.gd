@@ -13,6 +13,8 @@ var feedback_camera: Camera3D
 func setup(map, config: Dictionary) -> void:
 	map_size = Vector2(map.width, map.depth)
 	top_height = maxf(map.top_height + 3.2, float(map.cfg.get("cliff_height", 0.0)))
+	if map.lighthouse:
+		top_height = map.top_height + float(map.cfg.lighthouse.tower_height) + 1.0
 	distance = float(config.camera_distance)
 	closest_size = 1080.0 * float(config.sprite_heights.ghost) / float(config.closest_unit_pixels_at_1080p)
 	projection = PROJECTION_ORTHOGONAL
