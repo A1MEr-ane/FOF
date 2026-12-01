@@ -12,7 +12,7 @@ const DEPLOYMENT_FLASH_SECONDS := 0.4
 const DEPLOYMENT_MASK_SCALE := 16
 const DEPLOYMENT_HINT_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_mul, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
 
 uniform sampler2D allowed_mask : filter_linear_mipmap, repeat_disable;
 uniform vec2 mask_size;
@@ -38,8 +38,8 @@ void fragment() {
 	float neighborhood = textureLod(allowed_mask, uv, edge_lod).r;
 	float edge = smoothstep(0.0, 0.45, 1.0 - neighborhood);
 	float weight = strength * coverage * mix(fill_alpha, edge_alpha, edge);
-	ALBEDO = mix(vec3(1.0), tint.rgb, weight);
-	ALPHA = 1.0;
+	ALBEDO = tint.rgb;
+	ALPHA = clamp(weight, 0.0, 1.0);
 }
 """
 const SHORE_REACH := 3.0
