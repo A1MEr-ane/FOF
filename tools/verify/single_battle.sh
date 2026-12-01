@@ -93,6 +93,11 @@ with tempfile.TemporaryDirectory(prefix='single-battle-') as directory:
         print(b'\n'.join(lighthouse_view).decode(errors='replace'), file=sys.stderr)
         sys.exit('SINGLE BATTLE FAIL: Lighthouse presentation checks failed')
     print('T125 PRESENTATION: 17 checks, 0 failures')
+    graybox_view = run(logs, 'lighthouse-graybox', '--script',
+                       'res://attempts/single_battle/tests/t125_presentation.gd', '--', '--map=lighthouse', '--graybox')
+    if b'T126 MAP: art and lamp alignment' not in lighthouse_view or b'T126 MAP: graybox' not in graybox_view:
+        sys.exit('SINGLE BATTLE FAIL: Lighthouse art and graybox checks failed')
+    print('T126 MAP: art and lamp alignment, graybox retained')
 
     water = run(logs, 'water-profile', '--script', 'res://attempts/single_battle/tests/presentation.gd',
                 '--', legacy, '--test-water-deploy', '--params=res://attempts/single_battle/tests/water_deploy_profile.json')

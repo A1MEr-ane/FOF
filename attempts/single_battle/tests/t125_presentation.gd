@@ -17,6 +17,27 @@ func run() -> void:
 	world.view = view
 	world.add_child(view)
 	view.setup(world)
+	if not world.terrain.lighthouse or (view.field.lighthouse_art != null) == world.args.has("graybox"):
+		printerr("T126 FAIL 灯塔地图与 --graybox 模式不匹配")
+		quit(1)
+		return
+	if view.field.lighthouse_art != null and not check_art(view):
+		printerr("T126 FAIL 美术地面、坡道站位或灯室接入不正确")
+		quit(1)
+		return
+	print("T126 MAP: " + ("graybox" if world.args.has("graybox") else "art and lamp alignment"))
 	var showcase := Showcase.new()
 	view.add_child(showcase)
 	await showcase.run(view)
+
+
+func check_art(view: View) -> bool:
+	var field := view.field
+	var land = field.lighthouse_art.land
+	var lamp = field.lamp
+	var steps := Vector3(64.24, 0, 45.5)
+	var height: float = view.main.terrain.height_at(steps)
+	return field.ground_mesh == land.ground and field.water_mesh == land.water \
+		and field.walking_surface(steps).y > height and field.walking_surface(steps).y < height + 0.22 \
+		and lamp.lamp.is_equal_approx(field.lighthouse_art.settlement.lamp_position) \
+		and lamp.sweep_materials == [land.ground_material, land.water_material] and lamp.oil_smoke.size() == 2

@@ -183,7 +183,7 @@ func setup(world) -> void:
 			if main.bot != null:
 				main.bot.next_deploy = 1.0
 		screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path(default_dir)))
-		if capture_preset in ["t115", "t118", "t120", "t121", "t124", "t125"]:
+		if capture_preset in ["t115", "t118", "t120", "t121", "t124", "t125", "t126"]:
 			main.set_process(false)
 			screenshot_dir = str(main.args.get("out", ProjectSettings.globalize_path("res://shots/" + capture_preset)))
 			var driver = load("res://attempts/single_battle/tests/" + capture_preset + "_capture.gd").new()
