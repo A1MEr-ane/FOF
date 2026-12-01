@@ -2,6 +2,7 @@ extends RefCounted
 
 const MeshBatch := preload("geometry.gd")
 const ArtTerrain := preload("terrain.gd")
+const Batches := preload("placement_batches.gd")
 const Occlusion := preload("../../camera/building_occlusion.gd")
 
 const POSTS := Color("#805b47")
@@ -13,9 +14,14 @@ const IVORY := Color("#b9b1a3")
 const FLAME := Color("#ffb657")
 const FLAME_CORE := Color("#ffdc93")
 const ROOFS := [Color("#9f4e48"), Color("#ad6947")]
+const BARREL := "木桶实例"
+const FENCE := "篱笆木料实例"
+const EAVE := 0.23
+const ROOF_THICKNESS := 0.21
 
 var land: ArtTerrain
 var parent: Node3D
+var placements: Batches
 var opaque := ShaderMaterial.new()
 var props := MeshBatch.new()
 var flags := MeshBatch.new()
@@ -28,9 +34,10 @@ var gate: MeshInstance3D
 var boat: Node3D
 
 
-func _init(root: Node3D, terrain: ArtTerrain, settings: Dictionary) -> void:
+func _init(root: Node3D, terrain: ArtTerrain, settings: Dictionary, batches: Batches) -> void:
 	parent = root
 	land = terrain
+	placements = batches
 	rng.seed = 126042
 	opaque.shader = MeshBatch.OPAQUE
 	for material in [lamp_material, flag_material]:
@@ -42,21 +49,27 @@ func _init(root: Node3D, terrain: ArtTerrain, settings: Dictionary) -> void:
 
 
 func build(cfg: Dictionary) -> void:
+	placements.register(BARREL, barrel_mesh().surface(opaque))
+	var fence := MeshBatch.new()
+	fence.box(Vector3.ZERO, Vector3.ONE, Color.WHITE)
+	placements.register(FENCE, fence.surface(opaque))
 	var footprints: Array = cfg.building_rects
 	var lighthouse: Dictionary = cfg.lighthouse
 	build_tower(MeshBatch.rect(lighthouse.tower_rect), MeshBatch.rect(lighthouse.gallery_rect),
 		float(lighthouse.tower_height))
-	build_house(MeshBatch.rect(footprints[1]), "守灯人小屋", ROOFS[0], IVORY, 1.19)
-	build_house(MeshBatch.rect(footprints[2]), "油库", ROOFS[1], STONE.lightened(0.12), 1.48)
+	build_house(MeshBatch.rect(footprints[1]), "守灯人小屋", ROOFS[0], IVORY, 1.92)
+	build_house(MeshBatch.rect(footprints[2]), "油库", ROOFS[1], STONE.lightened(0.12), 2.12)
 	var oil := MeshBatch.rect(footprints[2])
 	for i in 5:
 		var p := oil.position + Vector2(-0.42 - float(i % 2) * 0.44, 1.18 + i / 2 * 0.48)
 		barrel(land.foot(p), 0.25, 0.56)
 	oil_smoke_origin = land.foot(oil.position + Vector2(-0.64, 1.73)) + Vector3.UP * 0.65
 	for i in 4:
-		build_house(MeshBatch.rect(footprints[3 + i]), "渔屋 %d" % (i + 1), ROOFS[i % ROOFS.size()], IVORY.darkened(0.16), 1.45)
-	build_house(MeshBatch.rect(footprints[7]), "驻屯所", ROOFS[1], STONE, 1.86, true)
-	build_house(MeshBatch.rect(footprints[8]), "西滩船屋", ROOFS[0], POSTS, 1.31, false, true)
+		var wall := IVORY.darkened(0.08 + 0.045 * i)
+		build_house(MeshBatch.rect(footprints[3 + i]), "渔屋 %d" % (i + 1),
+			ROOFS[i % ROOFS.size()].lightened(0.03 * (i / 2)), wall, 2.04 + 0.12 * (i % 3))
+	build_house(MeshBatch.rect(footprints[7]), "驻屯所", ROOFS[1], STONE, 2.65, true)
+	build_house(MeshBatch.rect(footprints[8]), "西滩船屋", ROOFS[0], POSTS, 1.88, false, true)
 	for platform: Array in lighthouse.archer_platforms:
 		build_platform(MeshBatch.rect(platform))
 	build_yard(MeshBatch.rect(cfg.keep_courtyard))
@@ -83,21 +96,21 @@ func build_tower(rect: Rect2, gallery: Rect2, height: float) -> void:
 	var red := Color("#a44b50")
 	var white := Color("#d3c9b7")
 	var shaft := height - 1.08
-	var levels := [0.0, 0.38, 0.69, shaft * 0.34, shaft * 0.64, shaft]
-	var radii := [radius, radius, radius * 0.90, radius * 0.81, radius * 0.72, radius * 0.61]
-	var shades := [stone.darkened(0.15), stone, white, red, white]
+	var levels := [-0.04, 0.48, 0.67, 0.92, shaft * 0.34, shaft * 0.64, shaft]
+	var radii := [radius, radius, radius * 0.96, radius * 0.90, radius * 0.83, radius * 0.73, radius * 0.61]
+	var shades := [stone.darkened(0.15), stone, stone.lightened(0.12), white, red, white]
 	var rings := []
 	for i in radii.size():
 		rings.append(MeshBatch.ring(16, Vector2.ONE * float(radii[i])))
 	batch.form(foot, Basis.IDENTITY, rings, levels, shades, white)
-	for row in 2:
-		var y := 0.07 + row * 0.243
+	for row in 3:
+		var y := 0.09 + row * 0.20
 		for i in 16:
 			var angle := (i + (0.5 if row % 2 else 0.0)) * TAU / 16.0
 			var out := Vector3(cos(angle), 0, sin(angle))
 			var axes := Basis(Vector3.UP, PI * 0.5 - angle)
-			var p := foot + out * (radius - 0.026 - maxf(0.0, y - 0.37) * 0.25) + Vector3.UP * y
-			batch.box(p, Vector3(0.76, 0.215, 0.14), stone.lightened(rng.randf_range(-0.10, 0.13)), axes)
+			var p := foot + out * (radius - 0.039) + Vector3.UP * y
+			batch.box(p, Vector3(0.74, 0.177, 0.14), stone.lightened(0.12 * sin(i * 2.67 + row * 0.78)), axes)
 	var balcony := foot + Vector3.UP * (height - 1.16)
 	batch.cylinder(balcony - Vector3.UP * 0.24, radius * 0.66, radius * 0.94, 0.23, stone, 16)
 	batch.cylinder(balcony - Vector3.UP * 0.02, radius * 0.96, radius * 0.96, 0.13, IRON.lightened(0.16), 16)
@@ -147,12 +160,16 @@ func build_tower(rect: Rect2, gallery: Rect2, height: float) -> void:
 	for edge: float in [gallery.position.x + 0.08, gallery.end.x - 0.08]:
 		rail(batch, Vector3(edge, south, gallery.position.y + 0.05), Vector3(edge, south, gallery.end.y - 0.10), 0.57)
 	build_gallery_steps(batch, lift)
-	var doorway := foot + Vector3(0, 0, radius * 0.87)
-	door(batch, doorway, 0.61, 1.07)
-	pane(batch, foot + Vector3(0, shaft * 0.79, radius * 0.68), Vector3.BACK, 0.23, 0.41)
-	pane(batch, foot + Vector3(-radius * 0.83, shaft * 0.32, 0.04), Vector3.LEFT, 0.22, 0.40)
+	var porch := foot + Vector3(0, -0.02, radius * 0.91)
+	batch.bevel(porch, Vector3(1.05, 1.57, 0.52), stone, 0.08)
+	var doorway := porch + Vector3(0, 0.03, 0.25)
+	door(batch, doorway, 0.73, 1.36)
+	pane(batch, foot + Vector3(0, shaft * 0.79, radius * 0.69), Vector3.BACK, 0.28, 0.49)
+	pane(batch, foot + Vector3(-radius * 0.84, shaft * 0.32, 0.04), Vector3.LEFT, 0.28, 0.46)
 	attach_occluder(batch, "条纹灯塔与弓手回廊", [
-		AABB(foot - Vector3(radius * 0.76, 0, radius * 0.76), Vector3(radius * 1.52, height + 1.2, radius * 1.52)),
+		AABB(foot - Vector3(radius * 0.90, 0, radius * 0.90), Vector3(radius * 1.80, shaft * 0.34, radius * 1.80)),
+		AABB(foot + Vector3(-radius * 0.73, shaft * 0.34, -radius * 0.73),
+			Vector3(radius * 1.46, height + 1.2 - shaft * 0.34, radius * 1.46)),
 		AABB(Vector3(gallery.position.x, south - 0.25, gallery.position.y), Vector3(gallery.size.x, 0.25, gallery.size.y))])
 	land.stamp_light(doorway + Vector3.BACK * 0.5, 2.35, 0.37)
 
@@ -179,85 +196,120 @@ func build_house(rect: Rect2, label: String, tiles: Color, wall: Color, height: 
 		barracks := false, boathouse := false) -> void:
 	var batch := MeshBatch.new()
 	var at := land.foot(rect.get_center())
-	var span := rect.size
-	var front := at.z + span.y * 0.5 - 0.065
-	var back := at.z - span.y * 0.5 + 0.074
-	var left := at.x - span.x * 0.5 + 0.069
-	var right := at.x + span.x * 0.5 - 0.069
+	var span := rect.size - Vector2.ONE * 0.07
+	var left := at.x - span.x * 0.5
+	var right := at.x + span.x * 0.5
+	var front := at.z + span.y * 0.5
+	var back := at.z - span.y * 0.5
 	var front_ground := Vector3(at.x, at.y, front)
 	if boathouse:
 		for x in [left + 0.11, right - 0.11]:
-			batch.box(Vector3(x, at.y + height * 0.5, at.z), Vector3(0.24, height, span.y - 0.18), wall)
-		batch.box(Vector3(at.x, at.y + height * 0.5, back), Vector3(span.x - 0.18, height, 0.16), DARK_WOOD)
-		batch.box(front_ground + Vector3.UP * (height - 0.09), Vector3(span.x - 0.04, 0.23, 0.22), POSTS)
+			batch.box(Vector3(x, at.y + height * 0.5, at.z), Vector3(0.24, height, span.y), wall)
+		batch.box(Vector3(at.x, at.y + height * 0.5, back + 0.08), Vector3(span.x, height, 0.16), DARK_WOOD)
+		batch.box(front_ground + Vector3.UP * (height - 0.12), Vector3(span.x, 0.24, 0.22), POSTS)
 		hull(batch, at + Vector3.UP * 0.06, 1.48, 0.84, false, 0.0)
 	else:
-		batch.box(at + Vector3.UP * 0.11, Vector3(span.x - 0.064, 0.22, span.y - 0.064), STONE.darkened(0.25))
-		batch.box(at + Vector3.UP * ((height + 0.18) * 0.5), Vector3(span.x - 0.16, height - 0.18, span.y - 0.13), wall)
-		for row in range(2 if wall == STONE or label == "油库" else 1):
-			for i in ceili(span.x * 2.4):
-				var f := (i + (0.50 if row % 2 else 0.25)) / ceili(span.x * 2.4)
-				var p := Vector3(lerpf(left + 0.11, right - 0.11, f), at.y + 0.14 + row * 0.24, front + 0.025)
-				batch.box(p, Vector3(0.24, 0.12, 0.055), STONE.lightened(rng.randf_range(-0.14, 0.15)))
+		batch.box(at + Vector3.UP * 0.12, Vector3(span.x + 0.05, 0.30, span.y + 0.05), STONE.darkened(0.25))
+		batch.box(at + Vector3.UP * ((height + 0.26) * 0.5), Vector3(span.x, height - 0.26, span.y), wall)
+		for side: Vector3 in [Vector3.BACK, Vector3.FORWARD, Vector3.LEFT, Vector3.RIGHT]:
+			var across := Vector3.UP.cross(side)
+			var width := absf(across.x) * span.x + absf(across.z) * span.y
+			var depth := absf(side.x) * span.x + absf(side.z) * span.y
+			var base := at + side * (depth * 0.5 + 0.028)
+			var count := ceili(width / 0.41)
+			var stride := width / count
+			var axes := Basis(across, Vector3.UP, side)
+			for i in count:
+				var p := base + across * ((i + 0.5) * stride - width * 0.5)
+				var tint := STONE.lightened(0.13 * sin(p.x * 2.05 + p.z * 1.26))
+				batch.box(p + Vector3.UP * 0.153, Vector3(stride - 0.025, 0.23, 0.086), tint, axes)
+			batch.box(base + Vector3.UP * 0.32, Vector3(width + 0.05, 0.091, 0.093), POSTS, axes)
 		var door_x := 0.0 if barracks else span.x * 0.17
-		door(batch, front_ground + Vector3.RIGHT * door_x, 0.90 if barracks else 0.57, height * 0.77)
-		var front_window := front_ground + Vector3(-span.x * 0.25, height * 0.60, 0)
-		pane(batch, front_window, Vector3.BACK, 0.64 if barracks else 0.51, 0.39)
+		door(batch, front_ground + Vector3.RIGHT * door_x, 0.98 if barracks else 0.65, height * 0.67)
+		var front_window := front_ground + Vector3(-span.x * 0.26, height * 0.59, 0)
+		pane(batch, front_window, Vector3.BACK, 0.81 if barracks else 0.59, 0.54)
 		if barracks:
-			pane(batch, front_ground + Vector3(span.x * 0.28, height * 0.60, 0), Vector3.BACK, 0.64, 0.39)
-			pennant(batch, front_ground + Vector3(0, height * 0.97, 0.17), 0.61, 0.94)
-		pane(batch, Vector3(left - 0.019, at.y + height * 0.59, at.z + span.y * 0.11),
-			Vector3.LEFT, 0.42, 0.36)
+			pane(batch, front_ground + Vector3(span.x * 0.28, height * 0.59, 0), Vector3.BACK, 0.81, 0.54)
+			pennant(batch, front_ground + Vector3(0, height * 0.98, 0.17), 0.65, 0.93)
+		pane(batch, Vector3(left, at.y + height * 0.60, at.z + span.y * 0.13), Vector3.LEFT, 0.49, 0.52)
+		pane(batch, Vector3(right, at.y + height * 0.60, at.z - span.y * 0.13), Vector3.RIGHT, 0.49, 0.52)
+		pane(batch, Vector3(at.x - span.x * 0.17, at.y + height * 0.60, back), Vector3.FORWARD, 0.53, 0.49)
 	for x in [left, right]:
 		for z in [front, back]:
 			var post := Vector3(x, at.y, z)
-			batch.timber(post + Vector3.UP * 0.12, post + Vector3.UP * (height + 0.04), 0.15, POSTS)
+			batch.timber(post + Vector3.UP * 0.13, post + Vector3.UP * (height + 0.04), 0.19, POSTS)
+			batch.box(post + Vector3.UP * 0.17, Vector3(0.29, 0.34, 0.29), STONE.darkened(0.08))
+	batch.timber(Vector3(left, at.y + height - 0.10, front + 0.034),
+		Vector3(right, at.y + height - 0.10, front + 0.034), 0.17, POSTS)
+	var rise := 1.42 if barracks else (1.24 if boathouse else span.y * 0.32 + 0.11)
+	roof(batch, at + Vector3.UP * height, span, rise, tiles, wall, boathouse)
 	if not boathouse:
-		batch.timber(Vector3(left, at.y + 0.28, front + 0.036), Vector3(right, at.y + 0.28, front + 0.036), 0.082, POSTS)
-		batch.timber(Vector3(left, at.y + height - 0.07, front + 0.04),
-			Vector3(right, at.y + height - 0.07, front + 0.04), 0.14, POSTS)
-	var rise := 1.06 if barracks else 0.68
-	roof(batch, at + Vector3.UP * height, span + Vector2(0.16, 0.18), rise, tiles, wall)
-	if not boathouse:
-		var chimney := at + Vector3(span.x * 0.32, height + rise - 0.39, -span.y * 0.19)
-		batch.box(chimney + Vector3.UP * 0.31, Vector3(0.35, 0.62, 0.35), STONE)
-		batch.box(chimney + Vector3.UP * 0.62, Vector3(0.44, 0.15, 0.44), STONE.lightened(0.19))
-		batch.box(chimney + Vector3.UP * 0.701, Vector3(0.23, 0.018, 0.23), DARK_WOOD)
+		var chimney := at + Vector3(span.x * 0.28, height + rise * 0.36, -span.y * 0.20)
+		batch.box(chimney + Vector3.UP * 0.46, Vector3(0.43, 0.92, 0.43), STONE)
+		batch.box(chimney + Vector3.UP * 0.89, Vector3(0.55, 0.17, 0.55), STONE.lightened(0.19))
+		batch.box(chimney + Vector3.UP * 0.982, Vector3(0.29, 0.02, 0.29), DARK_WOOD)
 	if label == "油库":
-		put_lantern(front_ground + Vector3(1.15, 0, 0.41), 1.29)
+		put_lantern(front_ground + Vector3(1.15, 0, 0.41), 1.49)
 	if boathouse:
-		for x in [-1.16, 1.16]:
-			put_lantern(front_ground + Vector3(float(x), 0, 0.22), 1.17, false)
-	land.stamp_light(front_ground + Vector3.BACK * 0.48, 2.85 if barracks else 1.95, 0.52 if boathouse else 0.39)
-	attach_occluder(batch, label, [AABB(Vector3(left, at.y, back), Vector3(right - left, height + rise, front - back))])
+		for x in [-1.20, 1.20]:
+			put_lantern(front_ground + Vector3(float(x), 0, 0.16), 1.34, false)
+	land.stamp_light(front_ground + Vector3.BACK * 0.48, 2.85 if barracks else 2.26, 0.57 if boathouse else 0.50)
+
+	var eaves := rect.grow(EAVE)
+	var ridge := eaves.grow_individual(rise * -0.32, 0.0, rise * -0.32, 0.0) if boathouse \
+		else eaves.grow_individual(0.0, rise * -0.32, 0.0, rise * -0.32)
+	attach_occluder(batch, label, [
+		AABB(Vector3(left - 0.09, at.y, back - 0.09), Vector3(span.x + 0.18, height, span.y + 0.18)),
+		AABB(Vector3(eaves.position.x, at.y + height, eaves.position.y),
+			Vector3(eaves.size.x, rise * 0.34 + ROOF_THICKNESS, eaves.size.y)),
+		AABB(Vector3(ridge.position.x, at.y + height + rise * 0.34 + ROOF_THICKNESS, ridge.position.y),
+			Vector3(ridge.size.x, rise * 0.66, ridge.size.y)),
+	])
 
 
-func roof(batch: MeshBatch, at: Vector3, span: Vector2, rise: float, tiles: Color, wall: Color) -> void:
-	var half := span * 0.5
-	for end: float in [-1.0, 1.0]:
-		var eave := at + Vector3(end * (half.x - 0.09), 0, 0)
-		batch.face([eave + Vector3.FORWARD * (half.y - 0.09), eave + Vector3.BACK * (half.y - 0.09),
-			eave + Vector3.UP * rise], Vector3.RIGHT * end, wall.darkened(0.19))
+func roof(batch: MeshBatch, at: Vector3, span: Vector2, rise: float, tiles: Color,
+		wall: Color, turn: bool) -> void:
+	var along := Vector3.BACK if turn else Vector3.RIGHT
+	var slope := Vector3.RIGHT if turn else Vector3.BACK
+	var half_length := (span.y if turn else span.x) * 0.5
+	var half_depth := (span.x if turn else span.y) * 0.5
+	var end := along * (half_length + EAVE)
+	var peak := at + Vector3.UP * rise
+	for sign_value: float in [-1.0, 1.0]:
+		var gable := along * half_length * sign_value
+		var a := at + gable - slope * half_depth
+		var b := at + gable + slope * half_depth
+		var top := peak + gable
+		var lift := Vector3.UP * (rise * EAVE / (half_depth + EAVE))
+		batch.face([a, b, b + lift, top, a + lift], along * sign_value, wall.lightened(0.04))
+		batch.timber(a + lift, top, 0.10, POSTS)
+		batch.timber(b + lift, top, 0.10, POSTS)
+		if turn:
+			batch.timber((a + b) * 0.5, top, 0.13, POSTS)
+
 	for side: float in [-1.0, 1.0]:
-		var edge := at + Vector3(0, -0.02, side * half.y)
-		var peak := at + Vector3.UP * rise
-		var slope_normal := Vector3(0, half.y, side * rise).normalized()
-		batch.face([edge - Vector3.RIGHT * half.x, edge + Vector3.RIGHT * half.x, peak + Vector3.RIGHT * half.x,
-			peak - Vector3.RIGHT * half.x], slope_normal, tiles.darkened(0.35))
-		var courses := ceili(half.y * 3.6)
-		for row in courses:
-			var near := edge.lerp(peak, float(row) / courses) + slope_normal * 0.050
-			var far := edge.lerp(peak, float(row + 1) / courses) + slope_normal * 0.023
-			var color := tiles.lightened(0.057 * cos(row * 2.44))
-			var a := near - Vector3.RIGHT * half.x
-			var b := near + Vector3.RIGHT * half.x
-			var setback := far - near
-			batch.roof_course([a, b, b + setback, a + setback], slope_normal, color, row)
-			batch.face([a - slope_normal * 0.035, b - slope_normal * 0.035, b, a],
-				Vector3(0, -0.8, side), color.darkened(0.19))
-		batch.timber(edge - Vector3.RIGHT * (half.x + 0.025), edge + Vector3.RIGHT * (half.x + 0.025), 0.093, tiles.darkened(0.18))
-	batch.timber(at + Vector3(-half.x - 0.08, rise + 0.023, 0), at + Vector3(half.x + 0.08, rise + 0.023, 0),
-		0.15, tiles.lightened(0.14))
+		var outward := slope * side
+		var edge := at + outward * (half_depth + EAVE)
+		var normal := Vector3.UP * (half_depth + EAVE) + outward * rise
+		var finish := tiles.darkened(0.29)
+		batch.face([edge - end, edge + end, peak + end, peak - end], Vector3.DOWN, finish)
+		var previous := edge
+		var cuts := [0.0, 0.32, 0.68, 1.0]
+		for i in 3:
+			var low := edge.lerp(peak, cuts[i])
+			var high := edge.lerp(peak, cuts[i + 1])
+			var a := low + Vector3.UP * (ROOF_THICKNESS - 0.013 * i)
+			var b := high + Vector3.UP * (ROOF_THICKNESS - 0.065 - 0.013 * i)
+			var tone := tiles.lightened([0.075, -0.035, 0.038][i])
+			batch.face([a - end, a + end, b + end, b - end], normal, tone)
+			batch.face([previous - end, previous + end, a + end, a - end], outward, finish)
+			for sign_value: float in [-1.0, 1.0]:
+				var tip := end * sign_value
+				batch.face([low + tip, high + tip, b + tip, a + tip], along * sign_value, finish)
+			previous = b
+		batch.timber(edge - end, edge + end, 0.108, POSTS)
+	batch.timber(peak - end + Vector3.UP * (ROOF_THICKNESS - 0.09),
+		peak + end + Vector3.UP * (ROOF_THICKNESS - 0.09), 0.178, tiles.lightened(0.18))
 
 
 func door(batch: MeshBatch, p: Vector3, width: float, height: float) -> void:
@@ -313,41 +365,54 @@ func build_platform(rect: Rect2) -> void:
 
 
 func build_yard(rect: Rect2) -> void:
-	var y := land.foot(rect.get_center()).y
-	for side in 4:
-		var across := side % 2 == 0
-		var trace := Vector3.RIGHT if across else Vector3.BACK
-		var start := Vector3(rect.position.x, y, rect.position.y)
-		if side == 1:
-			start.x = rect.end.x
-		if side == 2:
-			start.z = rect.end.y
-		var count := ceili((rect.size.x if across else rect.size.y) / 1.44)
-		var stride := (rect.size.x if across else rect.size.y) / float(count)
-		for i in count + 1:
-			var p := start + trace * i * stride
-			# The switchback connects through an opening on the west fence.
-			if side == 3 and p.z > 17.2 and p.z < 19.9:
-				continue
-			var flagged := i % 3 == 1
-			var height := 1.15 if flagged else 0.57
-			props.box(p + Vector3.UP * (height * 0.5), Vector3(0.105, height, 0.105), OAK)
-			props.box(p + Vector3.UP * height, Vector3(0.135, 0.054, 0.135), POSTS)
-			if i < count and not (side == 3 and p.z + stride > 17.2 and p.z < 19.9):
-				for rail_y in [0.20, 0.43]:
-					var line := p + Vector3.UP * float(rail_y)
-					props.timber(line, line + trace * stride, 0.083, POSTS)
-			if flagged:
-				var a := p + Vector3.UP * 1.11
-				var b := a + trace * 0.65 - Vector3.UP * 0.045
-				flags.face([a, b, b - Vector3.UP * 0.43 + trace * 0.04, a - Vector3.UP * 0.37],
-					trace.cross(Vector3.UP), Color.WHITE)
-	for at: Vector2 in [Vector2(rect.position.x, 16.74), Vector2(rect.position.x, 19.92),
-			rect.end - Vector2(1.2, 0)]:
-		put_lantern(land.foot(at), 1.13, false)
+	# The runs stop at the switchback gate and on both sides of the forest road.
+	for run: PackedVector2Array in [
+		PackedVector2Array([
+			Vector2(0.01, 0.66), Vector2(0.03, 0.45), Vector2(0.10, 0.22),
+			Vector2(0.21, 0.11), Vector2(0.37, 0.05),
+		]),
+		PackedVector2Array([
+			Vector2(0.57, 0.05), Vector2(0.70, 0.08), Vector2(0.85, 0.12),
+			Vector2(0.94, 0.27), Vector2(0.98, 0.56), Vector2(0.96, 0.81),
+			Vector2(0.87, 0.94), Vector2(0.72, 0.97), Vector2(0.53, 0.99),
+			Vector2(0.24, 0.96), Vector2(0.08, 0.96), Vector2(0.01, 0.91),
+		]),
+	]:
+		var post_index := 0
+		for i in range(run.size() - 1):
+			var a := land.foot(rect.position + rect.size * run[i])
+			var b := land.foot(rect.position + rect.size * run[i + 1])
+			var direction := (b - a).normalized()
+			var axes := Basis(direction, Vector3.UP, direction.cross(Vector3.UP))
+			var count := ceili(a.distance_to(b) / 1.44)
+			var stride := a.distance_to(b) / count
+			for j in count:
+				var post := a + direction * stride * j
+				var flagged := post_index % 3 == 1
+				yard_post(post, direction, flagged)
+				for y in [0.20, 0.43]:
+					var center := post + direction * (stride * 0.5) + Vector3.UP * float(y)
+					fence_block(center, Vector3(stride, 0.091, 0.091), POSTS, axes)
+				post_index += 1
+		var end := land.foot(rect.position + rect.size * run[-1])
+		yard_post(end, Vector3.RIGHT, false)
+		put_lantern(end, 1.13, false)
+	put_lantern(land.foot(rect.position + rect.size * Vector2(0.01, 0.66)), 1.13, false)
+	put_lantern(land.foot(rect.position + rect.size * Vector2(0.87, 0.94)), 1.13, false)
 	net_rack(Vector2(64.45, 13.6), 2.1)
 	for i in 3:
 		barrel(land.foot(Vector2(69.7 + i * 0.47, 14.1)), 0.22, 0.52)
+
+
+func yard_post(p: Vector3, direction: Vector3, flagged: bool) -> void:
+	var height := 1.15 if flagged else 0.57
+	fence_block(p + Vector3.UP * (height * 0.5), Vector3(0.118, height, 0.118), OAK)
+	fence_block(p + Vector3.UP * height, Vector3(0.144, 0.058, 0.144), POSTS)
+	if flagged:
+		var a := p + Vector3.UP * 1.11
+		var b := a + direction * 0.65 - Vector3.UP * 0.045
+		flags.face([a, b, b - Vector3.UP * 0.43 + direction * 0.04, a - Vector3.UP * 0.37],
+			direction.cross(Vector3.UP), Color.WHITE)
 
 
 func build_gate(rect: Rect2) -> void:
@@ -464,6 +529,13 @@ func build_cave(point: Vector3, entrance: bool) -> void:
 
 
 func dress_village() -> void:
+	for start: Vector2 in [Vector2(29.7, 39.48), Vector2(48.15, 43.52), Vector2(55.8, 37.53)]:
+		var p := land.foot(start)
+		for i in 3:
+			var post := p + Vector3.RIGHT * (i * 1.21)
+			fence_block(post + Vector3.UP * 0.36, Vector3(0.14, 0.72, 0.14), OAK)
+		for y in [0.25, 0.52]:
+			fence_block(p + Vector3(1.21, y, 0), Vector3(2.42, 0.096, 0.10), POSTS)
 	for at: Vector2 in [Vector2(29.1, 44.3), Vector2(52.3, 47.5), Vector2(54.4, 36.65)]:
 		net_rack(at, 1.83)
 		barrel(land.foot(at + Vector2(1.21, 0.16)), 0.26, 0.58)
@@ -568,20 +640,31 @@ func rail(batch: MeshBatch, a: Vector3, b: Vector3, height: float, pitch := 1.05
 		batch.timber(a + Vector3.UP * y, b + Vector3.UP * y, 0.081, POSTS)
 
 
+func fence_block(at: Vector3, size: Vector3, tint: Color, axes := Basis.IDENTITY) -> void:
+	placements.add_piece(FENCE, Transform3D(axes.scaled_local(size), at), tint.srgb_to_linear())
+
+
 func barrel(at: Vector3, radius: float, height: float) -> void:
-	var rim := MeshBatch.ring(8, Vector2.ONE * radius)
+	var yaw := Basis(Vector3.UP, at.x * 0.83 + at.z * 0.67)
+	placements.add_piece(BARREL, Transform3D(yaw.scaled_local(Vector3(radius, height, radius)), at))
+
+
+func barrel_mesh() -> MeshBatch:
+	var batch := MeshBatch.new()
+	var rim := MeshBatch.ring(8, Vector2.ONE)
 	var end := scaled_ring(rim, 0.81)
-	props.form(at, Basis.IDENTITY, [end, rim, rim, end], [0.0, height * 0.22, height * 0.79, height],
+	batch.form(Vector3.ZERO, Basis.IDENTITY, [end, rim, rim, end], [0.0, 0.22, 0.79, 1.0],
 		[DARK_WOOD.lightened(0.17), OAK, POSTS.lightened(0.13)], DARK_WOOD)
-	for y in [height * 0.23, height * 0.76]:
-		var ring := scaled_ring(rim, 1.019)
+	var ring := scaled_ring(rim, 1.019)
+	for y in [0.23, 0.76]:
 		for j in ring.size():
 			var a := ring[j]
 			var b := ring[(j + 1) % ring.size()]
-			var p := at + Vector3(a.x, y, a.y)
-			var q := at + Vector3(b.x, y, b.y)
-			props.face([p, q, q + Vector3.UP * 0.028, p + Vector3.UP * 0.028],
+			var p := Vector3(a.x, y, a.y)
+			var q := Vector3(b.x, y, b.y)
+			batch.face([p, q, q + Vector3.UP * 0.051, p + Vector3.UP * 0.051],
 				Vector3(a.x + b.x, 0, a.y + b.y), IRON.lightened(0.38))
+	return batch
 
 
 func net_rack(location: Vector2, width: float) -> void:

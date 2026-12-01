@@ -227,10 +227,10 @@ func print_lighthouse_ground(view: View) -> void:
 	var ground := 0
 	for i in range(0, indices.size(), 3):
 		ground += int(uv[indices[i]].x > 0.5)
-	var yard: MultiMesh = terrain.courtyard.instance.multimesh
-	var slab_triangles := mesh_counts(yard.mesh, yard.instance_count, null).z
-	print("T132 GROUND: %d ground triangles, %d merged terrain triangles with cliffs and ramps, %d slabs / %d triangles" % [
-		ground, indices.size() / 3, yard.instance_count, slab_triangles])
+	var yard: Mesh = terrain.courtyard.instance.mesh
+	var paving_triangles := mesh_counts(yard, 1, null).z
+	print("T133 GROUND: %d ground triangles, %d merged terrain triangles, %d slabs / %d paving triangles" % [
+		ground, indices.size() / 3, terrain.courtyard.slabs.size(), paving_triangles])
 
 
 func print_field_geometry(field: Node3D) -> void:

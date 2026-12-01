@@ -5,6 +5,7 @@ const MeshBatch := preload("geometry.gd")
 const Batches := preload("placement_batches.gd")
 const Roads := preload("roads.gd")
 const Paving := preload("courtyard.gd")
+const Shoreline := preload("shoreline.gd")
 const GROUND := preload("terrain.gdshader")
 const SEA := preload("sea.gdshader")
 const GRASS := [Color("#4d684f"), Color("#56714f"), Color("#61794f")]
@@ -51,6 +52,7 @@ var water_material := ShaderMaterial.new()
 var field_size: Vector2i
 var field := PackedByteArray()
 var courtyard: Paving
+var shoreline := Shoreline.new()
 var cove_stairs: Rect2
 var gallery_stairs: Rect2
 var dock: Rect2
@@ -159,6 +161,7 @@ func make_land(batch: MeshBatch) -> void:
 			for side in 4:
 				if mask & (1 << side):
 					cliff_edge(batch, tile, side, corner_at(tile, side), corner_at(tile, (side + 1) % 4))
+	shoreline.install(batch, map.water_height, stamp_shore)
 	for z in map.depth:
 		for x in map.width:
 			var tile := Vector2i(x, z)
@@ -359,12 +362,15 @@ func cliff_edge(batch: MeshBatch, tile: Vector2i, side: int, a: Vector3, b: Vect
 	if drop < 0.014:
 		return
 	if edge.sea:
-		stamp_shore(Vector2(a.x, a.z), Vector2(b.x, b.z))
+		if drop <= 0.64:
+			shoreline.add_edge(tile + CORNERS[side], tile + CORNERS[(side + 1) % 4], a, b)
+		else:
+			stamp_shore(Vector2(a.x, a.z), Vector2(b.x, b.z))
 	if drop > 0.64 or edge.sea:
 		cliffs.append(edge)
 	if drop <= 0.64:
-		batch.face([edge.foot_a, edge.foot_b, b, a],
-			edge.outward, WET_SAND)
+		if not edge.sea:
+			batch.face([edge.foot_a, edge.foot_b, b, a], edge.outward, WET_SAND)
 		return
 	# Adjacent faces reuse the same corner breaks below the turf.
 	var corner_a: Vector2i = tile + CORNERS[side]

@@ -30,12 +30,6 @@ func surface(material: Material) -> ArrayMesh:
 	indexed.set_material(material)
 	return indexed.commit()
 
-func roof_course(points: Array[Vector3], normal: Vector3, color: Color, course: int) -> void:
-	var first := _uvs.size()
-	face(points, normal, color)
-	for i in range(first, _uvs.size()):
-		_uvs[i] = Vector2(1.0, float(course % 2))
-
 func box(center: Vector3, size: Vector3, color: Color, axes := Basis.IDENTITY, glow := false) -> void:
 	var half := size * 0.5
 	var base := center - axes.y * half.y

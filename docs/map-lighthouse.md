@@ -199,6 +199,20 @@ godot --path . res://attempts/single_battle/main.tscn -- --capture=t132
 godot --path . --disable-vsync --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --feedback-stress --map=lighthouse --perf-breakdown
 ```
 
+### T133 浅滩、房屋与院面【定】
+
+- 浅滩沿低岸生成带波动的样条，深色湿沙从原沙滩顶面斜入水中。泡沫距离场采样在斜面与水面的交线上。渲染房屋和浅滩沿用原地图的占地格与通行规则。
+- 渔屋、守灯人小屋、油库、驻屯所和船屋用足占地，抬高墙身。坡屋顶每面三段，有厚檐、山墙和屋脊。窗户用暖色，木柱和石基勾勒墙边。木桶和篱笆纳入分区实例。建筑透视体积覆盖屋檐与屋脊。
+- 灯塔用 16 边锥柱和几何红白分段，基座外露三道石砌。院内以不等边多边形铺石，缝隙和边缘露草，木篱笆折线围合，在西门和北路留出通道。
+
+```sh
+godot --headless --path . --script res://attempts/single_battle/tests/lighthouse_t133_geometry.gd -- --map=lighthouse
+godot --path . res://attempts/single_battle/main.tscn -- --capture=t133
+godot --path . --disable-vsync --script res://attempts/single_battle/tests/full_map_benchmark.gd -- --map=lighthouse --feedback-stress --perf-breakdown
+```
+
+T133 截图沿用 00–10，并追加 `11-fishing-houses.png`，输出至 `shots/t133/`。
+
 ## 8. 制作顺序【议】
 1. 灰盒：地形四层、路线、战区、守军、三条新规则，不做美术。用脚本对战验证每条路线都能打通、各有代价。
 2. 概念图：用灰盒截图当位置参考，出灰潮夜的氛围图，Claude 写提示词。

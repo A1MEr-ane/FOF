@@ -45,8 +45,8 @@ func _init(terrain: ArtTerrain) -> void:
 				land.surf_rocks.append(p)
 
 
-func install(parent: Node3D, opaque: Material) -> Batches:
-	batches = Batches.new()
+func install(parent: Node3D, opaque: Material, placements: Batches) -> void:
+	batches = placements
 	var kit := Kit.load_models()
 	for kind: StringName in kit:
 		for i in kit[kind].size():
@@ -68,7 +68,6 @@ func install(parent: Node3D, opaque: Material) -> Batches:
 		var size := rng.randf_range(0.70, 1.84)
 		stone(Kit.BOULDERS, at, Vector3(size, size * 0.78, size * 1.19))
 	batches.install(parent)
-	return batches
 
 
 func plant_cliffs() -> void:
