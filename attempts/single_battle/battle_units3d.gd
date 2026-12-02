@@ -6,7 +6,10 @@ const TOON := preload("units3d/toon.gdshader")
 const LIGHTHOUSE_OUTLINE := preload("fx/lighthouse_outline.gdshader")
 const OUTLINE := preload("units3d/outline.gdshader")
 const GROUND_MARK := preload("units3d/ground_mark.gdshader")
-const MODEL_DIR := "res://assets/models/units/"
+const DeathTiming := preload("units3d/death_timing.gd")
+const LEGACY_MODEL_DIR := "res://assets/models/units/"
+const LOD_FULL_MAP_PX := 22.0
+const MODEL_DIR := "res://attempts/single_battle/units3d/models/"
 const UNDEAD_RIM := Color("#55dac1")
 const DEFENDER_RIM := Color("#e7bb76")
 const SHADOW_LIFT := 0.075
@@ -49,6 +52,7 @@ class Batch extends RefCounted:
 	var count := 0
 	var sample_custom_data := false
 	var sampled_custom_data := Color()
+	var sampled_transform := Transform3D.IDENTITY
 
 	func _init(parent: Node3D, mesh: Mesh, material: Material, poses: bool, transparency := 0.0) -> void:
 		instances.transform_format = MultiMesh.TRANSFORM_3D
@@ -72,10 +76,21 @@ class Batch extends RefCounted:
 			instances.set_instance_custom_data(count, custom)
 			if sample_custom_data:
 				sampled_custom_data = custom
+				sampled_transform = transform
 		count += 1
 
 	func flush() -> void:
 		instances.visible_instance_count = count
+
+class DeathPose extends RefCounted:
+	var unit: Soldier
+	var direction: Vector3
+	var stopped_pose: float
+	var stopped_yaw: float
+	var slope := 0.0
+	var ground := Vector3.INF
+	var bones := 0.0
+	var started := false
 
 class Model extends RefCounted:
 	var clips := {}
@@ -83,6 +98,9 @@ class Model extends RefCounted:
 	var atlas: ImageTexture
 	var mesh: ArrayMesh
 	var body: Batch
+	var detail_mesh: ArrayMesh
+	var distance_mesh: ArrayMesh
+	var bind_names := PackedStringArray()
 	var stealth: Batch
 	var shadow: Batch
 	var airborne_shadow: Batch
@@ -102,11 +120,20 @@ var visible_count := 0
 var unit_count := -1
 var sample_tilt := false
 var frame_max_tilt := 0.0
+var deaths: Dictionary[int, DeathPose] = {}
+var last_pose: Dictionary[int, Vector2] = {}
+var bone_piles: Batch
+var lighthouse_lod := false
+var far_view := false
 
 
 func setup(heights: Dictionary, hurt_color: Color, frenzy_color: Color, lighthouse := false) -> void:
+	lighthouse_lod = lighthouse
 	if lighthouse:
 		shared_shadows = make_shadows(Vector2.ONE)
+	var world = get_parent().get("main")
+	world.hooks.subscribe("death", on_death)
+	bone_piles = Batch.new(self, make_bone_pile(), null, false)
 	var folders := Sprites.FOLDERS.merged({
 		"pike": "pikeman", "zombie_stocky": "zombie_stocky", "zombie_hunched": "zombie_hunched",
 	})
@@ -152,12 +179,16 @@ func setup(heights: Dictionary, hurt_color: Color, frenzy_color: Color, lighthou
 			var bounds := model.mesh.get_aabb()
 			material.set_shader_parameter("dissolve_origin", bounds.get_center())
 			material.set_shader_parameter("dissolve_extent", bounds.size * 0.5)
-		var render_mesh := split_outline_surface(model.mesh, body_material, outline) if lighthouse and kind != "assassin" else null
-		if render_mesh != null:
-			model.body = Batch.new(self, render_mesh, null, true)
-		else:
+		var split_ink := lighthouse and kind != "assassin"
+		model.detail_mesh = split_outline_surface(model.mesh, body_material, outline) if split_ink else null
+		if model.detail_mesh == null:
 			body_material.next_pass = outline
-			model.body = Batch.new(self, model.mesh, body_material, true)
+		if split_ink:
+			var low := distance_mesh(folders[kind], kind, model.bind_names)
+			if low != null:
+				model.distance_mesh = split_outline_surface(low, body_material, outline)
+		model.body = Batch.new(self, model.detail_mesh if model.detail_mesh != null else model.mesh,
+			null if model.detail_mesh != null else body_material, true)
 		if kind == "assassin":
 			model.stealth = Batch.new(self, model.mesh, body_material, true, 0.47)
 		var size := Vector2(2.10, 1.58) if kind == "giant" else Vector2(1.9, 1.2) if kind == "cavalry" else Vector2(1.26, 0.96)
@@ -167,6 +198,57 @@ func setup(heights: Dictionary, hurt_color: Color, frenzy_color: Color, lighthou
 		if lighthouse:
 			model.shadow_quad_scale = Vector3(size.x, 1.0, size.y)
 		models[kind] = model
+
+
+static func distance_mesh(folder: String, kind: String, names: PackedStringArray) -> ArrayMesh:
+	var scene := load(LEGACY_MODEL_DIR.path_join(folder + ".scn")) as PackedScene
+	var source := scene.instantiate()
+	var figure := source.find_child("Figure", true, false) as MeshInstance3D
+	var remap := PackedInt32Array()
+	if figure != null and figure.skin != null:
+		var rig := source.find_child("Skeleton3D", true, false) as Skeleton3D
+		for i in figure.skin.get_bind_count():
+			remap.append(names.find(bind_name(figure.skin, rig, i)))
+	var mesh := instanced_mesh(figure.mesh as ArrayMesh, kind, remap) if not remap.is_empty() and not remap.has(-1) else null
+	source.free()
+	return mesh
+
+
+static func bind_name(skin: Skin, rig: Skeleton3D, bind: int) -> String:
+	var name := skin.get_bind_name(bind)
+	return rig.get_bone_name(skin.get_bind_bone(bind)) if name.is_empty() else String(name)
+
+
+static func make_bone_pile() -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bone := CapsuleMesh.new()
+	bone.radius = 0.041
+	bone.height = 0.39
+	bone.radial_segments = 8
+	bone.rings = 3
+	for turn in [-0.71, 0.86, 2.2]:
+		var basis := Basis(Vector3.UP, turn) * Basis(Vector3.RIGHT, PI * 0.5)
+		surface.append_from(bone, 0, Transform3D(basis, Vector3(turn * 0.06, 0.055, turn * 0.04)))
+	var skull := SphereMesh.new()
+	skull.radius = 0.105
+	skull.height = 0.15
+	skull.radial_segments = 10
+	skull.rings = 4
+	surface.append_from(skull, 0, Transform3D(Basis.IDENTITY, Vector3(0.03, 0.10, -0.035)))
+	var arrays := surface.commit_to_arrays()
+	var colors := PackedColorArray()
+	for point: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
+		colors.append(Color("#738077").lerp(Color("#c0c6a2"), clampf(point.y / 0.17, 0.0, 1.0)))
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var ivory := StandardMaterial3D.new()
+	ivory.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ivory.vertex_color_use_as_albedo = true
+	ivory.vertex_color_is_srgb = true
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, ivory)
+	return mesh
 
 
 func make_shadows(size: Vector2) -> Array[Batch]:
@@ -230,11 +312,12 @@ func bake(source: Node3D, fps: int, kind: String) -> Model:
 		return null
 	var bind_bones := PackedInt32Array()
 	for bind in skin.get_bind_count():
-		var name := skin.get_bind_name(bind)
-		var bone := rig.find_bone(name) if not name.is_empty() else skin.get_bind_bone(bind)
+		var name := bind_name(skin, rig, bind)
+		var bone := rig.find_bone(name)
 		if bone < 0 or bone >= rig.get_bone_count():
 			return null
 		bind_bones.append(bone)
+		model.bind_names.append(name)
 	if bind_bones.is_empty():
 		return null
 	player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
@@ -336,7 +419,7 @@ static func resolve_clip(clips: Dictionary, action: String, alternatives: Array)
 	return "idle"
 
 
-static func instanced_mesh(source: ArrayMesh, kind: String) -> ArrayMesh:
+static func instanced_mesh(source: ArrayMesh, kind: String, remap := PackedInt32Array()) -> ArrayMesh:
 	if source == null or source.get_surface_count() != 1:
 		return null
 	var arrays := source.surface_get_arrays(0)
@@ -354,9 +437,9 @@ static func instanced_mesh(source: ArrayMesh, kind: String) -> ArrayMesh:
 		var offset := vertex * 4
 		if not is_zero_approx(weights[offset + 3]):
 			return null
-		joints[offset] = bones[offset]
-		joints[offset + 1] = bones[offset + 1]
-		joints[offset + 2] = bones[offset + 2]
+		for i in 3:
+			var bone := bones[offset + i]
+			joints[offset + i] = bone if remap.is_empty() else remap[bone]
 		joints[offset + 3] = weights[offset]
 		second_weights[vertex] = weights[offset + 1]
 	arrays[Mesh.ARRAY_BONES] = null
@@ -398,6 +481,17 @@ func begin_frame(units: Array) -> void:
 	if unit_count != units.size():
 		allocate_for(units)
 		unit_count = units.size()
+	bone_piles.count = 0
+	if lighthouse_lod:
+		var camera := get_viewport().get_camera_3d()
+		if camera != null and camera.projection == Camera3D.PROJECTION_ORTHOGONAL:
+			var pixel_height := get_viewport().get_visible_rect().size.y * 1.5 / camera.size
+			var choose_far := pixel_height < LOD_FULL_MAP_PX
+			if choose_far != far_view:
+				far_view = choose_far
+				for model: Model in models.values():
+					if model.distance_mesh != null and model.detail_mesh != null:
+						model.body.instances.mesh = model.distance_mesh if far_view else model.detail_mesh
 	for model: Model in models.values():
 		model.body.count = 0
 		if model.stealth != null:
@@ -443,6 +537,15 @@ static func pike_pose(unit: Soldier, action: String, actor: Dictionary, now: flo
 
 
 func end_frame() -> void:
+	for id: int in deaths.keys():
+		var corpse := deaths[id]
+		if corpse.unit.alive or (corpse.unit.bones_until < 0.0 and corpse.unit.main.time - corpse.unit.death_at > 1.6):
+			deaths.erase(id)
+		elif corpse.unit.bones_until >= 0.0 and corpse.bones > 0.002 and corpse.ground.is_finite():
+			bone_piles.allocate(bone_piles.count + 1)
+			var basis := Basis(Vector3.UP, corpse.stopped_yaw).scaled(Vector3.ONE * corpse.bones)
+			bone_piles.push(Transform3D(basis, corpse.ground + Vector3.UP * 0.025))
+	bone_piles.flush()
 	for model: Model in models.values():
 		visible_count += model.body.count
 		model.body.flush()
@@ -451,6 +554,18 @@ func end_frame() -> void:
 			model.stealth.flush()
 	for batch in shadow_batches:
 		batch.flush()
+
+
+func on_death(payload: Dictionary) -> void:
+	var unit: Soldier = payload.unit
+	var corpse := DeathPose.new()
+	corpse.unit = unit
+	corpse.direction = DeathTiming.fall_direction(unit, payload.get("source"))
+	var previous: Vector2 = last_pose.get(unit.id, Vector2(-1.0, atan2(unit.facing.x, unit.facing.z)))
+	corpse.stopped_pose = previous.x
+	corpse.stopped_yaw = previous.y
+	last_pose.erase(unit.id)
+	deaths[unit.id] = corpse
 
 
 func push(model: Model, unit: Soldier, action: String, phase: float, position: Vector3, ground: Vector3,
@@ -464,6 +579,41 @@ func push(model: Model, unit: Soldier, action: String, phase: float, position: V
 			phase = fposmod(phase * ZOMBIE_RUN_CYCLES, 1.0)
 	var scale := Vector3.ONE * model.scale_factor
 	var basis := Basis(Vector3.UP, yaw)
+	var held_pose := -1.0
+	if action == "death" and model.clips.has("death"):
+		if not deaths.has(unit.id):
+			on_death({"unit": unit})
+		var corpse := deaths[unit.id]
+		var timing := DeathTiming.SETTINGS
+		var tail := float(timing.dissolve_seconds if unit.faction == 0 else timing.defender_fade_seconds)
+		# SiegeView provides a capped fall phase and a separate normalized tail.
+		var age := phase * float(timing.fall_seconds) + absf(death) * (tail - float(unit.main.params.simulation.step) * 0.5)
+		var freeze := float(timing.freeze_seconds)
+		var land := DeathTiming.landing_time(unit.id)
+		phase = clampf(inverse_lerp(land - float(timing.collapse_seconds), land, age), 0.0, 1.0)
+		flash = 1.0 + (1.0 - smoothstep(freeze * 0.56, freeze, age)) if age < freeze else 0.0
+		if phase <= 0.0:
+			held_pose = corpse.stopped_pose
+		var end_up := model.root_up[roundi(model.pose_row("death", 1.0) * model.atlas_rows)]
+		var push_yaw := atan2(corpse.direction.x, corpse.direction.z) - atan2(end_up.x, end_up.z)
+		yaw = lerp_angle(corpse.stopped_yaw, push_yaw, smoothstep(0.0, 0.43, phase))
+		basis = Basis(Vector3.UP, yaw)
+		if not corpse.started:
+			corpse.started = true
+			corpse.ground = ground
+			if ground.is_finite():
+				var ahead: Vector3 = get_parent().field.walking_surface(ground + corpse.direction * height * 0.68)
+				if ahead.is_finite():
+					corpse.slope = clampf(atan2(ahead.y - ground.y, height * 0.68), -0.35, 0.35)
+		if not is_zero_approx(corpse.slope):
+			basis = basis.rotated(corpse.direction.cross(Vector3.UP), corpse.slope * smoothstep(0.35, 0.9, phase))
+		if unit.faction == 0:
+			death = clampf((age - land) / tail, 0.0, 1.0)
+			corpse.bones = smoothstep(0.28, 0.79, death)
+		else:
+			var hold := float(timing.defender_hold_seconds)
+			death = -smoothstep(land + hold, land + tail, age)
+			position.y += death * float(timing.defender_sink_cells)
 	if action == "spawn" and not model.clips.has("spawn"):
 		var deformation := emergence(phase, height)
 		position.y += deformation.w
@@ -486,7 +636,9 @@ func push(model: Model, unit: Soldier, action: String, phase: float, position: V
 	if not action in ["fall", "down", "rise", "reassemble"] or name == "idle":
 		var width := 1.0 + (1.0 - squash) * 0.36
 		scale *= Vector3(width, squash, width)
-	var pose := model.pose_row(name, phase)
+	var pose := held_pose if held_pose >= 0.0 else model.pose_row(name, phase)
+	if unit.alive:
+		last_pose[unit.id] = Vector2(pose, yaw)
 	if sample_tilt and unit.alive:
 		var row := pose * model.atlas_rows
 		var root_up := model.root_up[floori(row)].lerp(model.root_up[ceili(row)], fposmod(row, 1.0))

@@ -1,7 +1,7 @@
 extends SceneTree
 ## Pack the Blender export using the same glTF implementation as the Godot editor.
 
-const DEST := "res://assets/models/units"
+const DEST := "res://attempts/single_battle/units3d/models"
 const UNITS := ["zombie", "zombie_stocky", "zombie_hunched", "stitched_giant",
 	"shadow_assassin", "lich", "shieldman", "archer", "cavalry", "pikeman"]
 
@@ -10,6 +10,10 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.is_empty():
 		push_error("Pass the Blender output directory and optional unit IDs after --.")
+		quit(2)
+		return
+	if DirAccess.make_dir_recursive_absolute(DEST) != OK:
+		push_error("Cannot create " + DEST)
 		quit(2)
 		return
 	for id: String in args.slice(1) if args.size() > 1 else UNITS:

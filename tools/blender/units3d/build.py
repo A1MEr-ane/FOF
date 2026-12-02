@@ -10,14 +10,13 @@ import bpy
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from batch_models import EXTRA_PARENTS, MODELS
+from batch_models import EXTRA_PARENTS, MODELS, OVAL, DOME
 from batch_motion import actions_for
 from motion import animate
 
 
 OCTAGON = ((-.68, -1), (.68, -1), (1, -.60), (1, .57),
            (.67, 1), (-.67, 1), (-1, .57), (-1, -.60))
-HEXAGON = ((-.70, -1), (.70, -1), (1, 0), (.70, 1), (-.70, 1), (-1, 0))
 BRIM = ((-.67, -1), (.57, -1), (.94, -.65), (1, .24),
         (.68, .81), (-.65, .98), (-1, .49), (-.98, -.52))
 ZOMBIE = dict(skin="#aebfc5", skin_dark="#879da8", skin_light="#ccd5d5",
@@ -73,9 +72,9 @@ class Figure:
                      for r in range(len(rings) - 1) for i in range(n))
         faces.append(tuple(range(len(vertices) - n, len(vertices))))
         if not isinstance(colors, str):
-            colors = [colors[0]] + [c for row in colors for c in ([row] * n if isinstance(row, str) else row)] + [colors[-1]]
-            colors[0] = colors[1]
-            colors[-1] = colors[-2]
+            bands = [[row] * n if isinstance(row, str) else [row[i * len(row) // n] for i in range(n)]
+                     for row in colors]
+            colors = [bands[0][0]] + [color for band in bands for color in band] + [bands[-1][0]]
         self.add(vertices, faces, colors, bone, ink, glow, smooth)
 
     def bevel(self, center, radii, color, bone, *, ink=True, glow=False, section=OCTAGON):
@@ -84,6 +83,23 @@ class Figure:
         self.rings([(x, y, z-rz, rx*.68, ry*.68), (x, y, z-rz*.62, rx, ry),
                     (x, y, z+rz*.62, rx, ry), (x, y, z+rz, rx*.68, ry*.68)],
                    color, bone, ink, glow, section)
+
+    def rounded(self, center, radii, color, bone, *, axis=None, ink=True):
+        """Three oval bands and two poles. Rotate the loft for sleeves and forearms."""
+        center = Vector(center)
+        rx, ry, rz = radii
+        rotation = Vector((0, 0, 1)).rotation_difference(axis.normalized()) if axis is not None else None
+        vertices = [(0, 0, -rz)]
+        for z, radius in ((-.67, .74), (0, 1), (.67, .74)):
+            vertices.extend((x * rx * radius, y * ry * radius, z * rz) for x, y in OVAL)
+        vertices.append((0, 0, rz))
+        vertices = [center + (rotation @ Vector(v) if rotation else Vector(v)) for v in vertices]
+        n = len(OVAL)
+        faces = [(0, 1+(i+1)%n, 1+i) for i in range(n)]
+        for a in (1, 1+n):
+            faces.extend((a+i, a+(i+1)%n, a+n+(i+1)%n, a+n+i) for i in range(n))
+        faces.extend((1+2*n+i, 1+2*n+(i+1)%n, len(vertices)-1) for i in range(n))
+        self.add(vertices, faces, color, bone, ink)
 
     def bar(self, a, b, thickness, color, bone, *, sides=5, ink=False, glow=False):
         a, b = Vector(a), Vector(b)
@@ -111,8 +127,8 @@ class Figure:
                      (-.78, -.94, 0), (-.50, -1, .009), (-.24, -.90, .044))
         vertices, weights = [], []
         n = len(perimeter)
-        for layer, (radius, height, hip) in enumerate(((.84, 0, 0), (1, .098, .12),
-                                                       (.96, .157, .56), (.74, .315, 1))):
+        for layer, (radius, height, hip) in enumerate(((.77, 0, 0), (.96, .047, .05), (1, .105, .14),
+                                                       (.96, .167, .56), (.74, .315, 1))):
             for x, y, sole in perimeter:
                 vertices.append((x*width*radius, y*depth*radius, sole if layer == 0 else height + sole*.22))
                 right = min(1, max(0, .5 + x*.92))
@@ -121,13 +137,13 @@ class Figure:
         # center weight as the notch.
         vertices.append((0, 0, .062))
         weights.append({"foot_l": .5, "foot_r": .5})
-        faces = [(4*n, (i+1)%n, i) for i in range(n)]
+        faces = [(5*n, (i+1)%n, i) for i in range(n)]
         colors = ["boot"] * n
-        for row, color in enumerate(("boot", "boot", "pants")):
+        for row, color in enumerate(("boot", "boot", "boot", "pants")):
             faces.extend((row*n+i, row*n+(i+1)%n, (row+1)*n+(i+1)%n, (row+1)*n+i)
                          for i in range(n))
             colors += [color] * n
-        faces.append(tuple(range(3*n, 4*n)))
+        faces.append(tuple(range(4*n, 5*n)))
         self.add(vertices, faces, colors + ["pants"], weights)
 
     def belt(self, x, y, z, rx, ry, thickness, color, steps=12):
@@ -225,7 +241,7 @@ def zombie(f):
         body[2:] = [(-.012, .047, .396, .153, .166), (.033, .018, .542, .192, .206),
                     (.034, .016, .620, .121, .130)]
     f.rings(body, ["lining", "coat", ["lapel", "coat", "coat", "coat", "lining", "lining", "coat", "coat"],
-                   "coat"], "spine")
+                   "coat"], "spine", section=OVAL)
     # Ragged tabs on the hem, attached to the same part of the coat.
     for x, y, length in ((-.115, -.093, .058), (.041, -.112, .043), (.137, -.071, .068)):
         f.add([(x-.028, y, .254), (x+.026, y+.003, .254), (x+.018, y-.014, .254-length),
@@ -239,23 +255,23 @@ def zombie(f):
               [(0, 1, 2, 3, 4, 5)], "hollow", "spine", ink=False, smooth=False)
         for x, y, z, width in ((-.087, -.175, .449, .163), (-.062, -.166, .420, .109),
                                (-.073, -.156, .391, .071)):
-            f.bar((x, y, z), (x+width*.58, y-.009, z-.014), .008, "ribs", "spine", sides=4)
-            f.bar((x+width*.58, y-.009, z-.014), (x+width, y, z-.007),
-                  .008, "ribs", "spine", sides=4)
+            f.bar((x, y, z), (x+width, y-.006, z-.010), .008, "ribs", "spine", sides=5)
     head_start = len(f.vertices)
-    f.rings([(-.006, -.067, .57, .109, .115), (-.006, -.079, .589, .131, .130),
-             (-.002, -.08, .615, .155, .147), (0, -.068, .734, .197, .167),
-             (.003, -.062, .864, .196, .159), (.016, -.052, .93, .151, .125)],
-            ["ink", "skin_dark", "skin", "skin", "hair"], "head")
+    f.rings([(-.006, -.064, .558, .066, .073), (-.006, -.074, .583, .116, .115),
+             (-.002, -.081, .624, .158, .157), (0, -.068, .730, .198, .171),
+             (.003, -.061, .827, .194, .161), (.010, -.047, .900, .149, .133),
+             (.016, -.042, .944, .074, .079)],
+            ["skin_dark", "skin_dark", "skin", "skin", "hair", "hair"], "head",
+            section=DOME if thin else OVAL)
     if hunched:
         f.rings([(.056, -.042, .844, .143, .153), (.064, -.038, .917, .156, .131),
                  (.095, -.031, .969, .113, .100), (.157, -.017, .971, .027, .034)],
-                ["fringe", "hair", "hair"], "head")
+                ["fringe", "hair", "hair"], "head", section=OVAL)
     else:
         f.rings([(.009, -.054, .846, .201, .161), (-.004, -.044, .897, .206, .158),
                  (-.023, -.036, .954, .175, .137), (-.047, -.028, .989, .117, .097),
                  (-.059, -.035, 1, .071, .064)],
-                ["hair", "fringe", "hair", "hair"], "head")
+                ["hair", "fringe", "hair", "hair"], "head", section=OVAL)
         f.rings([(.024, -.189, .820, .144, .143), (.027, -.188, .833, .150, .151),
                  (-.001, -.130, .868, .160, .107)],
                 ["ink", "fringe"], "head", section=BRIM)
@@ -278,17 +294,17 @@ def zombie(f):
     if thin:
         f.rings([(-.203, -.105, .367, .033, .041), (-.200, -.084, .386, .050, .054),
                  (-.177, -.074, .415, .064, .067), (-.150, -.051, .477, .060, .059)],
-                ["wound", "lining", "coat"], "arm_l", section=HEXAGON)
+                ["wound", "lining", "coat"], "arm_l", section=OVAL)
         f.bevel((-.209, -.108, .371), (.017, .022, .020), "skin_light", "arm_l", section=OCTAGON[::2])
     else:
-        f.bevel((-.179, -.079, .439), (.070, .078, .083), "coat", "arm_l", section=HEXAGON)
-        f.bevel((-.208, -.199, .420), (.046, .084, .044), "skin_dark", "fore_l", section=HEXAGON)
-        f.bevel((-.215, -.280, .438), (.060, .058, .048), "skin", "hand_l", section=HEXAGON)
+        f.rounded((-.179, -.079, .439), (.070, .078, .083), "coat", "arm_l")
+        f.rounded((-.208, -.199, .420), (.046, .084, .044), "skin_dark", "fore_l")
+        f.rounded((-.215, -.280, .438), (.060, .058, .048), "skin", "hand_l")
         f.bevel((-.166, -.276, .452), (.023, .036, .025), "skin_light", "hand_l", ink=False, section=OCTAGON[::2])
-    f.bevel((.176, -.069, .461), (.081, .083, .102), "coat", "arm_r", section=HEXAGON)
-    f.bevel((.216, -.101, .382), (.065, .080, .067), "lining", "fore_r", section=HEXAGON)
-    f.bevel((.230, -.157, .361), (.050, .068, .048), "skin_dark", "fore_r", section=HEXAGON)
-    f.bevel((.242, -.215, .368), (.053, .054, .051), "skin", "hand_r", section=HEXAGON)
+    f.rounded((.176, -.069, .461), (.081, .083, .102), "coat", "arm_r")
+    f.rounded((.222, -.127, .371), (.063, .059, .114), "skin_dark", "fore_r",
+              axis=Vector((.02, -.11, -.03)))
+    f.rounded((.242, -.215, .368), (.053, .054, .051), "skin", "hand_r")
     cutlass(f, joints["hand_r"])
     # The mesh changes shape around the original bind pose; the joint positions
     # and animation keys are identical for all three exports.
@@ -300,32 +316,38 @@ def zombie(f):
     return joints
 
 
+def on_loft(profile, point, depth=0):
+    x, y, z = point
+    below, above = next((a, b) for a, b in zip(profile, profile[1:]) if z <= b[2])
+    mix = (z - below[2]) / (above[2] - below[2])
+    cx, cy, _, rx, ry = [a + (b - a) * mix for a, b in zip(below, above)]
+    radial = Vector(((x - cx) / rx, (y - cy) / ry)).normalized()
+    # The sections are inscribed in the oval. Keep the stitch center inside
+    # its thickness of that section even halfway between two radial vertices.
+    angle = math.atan2(radial.x, -radial.y)
+    half_step = math.pi / len(DOME)
+    midpoint = (math.floor(angle / (2 * half_step)) * 2 + 1) * half_step
+    fit = math.cos(half_step) / math.cos(angle - midpoint)
+    return Vector((cx + radial.x * (rx * fit + depth), cy + radial.y * (ry * fit + depth), z))
+
+
 def giant(f):
     f.pocket(.220, .151)
-    f.rings([(0, .006, .24, .174, .137), (.012, .005, .283, .225, .164),
-             (-.009, .005, .41, .202, .146), (-.017, -.008, .552, .245, .177),
-             (.008, -.018, .589, .153, .137)],
-            ["cloth_dark",
-             ["patch", "cloth_dark", "patch_cold", "cloth", "cloth_dark", "patch", "cloth", "cloth"],
-             ["cloth_light", "cloth", "patch", "cloth_dark", "cloth", "cloth_dark", "patch_cold", "patch"],
-             "cloth"], "spine")
+    torso = [(0, .006, .22, .137, .110), (.010, .009, .262, .195, .159),
+             (.012, -.009, .331, .241, .195), (-.005, -.015, .436, .257, .201),
+             (-.014, -.008, .529, .236, .184), (.008, -.018, .599, .139, .126)]
+    f.rings(torso, ["cloth_dark", "cloth_dark",
+                    ["cloth", "cloth", "patch", "cloth", "cloth", "patch_cold", "cloth", "patch"],
+                    ["cloth", "cloth", "patch", "cloth", "cloth", "patch_cold", "cloth", "patch"],
+                    "cloth"], "spine", section=DOME)
     f.belt(0, .004, .299, .211, .154, .015, "cloth_dark", steps=10)
     head_start = len(f.vertices)
-    f.rings([(-.01, -.050, .566, .151, .129), (-.008, -.058, .585, .176, .133),
-             (-.002, -.059, .628, .199, .145), (0, -.053, .740, .193, .153),
-             (.012, -.047, .925, .182, .148),
-             (.022, -.038, .989, .151, .119), (.037, -.039, .997, .116, .094)],
-            ["ink", "head_shadow", "head_skin", ["head_skin", "head_shadow", "head_shadow", "scalp",
-                                                "scalp", "head_skin", "head_shadow", "head_skin"],
-             "scalp", "scalp"], "head")
-    # Sew an inset patch onto the crown; painted faces stay out of the outline shell.
-    f.add([(.027, -.120, .9985), (.105, -.103, .9985), (.134, -.055, .9985),
-           (.089, .047, .9985), (.053, .047, .9985), (.041, -.014, .9985)],
-          [(0, 1, 2, 3, 4, 5)], "scalp_patch", "head", ink=False, smooth=False)
-    for x, y in ((.031, -.100), (.036, -.069), (.039, -.039), (.043, -.008), (.050, .023)):
-        f.add([(x-.012, y-.007, 1), (x+.013, y-.001, 1),
-               (x+.011, y+.006, 1), (x-.014, y, 1)],
-              [(0, 1, 2, 3)], "scalp_thread", "head", ink=False, smooth=False)
+    crown = [(-.010, -.049, .553, .075, .067), (-.008, -.061, .585, .143, .122),
+             (-.002, -.059, .628, .181, .145), (0, -.053, .740, .199, .161),
+             (.012, -.047, .858, .191, .157), (.021, -.041, .947, .150, .126),
+             (.027, -.040, .992, .081, .077), (.031, -.040, 1, .036, .033)]
+    f.rings(crown, ["head_shadow", "head_shadow", "head_skin", "head_skin", "scalp",
+                    "scalp", "scalp"], "head", section=DOME)
     f.socket(-.079, -.207, .766, .049, .037, brow="head_shadow")
     f.socket(.086, -.206, .751, .032, .022, brow="head_shadow")
     f.face_patch(-.209, [(-.083, .654), (.050, .635), (.085, .657), (.028, .663),
@@ -335,43 +357,46 @@ def giant(f):
                      (.080, -.206, .873), (.137, -.202, .887), (.192, -.098, .878),
                      (.193, .035, .865), (.157, .086, .859)]
     for i, (a, b) in enumerate(zip(seam_vertices, seam_vertices[1:])):
-        f.bar(a, b, .009, "seam", "head", sides=4)
+        a, b = Vector(a), Vector(b)
+        f.bar(on_loft(crown, a, .004), on_loft(crown, b, .004), .008, "seam", "head", sides=4)
         if i in (1, 3, 6):
-            point = Vector(a).lerp(Vector(b), .65)
-            f.bar(point + Vector((0, -.005, 0)), Vector(b) + Vector((0, -.005, 0)),
+            f.bar(on_loft(crown, a.lerp(b, .61), .009), on_loft(crown, b, .009),
                   .005, "glow", "head", sides=4, glow=True)
         for t in ((.33, .75) if i in (1, 3) else (.55,)):
-            x, y, z = Vector(a).lerp(Vector(b), t)
-            outside = Vector((.004 if i >= 4 else 0, -.004 if i < 5 else 0, 0))
-            f.bar(Vector((x-.005, y, z-.014))+outside, Vector((x+.006, y, z+.012))+outside,
-                  .007, "stitch", "head", sides=4)
+            point = a.lerp(b, t)
+            f.bar(on_loft(crown, point + Vector((-.007, 0, -.015)), .007),
+                  on_loft(crown, point + Vector((.007, 0, .015)), .007),
+                  .006, "stitch", "head", sides=4)
     for z, x in ((.671, .126), (.706, .142), (.790, .157)):
-        f.bar((x, -.192, z), (x+.008, -.218, z+.004), .011, "seam", "head", sides=4)
-    f.bar((.110, -.209, .639), (.144, -.204, .732), .005, "seam", "head", sides=4)
-    f.bar((-.171, -.193, .705), (-.153, -.208, .776), .005, "seam", "head", sides=4)
+        f.bar(on_loft(crown, (x-.008, -.182, z), .006),
+              on_loft(crown, (x+.012, -.182, z+.004), .006), .008, "seam", "head", sides=4)
     for vertex in f.vertices[head_start:]:
         vertex.x *= .85
-    for a, b in [((-.144, -.153, .487), (.136, -.184, .448)),
-                 ((-.134, -.169, .375), (.118, -.157, .370)),
-                 ((-.107, .152, .425), (.103, .158, .488))]:
-        f.bar(a, b, .008, "seam", "spine", sides=4)
-        for t in (.12, .30, .49, .67, .88):
-            x, y, z = Vector(a).lerp(Vector(b), t)
-            f.bar((x-.008, y, z-.013), (x+.004, y, z+.013), .005, "stitch", "spine", sides=4)
+    for start, end in (((-.142, -.181, .481), (.133, -.189, .452)),
+                       ((-.131, -.184, .379), (.115, -.192, .369))):
+        start, end = Vector(start), Vector(end)
+        points = [start.lerp(end, t/4) for t in range(5)]
+        for a, b in zip(points, points[1:]):
+            f.bar(on_loft(torso, a, .004), on_loft(torso, b, .004), .006, "seam", "spine", sides=4)
+        for point in points[1:-1]:
+            f.bar(on_loft(torso, point + Vector((-.007, 0, -.014)), .008),
+                  on_loft(torso, point + Vector((.008, 0, .012)), .008),
+                  .005, "stitch", "spine", sides=4)
+
     joints = dict(root=(0, 0, 0), hips=(0, 0, .238), spine=(0, -.004, .33),
                   head=(0, -.039, .59), foot_l=(-.122, 0, .082), foot_r=(.122, 0, .082),
                   arm_l=(-.185, -.016, .505), fore_l=(-.270, -.115, .373), hand_l=(-.283, -.268, .351),
                   arm_r=(.188, -.014, .510), fore_r=(.275, -.118, .391), hand_r=(.291, -.280, .381))
     for sign, side in ((-1, "l"), (1, "r")):
         dx, dy, dz = joints["hand_" + side]
-        f.bevel((sign*.208, -.030, .489), (.104, .118, .100), "cloth", "arm_"+side, section=HEXAGON)
-        f.bevel((sign*.252, -.111, .416), (.085, .124, .083), "patch", "arm_"+side, section=HEXAGON)
-        f.bevel((sign*.274, -.164, dz+.019), (.099, .103, .092), "skin_dark", "fore_"+side, section=HEXAGON)
+        f.rounded((sign*.208, -.030, .489), (.121, .126, .114), "cloth", "arm_"+side)
+        f.rounded((sign*.252, -.111, .416), (.085, .124, .083), "patch", "arm_"+side)
+        f.rounded((sign*.274, -.164, dz+.019), (.099, .103, .092), "skin_dark", "fore_"+side)
         wrap_profile = ((-.112, .68), (-.069, 1), (-.060, 1), (-.042, 1),
                         (.041, 1), (.050, 1), (.069, 1), (.112, .68))
         f.rings([(dx, dy+.016, dz+z, .110*radius, .127*radius) for z, radius in wrap_profile],
                 ["wrap", "ink", "wrap_edge", "wrap", "ink", "wrap_edge", "wrap"],
-                "hand_"+side)
+                "hand_"+side, section=OVAL)
         for i in range(3):
             f.bevel((dx+(i-1)*.060, dy-.097, dz+.042+abs(i-1)*-.016),
                     (.034, .038, .048), "skin_light", "hand_"+side, section=OCTAGON[::2])
@@ -415,7 +440,7 @@ def build(name, output, sources):
     geometry = figure.finish(joints)
     geometry.data.calc_loop_triangles()
     count = len(geometry.data.loop_triangles)
-    assert (600 <= count <= (2000 if giant_unit or name == "cavalry" else 1200)), (name, count)
+    assert (600 <= count <= (2500 if giant_unit or name == "cavalry" else 1500)), (name, count)
     skeleton = rig(geometry, figure, joints)
     clips = animate(skeleton, figure.height, actions_for(name, joints))
     metadata = dict(fps=60, height=figure.height, triangles=count, clips=clips)

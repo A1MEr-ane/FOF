@@ -26,7 +26,6 @@ float dissolve_threshold(vec3 rest) {
 	vec3 p = (rest - dissolve_origin) / max(dissolve_extent, vec3(0.01));
 	float height = clamp(p.y * 0.5 + 0.5, 0.0, 1.0);
 	float outer = clamp(length(p.xz), 0.0, 1.0);
-	float grain = 0.68 * dissolve_noise(p * vec3(9, 14, 9))
-		+ 0.32 * dissolve_noise(p * vec3(21, 26, 21));
-	return 0.03 + 0.94 * (0.43 * grain + 0.36 * (1.0 - height) + 0.21 * (1.0 - outer));
+	float grain = dissolve_noise(p * vec3(10, 15, 10));
+	return 0.02 + 0.96 * clamp(0.64 * height + 0.20 * (1.0 - outer) + 0.16 * grain, 0.0, 1.0);
 }

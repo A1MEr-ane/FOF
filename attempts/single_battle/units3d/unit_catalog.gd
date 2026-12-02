@@ -6,7 +6,7 @@ const KINDS: Array[StringName] = [
 	&"zombie", &"stitched_giant", &"shadow_assassin", &"lich", &"shieldman", &"archer", &"cavalry", &"pikeman",
 ]
 const ZOMBIE_VARIANTS: Array[StringName] = [&"zombie", &"zombie_stocky", &"zombie_hunched"]
-const ASSET_DIR := "res://assets/models/units/"
+const ASSET_DIR := "res://attempts/single_battle/units3d/models/"
 const GUARD_RIM := Color("#e7bb76")
 const UNDEAD_RIM := Color("#55dac1")
 

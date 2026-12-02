@@ -1,12 +1,27 @@
 extends Node3D
 ## 受击与死亡钩子只读。粒子和镜头使用画面时间，随机数属于表现层。
 const Soldier := preload("../siege_unit.gd")
-const UNDEAD_RIM := preload("../battle_units3d.gd").UNDEAD_RIM
+const UnitBatches := preload("../battle_units3d.gd")
+const DeathTiming := preload("death_timing.gd")
+const DEATH_MATERIAL := preload("death_particles.gdshader")
+const UNDEAD_RIM := UnitBatches.UNDEAD_RIM
+const DEATH_LIMIT := 384
 const SOUL_FLAME_PIXELS := 96
 const MIN_HURT_INTERVAL := 0.30
 const MAX_HURT_STRENGTH := 0.25
 
-enum ParticleKind { SOUL, EMBER, DEATH_DUST, DUST, CHIP, FRAGMENT, BREACH_DUST, FRENZY }
+enum ParticleKind { DEATH_DUST, DUST, CHIP, FRAGMENT, BREACH_DUST, FRENZY }
+enum DeathKind { EMBER, SOUL, RING }
+
+class DeathParticle extends RefCounted:
+	var kind: DeathKind
+	var origin: Vector3
+	var travel: Vector3
+	var start: float
+	var duration: float
+	var size: Vector2
+	var turn: float
+	var shake := false
 
 class Particle extends RefCounted:
 	var sprite := Sprite3D.new()
@@ -35,9 +50,13 @@ var observed_launches: Dictionary[int, float] = {}
 var active: Array[Particle] = []
 var available: Array[Particle] = []
 var peak_count := 0
+var death_peak := 0
+var death_particles: Array[DeathParticle] = []
+var death_batch: UnitBatches.Batch
+var sparks_visible := 0
+var flames_visible := 0
 var rng := RandomNumberGenerator.new()
 var camera_basis := Basis.IDENTITY
-var soul: Texture2D
 var dust: Texture2D
 var shard: Texture2D
 var shake_started := 0.0
@@ -54,7 +73,14 @@ func setup(world, tiles: Dictionary, display: Callable, view_params: Dictionary,
 	unit_stats = world.params.units
 	display_position = display
 	rng.seed = world.seed_value
-	soul = soul_texture(tiles.fire, float(config.soul_glow_opacity))
+	var fire := ShaderMaterial.new()
+	fire.shader = DEATH_MATERIAL
+	fire.set_shader_parameter("soul_fire", soul_texture(tiles.fire, float(config.soul_glow_opacity) * 0.65))
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	death_batch = UnitBatches.Batch.new(self, quad, fire, true)
+	death_batch.allocate(DEATH_LIMIT)
+	death_batch.flush()
 	dust = tiles.dust
 	shard = shard_texture()
 	for i in int(config.particle_limit):
@@ -106,28 +132,88 @@ func on_death(payload: Dictionary) -> void:
 	var origin: Vector3 = display_position.call(unit.nav_pos)
 	var large := unit.kind in ["giant", "cavalry"]
 	var size := float(config.large_death_scale) if large else 1.0
+	var died_at := float(unit.death_at if not unit.alive else unit.main.time)
+	var starts := died_at if sync_death_clock else clock
+	var land := DeathTiming.landing_time(unit.id)
+	var contact := land - float(death.collapse_seconds) * (1.0 - (47.0 if unit.kind == "giant" else 45.0) / 60.0)
 	if unit.faction == 1:
 		spawn(ParticleKind.DEATH_DUST, origin + Vector3.UP * 0.13, Vector3(0, 0.12, 0),
-			0.35, Vector2(0.50, 0.29) * size, Color(0.64, 0.51, 0.48, 0.32), 0.0)
+			0.30, Vector2(0.50, 0.29) * size, Color(0.64, 0.51, 0.48, 0.32), 0.0, contact, died_at)
 	else:
-		var fall := float(death.fall_seconds)
+		var forward := DeathTiming.fall_direction(unit, payload.get("source"))
+		var across := Vector3.UP.cross(forward)
 		var dissolve := float(death.dissolve_seconds)
-		var died_at := maxf(0.0, unit.death_at if not unit.alive else unit.main.time)
-		for i in int(death.spark_count):
-			var phase := (i + 0.5) / float(death.spark_count)
-			var edge := -unit.facing * ((1.0 - phase) * size * 0.48)
-			edge += Vector3.UP.cross(unit.facing) * rng.randf_range(-0.22, 0.22) * size
-			var drift := Vector3(rng.randf_range(-0.30, 0.30), rng.randf_range(0.44, 0.84),
-				rng.randf_range(-0.30, 0.30))
-			var spark := rng.randf_range(0.065, 0.145) * size
-			spawn(ParticleKind.EMBER, origin + edge + Vector3.UP * (0.12 + 0.12 * (1.0 - phase)),
-				drift, rng.randf_range(0.42, 0.65), Vector2(spark, spark * 1.65),
-				Color.WHITE, rng.randf_range(-0.42, 0.42), fall + dissolve * phase, died_at)
-		spawn(ParticleKind.SOUL, origin + Vector3.UP * 0.14, Vector3(0.17, 1.40, 0.10) * size,
-			float(death.flame_seconds), Vector2(0.30, 0.50) * size, Color.WHITE, 0.17,
-			fall + dissolve * 0.94, died_at)
-	if large:
+		var count := int(death.spark_count)
+		for i in count:
+			var phase := (i + 0.5) / float(count)
+			var edge := forward * size * (0.12 + phase * 0.87)
+			edge += across * rng.randf_range(-0.24, 0.24) * size
+			var drift := Vector3(rng.randf_range(-0.17, 0.17), rng.randf_range(0.38, 0.63),
+				rng.randf_range(-0.17, 0.17))
+			var spark := rng.randf_range(0.079, 0.13) * sqrt(size)
+			add_death_particle(DeathKind.EMBER, origin + edge + Vector3.UP * 0.14,
+				drift, starts + land + dissolve * lerpf(0.08, 0.71, phase),
+				rng.randf_range(0.27, 0.42), Vector2(spark, spark * 1.72), rng.randf_range(-0.42, 0.42))
+		add_death_particle(DeathKind.SOUL, origin + forward * 0.83 * size + Vector3.UP * 0.17,
+			Vector3(0.14, 0.70, 0.05) * size, starts + land + dissolve * 0.79,
+			float(death.flame_seconds), Vector2(0.23, 0.37) * sqrt(size), 0.19)
+	if unit.kind == "giant":
+		var ground := origin + Vector3.UP * 0.095
+		add_death_particle(DeathKind.RING, ground, Vector3.ZERO, starts + contact, 0.33,
+			Vector2.ONE * 2.1, 0.0, true)
+	elif large:
 		shake(float(config.large_death_shake_seconds), float(config.large_death_shake_amplitude))
+
+
+func add_death_particle(kind: DeathKind, origin: Vector3, travel: Vector3, start: float,
+		duration: float, size: Vector2, turn: float, shake_on_contact := false) -> void:
+	if death_particles.size() >= DEATH_LIMIT:
+		death_particles.pop_front()
+	var particle := DeathParticle.new()
+	particle.kind = kind
+	particle.origin = origin
+	particle.travel = travel
+	particle.start = start
+	particle.duration = duration
+	particle.size = size
+	particle.turn = turn
+	particle.shake = shake_on_contact
+	death_particles.append(particle)
+	death_peak = maxi(death_peak, death_particles.size())
+
+
+func draw_deaths(now: float) -> void:
+	death_batch.count = 0
+	sparks_visible = 0
+	flames_visible = 0
+	for i in range(death_particles.size() - 1, -1, -1):
+		var particle := death_particles[i]
+		var age := (now - particle.start) / particle.duration
+		if age < 0.0:
+			continue
+		if age >= 1.0:
+			death_particles.remove_at(i)
+			continue
+		if particle.shake:
+			particle.shake = false
+			shake(float(config.large_death_shake_seconds), float(config.large_death_shake_amplitude))
+		var basis := camera_basis.rotated(camera_basis.z, particle.turn * age)
+		var size := 1.0 - 0.76 * age
+		var opacity := smoothstep(0.0, 0.13, age) * (1.0 - smoothstep(0.27, 1.0, age))
+		var at := particle.origin + particle.travel * age
+		match particle.kind:
+			DeathKind.EMBER:
+				sparks_visible += 1
+			DeathKind.SOUL:
+				flames_visible += 1
+				at.x += sin(age * PI) * 0.12
+			DeathKind.RING:
+				basis = Basis(Vector3.RIGHT, -PI * 0.5)
+				size = 0.43 + 0.57 * age
+				opacity = 0.37 * (1.0 - smoothstep(0.06, 1.0, age))
+		basis = basis.scaled_local(Vector3(particle.size.x * size, particle.size.y * size, 1.0))
+		death_batch.push(Transform3D(basis, at), 0.0, opacity, 0.0, float(particle.kind))
+	death_batch.flush()
 
 
 func landing_dust(at: Vector3, height: float) -> void:
@@ -211,10 +297,9 @@ func spawn(kind: ParticleKind, origin: Vector3, travel: Vector3, seconds: float,
 	particle.size = size
 	particle.color = color
 	particle.turn = turn
-	var is_soul := kind in [ParticleKind.SOUL, ParticleKind.EMBER]
-	particle.sprite.texture = soul if is_soul else shard if kind in [ParticleKind.FRAGMENT, ParticleKind.FRENZY] else dust
-	particle.sprite.pixel_size = 1.0 / (SOUL_FLAME_PIXELS if is_soul else particle.sprite.texture.get_width())
-	particle.sprite.render_priority = 1 if is_soul or kind == ParticleKind.DEATH_DUST else 0
+	particle.sprite.texture = shard if kind in [ParticleKind.FRAGMENT, ParticleKind.FRENZY] else dust
+	particle.sprite.pixel_size = 1.0 / particle.sprite.texture.get_width()
+	particle.sprite.render_priority = 1 if kind == ParticleKind.DEATH_DUST else 0
 	draw_particle(particle, 0.0)
 	particle.sprite.visible = delay <= 0.0
 
@@ -252,6 +337,8 @@ func end_battle_dust(particle: Particle, id: int) -> void:
 
 func advance(delta: float) -> void:
 	clock += delta
+	if not sync_death_clock:
+		draw_deaths(clock)
 	while not tint_expirations.is_empty() and tint_expirations.front() <= clock:
 		tint_expirations.pop_front()
 	var hit_lifetime := maxf(hurt_interval(), float(config.hurt_seconds))
@@ -265,6 +352,8 @@ func advance(delta: float) -> void:
 
 
 func advance_deaths(now: float) -> void:
+	if sync_death_clock:
+		draw_deaths(now)
 	for i in range(active.size() - 1, -1, -1):
 		var particle := active[i]
 		if particle.effect_id < 0 and particle.battle_start >= 0.0:
@@ -290,14 +379,6 @@ func draw_particle(particle: Particle, age: float) -> void:
 	var at := particle.origin + particle.travel * age
 	var turn := particle.turn * age
 	match particle.kind:
-		ParticleKind.SOUL:
-			at.x += sin(age * PI) * 0.12
-			size = 1.0 - 0.78 * age
-			fade = smoothstep(0.0, 0.13, age) * (1.0 - smoothstep(0.55, 1.0, age))
-		ParticleKind.EMBER:
-			at.x += sin(age * PI) * 0.08
-			size = 1.0 - 0.68 * age
-			fade = smoothstep(0.0, 0.10, age) * (1.0 - smoothstep(0.15, 1.0, age))
 		ParticleKind.FRAGMENT:
 			var flight := minf(1.0, age / 0.69)
 			at = particle.origin + particle.travel * flight

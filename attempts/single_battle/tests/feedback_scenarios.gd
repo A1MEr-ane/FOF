@@ -88,7 +88,7 @@ func check_pool() -> void:
 	for i in 200:
 		var guard = add("shield", 1, Vector3(28.5 + i * 0.01, 0, 30.5), "coast")
 		guard.die(null)
-		within_limit = within_limit and fx.active.size() <= limit and fx.get_child_count() == limit
+		within_limit = within_limit and fx.active.size() <= limit and fx.get_child_count() == limit + 1
 	check(within_limit and w.hooks.counts.get("death", 0) == 200 and fx.peak_count == limit,
 		"200 次同一步死亡必须触达且始终遵守池上限")
 	fx.end_battle_dust(battle_dust, 42)
@@ -96,19 +96,22 @@ func check_pool() -> void:
 		"原有战斗尘土应占用同一池，旧尘土的到期不能回收已复用的槽位")
 	check(fx.active.front().origin.x >= 28.5 + (200 - limit) * 0.01 - 0.001,
 		"池满后必须先替换最旧的粒子")
-	var oldest := fx.active.front() as Fx.Particle
-	check(oldest.sprite.render_priority > dust_priority, "死亡尘土须绘制在战斗尘土之上")
+	var death_slots := fx.active.duplicate()
+	check(fx.active.front().sprite.render_priority > dust_priority, "死亡尘土须绘制在战斗尘土之上")
 	for i in 180:
 		fx.advance(1.0 / 60.0)
 		var visible := 0
 		for sprite in fx.get_children():
-			visible += int(sprite.visible)
-		within_limit = within_limit and visible == fx.active.size() and visible <= limit
+			visible += int(sprite is Sprite3D and sprite.visible)
+		var scheduled := 0
+		for particle in fx.active:
+			scheduled += int(particle.elapsed < 0.0)
+		within_limit = within_limit and visible + scheduled == fx.active.size() and visible <= limit
 	check(within_limit and fx.active.is_empty() and fx.available.size() == limit,
 		"可见粒子须遵守上限，且 3 秒后全部归池")
 	note("同帧死亡 200，活跃节点峰值 %d/%d，3 秒后剩余 %d" % [fx.peak_count, limit, fx.active.size()])
 	var reused_dust := fx.begin_battle_dust(43)
-	check(reused_dust == oldest and reused_dust.sprite.render_priority == dust_priority,
+	check(reused_dust in death_slots and reused_dust.sprite.render_priority == dust_priority,
 		"死亡粒子的槽位复用为战斗尘土时须恢复原绘制顺序")
 	fx.end_battle_dust(reused_dust, 43)
 

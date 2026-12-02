@@ -27,9 +27,22 @@ def stagger(base, wind, recoil, recover):
             {"recoil": 7})
 
 
-def collapse(base, stumble, falling, down, contact=40):
-    return ([(0, base), (8, stumble), (23, falling), (contact, down), (60, down)],
-            {"ground_contact": contact})
+def collapse(base, stumble, falling, down, contact=45):
+    def shift(pose_frame, bone, vertical, compression, tilt=1):
+        frame = pose_frame.copy()
+        (x, y, z), rotation, scale = frame[bone]
+        frame[bone] = (x, y, z+vertical), tuple(angle*tilt for angle in rotation), (
+            scale[0]*(1+(1-compression)*.4), scale[1], scale[2]*compression)
+        return frame
+
+    # The hips give way under the blow before the root turns over.
+    buckle = shift(stumble, "hips", -.066, 1)
+    buckle = shift(buckle, "spine", 0, .90)
+    impact = shift(down, "root", -.012, 1, 1.04)
+    impact = shift(impact, "spine", 0, .87)
+    bounce = shift(down, "root", .031, 1, .95)
+    return ([(0, base), (12, buckle), (28, falling), (contact, impact),
+             (contact+6, bounce), (60, down)], {"ground_contact": contact})
 
 
 def zombie_spawn(direction, delay, long_reach=False):

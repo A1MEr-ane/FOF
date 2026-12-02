@@ -1,0 +1,60 @@
+{
+  "fps": 60,
+  "height": 2.55,
+  "triangles": 2253,
+  "clips": {
+    "idle": {
+      "frames": 60,
+      "loop": true,
+      "events": {}
+    },
+    "walk": {
+      "frames": 60,
+      "loop": true,
+      "events": {
+        "step_l": 0,
+        "step_r": 30
+      }
+    },
+    "attack": {
+      "frames": 60,
+      "loop": false,
+      "events": {
+        "windup": 28,
+        "impact": 31,
+        "hold_end": 34
+      }
+    },
+    "wall_slam": {
+      "frames": 60,
+      "loop": false,
+      "events": {
+        "windup": 29,
+        "impact": 32,
+        "hold_end": 35
+      }
+    },
+    "hit": {
+      "frames": 60,
+      "loop": false,
+      "events": {
+        "recoil": 7
+      }
+    },
+    "death": {
+      "frames": 60,
+      "loop": false,
+      "events": {
+        "ground_contact": 47
+      }
+    },
+    "spawn": {
+      "frames": 60,
+      "loop": false,
+      "events": {
+        "chest": 31,
+        "step_r": 47
+      }
+    }
+  }
+}
