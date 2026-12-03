@@ -41,13 +41,14 @@ void fragment() {
 	float halo = 0.0;
 	if (death_progress > 0.0) {
 		float front = dissolve_threshold(dissolve_point) - death_progress;
+		// Normalize the distance to the front in screen pixels at any ortho zoom.
+		vec2 gradient = vec2(dFdx(front), dFdy(front));
+		float edge_px = front / max(length(gradient), 0.001);
 		if (front < 0.0) {
 			discard;
 		}
-		ember = 1.0 - smoothstep(0.006, 0.034, front);
-		halo = (1.0 - smoothstep(0.018, 0.105, front)) * 0.65;
-	} else if (death_progress < 0.0 && screen_dither(FRAGCOORD.xy) >= 1.0 + death_progress) {
-		discard;
+		ember = 1.0 - smoothstep(2.0, 3.8, edge_px);
+		halo = (1.0 - smoothstep(2.5, 7.0, edge_px)) * 0.76;
 	}
 	vec3 n = normalize(facing_world);
 	float light = dot(n, moon_direction);
@@ -70,10 +71,11 @@ void fragment() {
 	float rim_mask = (1.0 - step(0.5, UV.x)) * (1.0 - emissive);
 	vec3 color = mix(base, rim_color.rgb, rim_mask * edge * backlight * rim_strength);
 	color *= mix(vec3(1.0), clamp(hurt_color.rgb, vec3(0.0), vec3(1.0)), clamp(hurt_flash, 0.0, 0.25));
-	color *= mix(vec3(1.0), clamp(frenzy_color.rgb, vec3(0.0), vec3(1.0)), frenzy_tint);
-	color *= 1.0 - 0.60 * clamp(-death_progress * 2.5, 0.0, 1.0);
+	// The negative tint channel is reserved for the opaque defender sink.
+	color *= mix(vec3(1.0), clamp(frenzy_color.rgb, vec3(0.0), vec3(1.0)), max(0.0, frenzy_tint));
+	color *= 1.0 - 0.72 * smoothstep(0.0, 0.55, -frenzy_tint);
 	color = mix(color, vec3(1.0, 0.99, 0.96), clamp(hurt_flash - 1.0, 0.0, 1.0));
 	color = mix(color, soul_color.rgb, halo);
-	ALBEDO = mix(color, mix(soul_color.rgb, vec3(0.88, 1.0, 0.96), 0.57), ember);
-	EMISSION = soul_color.rgb * (0.26 * ember + 0.09 * halo);
+	ALBEDO = mix(color, mix(soul_color.rgb, vec3(0.76, 1.0, 0.91), 0.55), ember);
+	EMISSION = soul_color.rgb * (1.55 * ember + 0.36 * halo);
 }

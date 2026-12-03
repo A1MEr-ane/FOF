@@ -5,27 +5,10 @@ uniform vec3 dissolve_extent = vec3(1.0);
 varying vec3 dissolve_point;
 varying flat float death_progress;
 
-float dissolve_hash(vec3 p) {
-	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-	p += dot(p, p.yxz + 33.33);
-	return fract((p.x + p.y) * p.z);
-}
-
-float dissolve_noise(vec3 point) {
-	vec3 cell = floor(point);
-	vec3 f = smoothstep(vec3(0.0), vec3(1.0), fract(point));
-	return mix(
-		mix(mix(dissolve_hash(cell), dissolve_hash(cell + vec3(1, 0, 0)), f.x),
-			mix(dissolve_hash(cell + vec3(0, 1, 0)), dissolve_hash(cell + vec3(1, 1, 0)), f.x), f.y),
-		mix(mix(dissolve_hash(cell + vec3(0, 0, 1)), dissolve_hash(cell + vec3(1, 0, 1)), f.x),
-			mix(dissolve_hash(cell + vec3(0, 1, 1)), dissolve_hash(cell + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
-
-// Rest-space coordinates keep the edge attached to the figure during skinning.
+// A single height front in bind space survives skinning, including the final horizontal pose.
 float dissolve_threshold(vec3 rest) {
 	vec3 p = (rest - dissolve_origin) / max(dissolve_extent, vec3(0.01));
 	float height = clamp(p.y * 0.5 + 0.5, 0.0, 1.0);
-	float outer = clamp(length(p.xz), 0.0, 1.0);
-	float grain = dissolve_noise(p * vec3(10, 15, 10));
-	return 0.02 + 0.96 * clamp(0.64 * height + 0.20 * (1.0 - outer) + 0.16 * grain, 0.0, 1.0);
+	float ripple = 0.021 * sin(p.x * 6.0 + p.z * 3.1) + 0.012 * sin(p.z * 8.0 - p.x * 2.6);
+	return 0.038 + 0.922 * height + ripple;
 }

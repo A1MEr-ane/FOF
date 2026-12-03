@@ -55,10 +55,10 @@
     "stagger_seconds": 0.12,
     "dissolve_seconds": 0.86,
     "defender_fade_seconds": 0.94,
-    "defender_hold_seconds": 0.60,
-    "defender_sink_cells": 0.10,
+    "defender_hold_seconds": 0.54,
+    "defender_sink_heights": 1.2,
     "flame_seconds": 0.43,
-    "spark_count": 8
+    "spark_count": 4
   },
   "blood": {
     "limit": 150,

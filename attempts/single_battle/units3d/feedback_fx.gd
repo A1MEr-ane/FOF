@@ -144,13 +144,14 @@ func on_death(payload: Dictionary) -> void:
 		var across := Vector3.UP.cross(forward)
 		var dissolve := float(death.dissolve_seconds)
 		var count := int(death.spark_count)
+		var height := float(unit.main.params.view.sprite_heights.get(unit.kind, 1.5))
 		for i in count:
 			var phase := (i + 0.5) / float(count)
-			var edge := forward * size * (0.12 + phase * 0.87)
+			var edge := forward * height * lerpf(0.14, 0.83, phase)
 			edge += across * rng.randf_range(-0.24, 0.24) * size
-			var drift := Vector3(rng.randf_range(-0.17, 0.17), rng.randf_range(0.38, 0.63),
-				rng.randf_range(-0.17, 0.17))
-			var spark := rng.randf_range(0.079, 0.13) * sqrt(size)
+			var drift := Vector3(rng.randf_range(-0.12, 0.12), rng.randf_range(0.48, 0.82),
+				rng.randf_range(-0.12, 0.12))
+			var spark := rng.randf_range(0.105, 0.155) * sqrt(size)
 			add_death_particle(DeathKind.EMBER, origin + edge + Vector3.UP * 0.14,
 				drift, starts + land + dissolve * lerpf(0.08, 0.71, phase),
 				rng.randf_range(0.27, 0.42), Vector2(spark, spark * 1.72), rng.randf_range(-0.42, 0.42))

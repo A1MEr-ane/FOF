@@ -7,7 +7,6 @@ const LIGHTHOUSE_OUTLINE := preload("fx/lighthouse_outline.gdshader")
 const OUTLINE := preload("units3d/outline.gdshader")
 const GROUND_MARK := preload("units3d/ground_mark.gdshader")
 const DeathTiming := preload("units3d/death_timing.gd")
-const LEGACY_MODEL_DIR := "res://assets/models/units/"
 const LOD_FULL_MAP_PX := 22.0
 const MODEL_DIR := "res://attempts/single_battle/units3d/models/"
 const UNDEAD_RIM := Color("#55dac1")
@@ -88,7 +87,7 @@ class DeathPose extends RefCounted:
 	var stopped_pose: float
 	var stopped_yaw: float
 	var slope := 0.0
-	var ground := Vector3.INF
+	var bone_origin := Vector3.INF
 	var bones := 0.0
 	var started := false
 
@@ -98,7 +97,7 @@ class Model extends RefCounted:
 	var atlas: ImageTexture
 	var mesh: ArrayMesh
 	var body: Batch
-	var detail_mesh: ArrayMesh
+	var near_mesh: ArrayMesh
 	var distance_mesh: ArrayMesh
 	var bind_names := PackedStringArray()
 	var stealth: Batch
@@ -108,6 +107,7 @@ class Model extends RefCounted:
 	var scale_factor := 1.0
 	var atlas_rows := 0
 	var root_up := PackedVector3Array()
+	var death_center := Vector3.ZERO
 
 	func pose_row(name: String, phase: float) -> float:
 		var span: Vector2i = clips.get(name, clips.idle)
@@ -180,15 +180,16 @@ func setup(heights: Dictionary, hurt_color: Color, frenzy_color: Color, lighthou
 			material.set_shader_parameter("dissolve_origin", bounds.get_center())
 			material.set_shader_parameter("dissolve_extent", bounds.size * 0.5)
 		var split_ink := lighthouse and kind != "assassin"
-		model.detail_mesh = split_outline_surface(model.mesh, body_material, outline) if split_ink else null
-		if model.detail_mesh == null:
+		var surface := split_outline_surface(model.mesh, body_material, outline) if split_ink else null
+		if surface == null:
 			body_material.next_pass = outline
-		if split_ink:
-			var low := distance_mesh(folders[kind], kind, model.bind_names)
+		model.near_mesh = surface if surface != null else model.mesh
+		var material := body_material if surface == null else null
+		if lighthouse:
+			var low := distance_mesh(path + "_lod.scn", kind, model.bind_names)
 			if low != null:
-				model.distance_mesh = split_outline_surface(low, body_material, outline)
-		model.body = Batch.new(self, model.detail_mesh if model.detail_mesh != null else model.mesh,
-			null if model.detail_mesh != null else body_material, true)
+				model.distance_mesh = split_outline_surface(low, body_material, outline) if split_ink else low
+		model.body = Batch.new(self, model.near_mesh, material, true)
 		if kind == "assassin":
 			model.stealth = Batch.new(self, model.mesh, body_material, true, 0.47)
 		var size := Vector2(2.10, 1.58) if kind == "giant" else Vector2(1.9, 1.2) if kind == "cavalry" else Vector2(1.26, 0.96)
@@ -200,8 +201,10 @@ func setup(heights: Dictionary, hurt_color: Color, frenzy_color: Color, lighthou
 		models[kind] = model
 
 
-static func distance_mesh(folder: String, kind: String, names: PackedStringArray) -> ArrayMesh:
-	var scene := load(LEGACY_MODEL_DIR.path_join(folder + ".scn")) as PackedScene
+static func distance_mesh(path: String, kind: String, names: PackedStringArray) -> ArrayMesh:
+	var scene := load(path) as PackedScene
+	if scene == null:
+		return null
 	var source := scene.instantiate()
 	var figure := source.find_child("Figure", true, false) as MeshInstance3D
 	var remap := PackedInt32Array()
@@ -341,6 +344,7 @@ func bake(source: Node3D, fps: int, kind: String) -> Model:
 	var image := Image.create_empty(bind_bones.size() * 3, rows, false, Image.FORMAT_RGBAH)
 	var root := rig.find_bone("root")
 	var spine := rig.find_bone("spine")
+	var head := rig.find_bone("head")
 	model.root_up.resize(rows)
 	for name: String in model.clips:
 		var span: Vector2i = model.clips[name]
@@ -366,6 +370,9 @@ func bake(source: Node3D, fps: int, kind: String) -> Model:
 				var rest := rig.get_bone_rest(spine).basis.get_rotation_quaternion()
 				rig.set_bone_pose_rotation(spine, rest)
 			rig.force_update_all_bone_transforms()
+			if name == "death" and frame == span.y and head >= 0 and spine >= 0:
+				var chest := rig.get_bone_global_pose(spine).origin
+				model.death_center = chest.lerp(rig.get_bone_global_pose(head).origin, 0.82)
 			model.root_up[span.x + frame] = (rig.get_bone_global_pose(root).basis
 				* rig.get_bone_global_rest(root).basis.inverse()).y.normalized() if root >= 0 else Vector3.UP
 			for bind in bind_bones.size():
@@ -490,8 +497,10 @@ func begin_frame(units: Array) -> void:
 			if choose_far != far_view:
 				far_view = choose_far
 				for model: Model in models.values():
-					if model.distance_mesh != null and model.detail_mesh != null:
-						model.body.instances.mesh = model.distance_mesh if far_view else model.detail_mesh
+					if model.distance_mesh != null:
+						model.body.instances.mesh = model.distance_mesh if far_view else model.near_mesh
+						if model.stealth != null:
+							model.stealth.instances.mesh = model.distance_mesh if far_view else model.mesh
 	for model: Model in models.values():
 		model.body.count = 0
 		if model.stealth != null:
@@ -541,10 +550,10 @@ func end_frame() -> void:
 		var corpse := deaths[id]
 		if corpse.unit.alive or (corpse.unit.bones_until < 0.0 and corpse.unit.main.time - corpse.unit.death_at > 1.6):
 			deaths.erase(id)
-		elif corpse.unit.bones_until >= 0.0 and corpse.bones > 0.002 and corpse.ground.is_finite():
+		elif corpse.unit.bones_until >= 0.0 and corpse.bones > 0.002 and corpse.bone_origin.is_finite():
 			bone_piles.allocate(bone_piles.count + 1)
 			var basis := Basis(Vector3.UP, corpse.stopped_yaw).scaled(Vector3.ONE * corpse.bones)
-			bone_piles.push(Transform3D(basis, corpse.ground + Vector3.UP * 0.025))
+			bone_piles.push(Transform3D(basis, corpse.bone_origin + Vector3.UP * 0.025))
 	bone_piles.flush()
 	for model: Model in models.values():
 		visible_count += model.body.count
@@ -580,6 +589,7 @@ func push(model: Model, unit: Soldier, action: String, phase: float, position: V
 	var scale := Vector3.ONE * model.scale_factor
 	var basis := Basis(Vector3.UP, yaw)
 	var held_pose := -1.0
+	var sink := 0.0
 	if action == "death" and model.clips.has("death"):
 		if not deaths.has(unit.id):
 			on_death({"unit": unit})
@@ -600,7 +610,6 @@ func push(model: Model, unit: Soldier, action: String, phase: float, position: V
 		basis = Basis(Vector3.UP, yaw)
 		if not corpse.started:
 			corpse.started = true
-			corpse.ground = ground
 			if ground.is_finite():
 				var ahead: Vector3 = get_parent().field.walking_surface(ground + corpse.direction * height * 0.68)
 				if ahead.is_finite():
@@ -609,11 +618,17 @@ func push(model: Model, unit: Soldier, action: String, phase: float, position: V
 			basis = basis.rotated(corpse.direction.cross(Vector3.UP), corpse.slope * smoothstep(0.35, 0.9, phase))
 		if unit.faction == 0:
 			death = clampf((age - land) / tail, 0.0, 1.0)
-			corpse.bones = smoothstep(0.28, 0.79, death)
+			corpse.bones = smoothstep(0.46, 0.89, death)
+			if death > 0.0 and corpse.unit.bones_until >= 0.0 and ground.is_finite():
+				var body_center := position + basis * (model.death_center * model.scale_factor)
+				var field = get_parent().field
+				var contact: Vector3 = field.blood_surface(body_center)
+				corpse.bone_origin = contact if contact.is_finite() else ground
 		else:
 			var hold := float(timing.defender_hold_seconds)
-			death = -smoothstep(land + hold, land + tail, age)
-			position.y += death * float(timing.defender_sink_cells)
+			sink = smoothstep(land + hold, land + tail, age)
+			position.y -= sink * height * float(timing.defender_sink_heights)
+			death = 0.0
 	if action == "spawn" and not model.clips.has("spawn"):
 		var deformation := emergence(phase, height)
 		position.y += deformation.w
@@ -644,10 +659,11 @@ func push(model: Model, unit: Soldier, action: String, phase: float, position: V
 		var root_up := model.root_up[floori(row)].lerp(model.root_up[ceili(row)], fposmod(row, 1.0))
 		frame_max_tilt = maxf(frame_max_tilt, rad_to_deg((basis * root_up).angle_to(Vector3.UP)))
 	var batch := model.stealth if stealth and model.stealth != null else model.body
-	batch.push(Transform3D(basis.scaled_local(scale), position), pose, flash, death, frenzy)
+	batch.push(Transform3D(basis.scaled_local(scale), position), pose, flash, death,
+		-sink if sink > 0.0 else frenzy)
 	if ground.is_finite():
 		var mark := model.airborne_shadow if position.y - ground.y > 0.25 else model.shadow
-		var shrink := smoothstep(-height * 0.75, -0.02, position.y - ground.y) * (1.0 - absf(death))
+		var shrink := smoothstep(-height * 0.75, -0.02, position.y - ground.y) * (1.0 - maxf(death, sink))
 		if shrink > 0.001:
 			var size := model.scale_factor * shrink * shadow_scale
 			mark.push(Transform3D(Basis(Vector3.UP, yaw).scaled_local(model.shadow_quad_scale * Vector3(size, 1.0, size)),

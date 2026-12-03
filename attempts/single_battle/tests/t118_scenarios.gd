@@ -45,11 +45,17 @@ func check_dissolve() -> void:
 	var flame_start := -1.0
 	var flame_end := 0.0
 	var overlap := false
+	var feet: Vector3 = batch.sampled_transform.origin
+	var max_slide := 0.0
+	var bone_error := 0.0
 	for frame in 121:
 		w.time = frame * FRAME
 		view.refresh_units(1.0)
 		if batch.count > 0:
 			var sample := batch.sampled_custom_data
+			var pose := batch.sampled_transform
+			var offset := pose.origin - feet
+			max_slide = maxf(max_slide, Vector2(offset.x, offset.z).length())
 			check(sample.a + 0.00001 >= previous, "溶解进度须逐帧单调不减")
 			max_step = maxf(max_step, sample.a - previous)
 			previous = sample.a
@@ -58,7 +64,11 @@ func check_dissolve() -> void:
 					"最后一击应在原姿势短暂闪白")
 			if w.time < land:
 				check(is_zero_approx(sample.a), "身体须先完成倒地")
-			overlap = overlap or (sample.a > 0.05 and view.units3d.bone_piles.count > 0)
+			if sample.a > 0.46 and view.units3d.bone_piles.count > 0:
+				overlap = true
+				var center := pose * model.death_center
+				var bone := view.units3d.deaths[undead.id].bone_origin
+				bone_error = maxf(bone_error, Vector2(center.x - bone.x, center.z - bone.z).length())
 		sparks += view.feedback.sparks_visible
 		if view.feedback.flames_visible > 0:
 			if flame_start < 0.0:
@@ -70,11 +80,13 @@ func check_dissolve() -> void:
 	check(sparks > 0 and flame_start > land and flame_end < 1.8 and view.feedback.death_particles.is_empty(),
 		"少量火星与收尾火苗须及时回收")
 	check(overlap and view.units3d.bone_piles.count == 1, "骨堆须随溶解露出，并保留到重组")
+	check(max_slide <= 0.3 and bone_error < 0.05, "倒地脚下支点位移不超过 0.3 格，骨堆贴合溶解中的上身")
 	undead.reassemble()
 	view.refresh_units(1.0)
 	check(view.units3d.bone_piles.count == 0, "重组后释放骨堆实例")
 	note("倒地完成 %.3fs · 溶解单帧最大增量 %.4f · 火星可见实例累计 %d · 收尾 %.3f–%.3fs" %
 		[land, max_step, sparks, flame_start, flame_end])
+	note("倒地支点最大平移 %.3f 格 · 骨堆与消溶上身的平面误差 %.3f 格" % [max_slide, bone_error])
 
 	var directions := {}
 	var delays := {}
@@ -87,8 +99,9 @@ func check_dissolve() -> void:
 		delays[snappedf(Death.delay_for(zombie.id), 0.01)] = true
 		check(corpse.direction.z > 0.0 and Death.delay_for(zombie.id) < 0.12,
 			"倒向须背离攻击者，错开时间须落在 0–0.12 秒内")
-	check(directions.size() >= 8 and delays.size() >= 8 and view.feedback.death_particles.size() == 270,
-		"同帧三十具的倒向、延迟要分散，并保留八颗火星及一缕火苗")
+	var particles := 30 * (int(Death.SETTINGS.spark_count) + 1)
+	check(directions.size() >= 8 and delays.size() >= 8 and view.feedback.death_particles.size() == particles,
+		"同帧三十具的倒向、延迟要分散，每具使用四颗火星及一缕火苗")
 	w.time += 0.80
 	view.refresh_units(1.0)
 	check(view.units3d.visible_count == 32 and view.feedback.death_batch.count > 30,
@@ -104,15 +117,19 @@ func check_blood() -> void:
 	var batch := view.units3d.model_for(guard).body
 	batch.sample_custom_data = true
 	var land := Death.landing_time(guard.id)
-	w.time = land + 0.59
+	w.time = land + 0.53
 	view.refresh_units(1.0)
 	var settled := batch.sampled_transform.origin
-	check(batch.count > 0 and is_zero_approx(batch.sampled_custom_data.a), "守军倒地后停留约 0.6 秒")
-	w.time = land + 0.84
+	check(batch.count > 0 and is_zero_approx(batch.sampled_custom_data.r), "守军倒地后停留半秒")
+	w.time = land + 0.74
 	view.refresh_units(1.0)
 	var sinking := batch.sampled_transform.origin
-	check(batch.count > 0 and batch.sampled_custom_data.a < 0.0 and settled.y - sinking.y > 0.05,
-		"守军淡出时向下沉")
+	check(batch.count > 0 and is_zero_approx(batch.sampled_custom_data.a)
+		and batch.sampled_custom_data.r < -0.4 and settled.y - sinking.y > 0.25, "守军压暗、整体下沉")
+	w.time = land + 0.90
+	view.refresh_units(1.0)
+	check(batch.count > 0 and is_zero_approx(batch.sampled_custom_data.a)
+		and settled.y - batch.sampled_transform.origin.y > 0.60, "守军在 0.4 秒内沉过地面")
 	w.time = 0.0
 	var drowned = add("shield", 1, dock, "harbor")
 	# Spawn snaps to dry ground. Reproduce the position carried by a drowning death.
@@ -151,6 +168,7 @@ func check_blood() -> void:
 		styles[stain.style] = true
 	w.time = ready_at + 0.1
 	view.refresh_units(1.0)
+	check(batch.count == 200, "200 具守军身体共用盾兵批次")
 	check(styles.size() >= 3 and blood.get_child_count() == 1 and blood.batch.visible_instance_count == limit
 		and blood.waiting.size() == 50, "200 次死亡须覆盖三种变体、一个批次和 150 上限")
 	if blood.visible_stains.size() < 51 or blood.waiting.is_empty():

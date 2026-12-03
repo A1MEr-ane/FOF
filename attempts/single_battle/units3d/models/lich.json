@@ -1,7 +1,7 @@
 {
   "fps": 60,
   "height": 1.5,
-  "triangles": 1231,
+  "triangles": 1209,
   "clips": {
     "idle": {
       "frames": 60,
@@ -43,5 +43,6 @@
         "emerge": 16
       }
     }
-  }
+  },
+  "lod_triangles": 793
 }

@@ -14,9 +14,10 @@ void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
 	if (particle.x < 0.5) {
 		float radius = length(p);
-		float core = 1.0 - smoothstep(0.12, 0.31, radius);
-		float halo = 1.0 - smoothstep(0.12, 0.94, radius);
+		float core = 1.0 - smoothstep(0.20, 0.43, radius);
+		float halo = 1.0 - smoothstep(0.20, 0.94, radius);
 		ALBEDO = mix(gravefire.rgb, vec3(0.91, 1.0, 0.97), core);
+		EMISSION = gravefire.rgb * (1.10 * core + 0.24 * halo);
 		ALPHA = max(core, halo * 0.42) * particle.y;
 	} else if (particle.x < 1.5) {
 		vec4 flame = texture(soul_fire, UV);

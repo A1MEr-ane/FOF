@@ -7,7 +7,7 @@ const Battle := preload("../main.tscn")
 const View := preload("../siege_view.gd")
 const OUT := "res://shots/t136/"
 const YAW := [-22.0, -16.0, -29.0, 18.0, 16.0, -38.0, -48.0, -26.0]
-const TIMES := [0.0, 0.1, 0.4, 0.8, 1.2]
+const TIMES := [0.0, 0.1, 0.4, 0.8, 1.2, 1.5]
 const TILE := Vector2i(300, 278)
 
 var smoke := false
@@ -43,6 +43,7 @@ func run() -> void:
 	view.set_process(false)
 	if view.feedback == null:
 		view.setup_feedback()
+	audit_lod()
 	caption = make_caption(root)
 	await sequence("ghost", 0, Vector3(35.2, 0, 51.4), "03-undead-sequence.png")
 	await sequence("shield", 1, Vector3(38.8, 0, 51.2), "04-defender-sequence.png")
@@ -74,18 +75,24 @@ func studio() -> void:
 	camera.make_current()
 	caption = make_caption(stage)
 	var lineup := Image.create_empty(1440, 740, false, Image.FORMAT_RGBA8)
+	var small := Image.create_empty(386, 30, false, Image.FORMAT_RGBA8)
+	small.fill(Color("#394d60"))
 	aim(camera, Vector3.UP, 13.6)
 	for row in 2:
 		var group := Node3D.new()
 		stage.add_child(group)
 		for i in Catalog.KINDS.size():
 			place_model(group, Catalog.KINDS[i], (i - 3.5) * 2.55, YAW[i], row == 0)
-		caption.text = "Before" if row == 0 else "T136"
+		caption.text = "Before" if row == 0 else "T137"
 		caption.position = Vector2(26, 283)
 		var image := await grab(Vector2i(1440, 370))
 		lineup.blit_rect(image, Rect2i(Vector2i.ZERO, image.get_size()), Vector2i(0, row * 370))
+		var miniature := image.get_region(Rect2i(48, 58, 1344, 216))
+		miniature.resize(187, 30, Image.INTERPOLATE_LANCZOS)
+		small.blit_rect(miniature, Rect2i(Vector2i.ZERO, miniature.get_size()), Vector2i(row * 199, 0))
 		group.free()
 	save(lineup, "01-lineup-before-after.png")
+	save(small, "06-silhouette-small.png")
 	var heads := Image.create_empty(1080, 360, false, Image.FORMAT_RGBA8)
 	var kinds: Array[StringName] = [&"zombie", &"stitched_giant", &"shieldman"]
 	for i in kinds.size():
@@ -140,6 +147,7 @@ func aim(camera: Camera3D, focus: Vector3, size: float) -> void:
 
 func sequence(kind: String, faction: int, point: Vector3, filename: String) -> void:
 	var unit = add_unit(kind, faction, point)
+	unit.facing = Vector3(-0.8, 0, 0.6)
 	var zone: String = world.terrain.zone_at(unit.nav_pos)
 	var model = view.units3d.model_for(unit)
 	model.body.sample_custom_data = true
@@ -147,7 +155,7 @@ func sequence(kind: String, faction: int, point: Vector3, filename: String) -> v
 	var start: float = world.time
 	hit(unit, null, Vector3.FORWARD)
 	var sheet := Image.create_empty(TILE.x * TIMES.size(), TILE.y, false, Image.FORMAT_RGBA8)
-	focus_at(unit.nav_pos - Vector3.FORWARD * 0.42, 8.6, 0.52)
+	focus_at(unit.nav_pos - unit.facing * 0.42, 9.5, 0.67)
 	caption.position = Vector2((1440 - TILE.x) * 0.5 + 10.0, (900 - TILE.y) * 0.5 + 9.0)
 	for i in TIMES.size():
 		world.time = start + TIMES[i]
@@ -156,8 +164,9 @@ func sequence(kind: String, faction: int, point: Vector3, filename: String) -> v
 		if not smoke:
 			var frame := await grab(TILE)
 			sheet.blit_rect(frame, Rect2i(Vector2i.ZERO, TILE), Vector2i(TILE.x * i, 0))
-		print("T136 %s t=%.1f zone=%s flash=%.2f mask=%.3f" %
-			[kind, TIMES[i], zone, model.body.sampled_custom_data.b, model.body.sampled_custom_data.a])
+		var data: Color = model.body.sampled_custom_data if model.body.count > 0 else Color(0, 0, 0, 0)
+		print("T137 %s t=%.1f zone=%s flash=%.2f burn=%.3f sink=%.3f" %
+			[kind, TIMES[i], zone, data.b, data.a, maxf(0.0, -data.r)])
 	if not smoke:
 		save(sheet, filename)
 	world.time = start + 2.0
@@ -174,6 +183,8 @@ func slope() -> void:
 		var kind := "shield" if faction == 1 else "giant" if i == 8 else "ghost"
 		deaths.append(add_unit(kind, faction, point))
 	add_unit("pike", 1, Vector3(59.4, 0, 27.0))
+	add_unit("giant", 0, Vector3(57.8, 0, 25.0))
+	add_unit("ghost", 0, Vector3(57.8, 0, 26.4))
 	focus_at(Vector3(59.45, 0, 24.0), 13.4, 0.25)
 	view.refresh()
 	var start: float = world.time
@@ -198,6 +209,28 @@ func add_unit(kind: String, faction: int, point: Vector3):
 	var unit = world.spawn(kind, faction, point, world.terrain.zone_at(point))
 	unit.facing = Vector3.FORWARD
 	return unit
+
+
+func audit_lod() -> void:
+	var cutoff := root.get_visible_rect().size.y * 1.5 / view.units3d.LOD_FULL_MAP_PX
+	view.camera.size = cutoff * 1.01
+	view.refresh_units(1.0)
+	var models := view.units3d.models
+	for kind: String in models:
+		var model = models[kind]
+		var body_ok: bool = model.distance_mesh != null and model.body.instances.mesh == model.distance_mesh
+		var stealth_ok: bool = model.stealth == null or model.stealth.instances.mesh == model.distance_mesh
+		if not body_ok or not stealth_ok:
+			printerr("T137 missing or inactive far mesh for " + kind)
+			failed = true
+	view.camera.size = cutoff * 0.99
+	view.refresh_units(1.0)
+	for kind: String in models:
+		if models[kind].body.instances.mesh != models[kind].near_mesh:
+			printerr("T137 did not restore the near mesh for " + kind)
+			failed = true
+	print("T137 LOD: %d models, ortho size cutoff %.2f at %.0f px viewport height" %
+		[models.size(), cutoff, root.get_visible_rect().size.y])
 
 
 func hit(unit, source, direction: Vector3) -> void:
