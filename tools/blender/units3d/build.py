@@ -10,15 +10,13 @@ import bpy
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from batch_models import EXTRA_PARENTS, MODELS, OVAL, DOME
+from batch_models import EXTRA_PARENTS, MODELS, OVAL, DOME, oval
 from batch_motion import actions_for
 from motion import animate
 
 
 OCTAGON = ((-.68, -1), (.68, -1), (1, -.60), (1, .57),
            (.67, 1), (-.67, 1), (-1, .57), (-1, -.60))
-BRIM = ((-.67, -1), (.57, -1), (.94, -.65), (1, .24),
-        (.68, .81), (-.65, .98), (-1, .49), (-.98, -.52))
 ZOMBIE = dict(skin="#aebfc5", skin_dark="#879da8", skin_light="#ccd5d5",
               hollow="#243442", fire="#80e4da", hair="#344659", fringe="#4d6371",
               coat="#53677d", lapel="#758696", lining="#404f66", pants="#414b64",
@@ -84,17 +82,17 @@ class Figure:
                     (x, y, z+rz*.62, rx, ry), (x, y, z+rz, rx*.68, ry*.68)],
                    color, bone, ink, glow, section)
 
-    def rounded(self, center, radii, color, bone, *, axis=None, ink=True):
+    def rounded(self, center, radii, color, bone, *, axis=None, ink=True, sides=10):
         """Three oval bands and two poles. Rotate the loft for sleeves and forearms."""
         center = Vector(center)
         rx, ry, rz = radii
         rotation = Vector((0, 0, 1)).rotation_difference(axis.normalized()) if axis is not None else None
         vertices = [(0, 0, -rz)]
-        for z, radius in ((-.67, .74), (0, 1), (.67, .74)):
-            vertices.extend((x * rx * radius, y * ry * radius, z * rz) for x, y in OVAL)
+        for z, radius in ((-.65, .76), (0, 1), (.65, .76)):
+            vertices.extend((x * rx * radius, y * ry * radius, z * rz) for x, y in oval(sides))
         vertices.append((0, 0, rz))
         vertices = [center + (rotation @ Vector(v) if rotation else Vector(v)) for v in vertices]
-        n = len(OVAL)
+        n = sides
         faces = [(0, 1+(i+1)%n, 1+i) for i in range(n)]
         for a in (1, 1+n):
             faces.extend((a+i, a+(i+1)%n, a+n+(i+1)%n, a+n+i) for i in range(n))
@@ -119,16 +117,17 @@ class Figure:
     def pocket(self, width, depth):
         # The scalloped sole runs all the way around the pocket. The center of
         # the notch stays connected through every ring, including at full stride.
-        perimeter = ((0, -.58, .067), (.24, -.90, .044), (.50, -1, .009),
-                     (.78, -.94, 0), (1, -.54, .025), (1, .42, .027),
-                     (.76, .88, .004), (.48, .90, .012), (.22, .80, .044),
-                     (0, .56, .067), (-.22, .80, .044), (-.48, .90, .012),
-                     (-.76, .88, .004), (-1, .42, .027), (-1, -.54, .025),
-                     (-.78, -.94, 0), (-.50, -1, .009), (-.24, -.90, .044))
+        perimeter = ((0, -.43, .068), (.20, -.84, .035), (.48, -1, .008),
+                     (.75, -.92, 0), (.94, -.66, .012), (1, -.24, .022),
+                     (.93, .45, .013), (.73, .83, .003), (.45, .92, .014),
+                     (.19, .75, .035), (0, .46, .068), (-.19, .75, .035),
+                     (-.45, .92, .014), (-.73, .83, .003), (-.93, .45, .013),
+                     (-1, -.24, .022), (-.94, -.66, .012), (-.75, -.92, 0),
+                     (-.48, -1, .008), (-.20, -.84, .035))
         vertices, weights = [], []
         n = len(perimeter)
-        for layer, (radius, height, hip) in enumerate(((.77, 0, 0), (.96, .047, .05), (1, .105, .14),
-                                                       (.96, .167, .56), (.74, .315, 1))):
+        for layer, (radius, height, hip) in enumerate(((.72, 0, 0), (.96, .040, .05), (1, .084, .14),
+                                                       (.87, .143, .56), (.65, .248, 1))):
             for x, y, sole in perimeter:
                 vertices.append((x*width*radius, y*depth*radius, sole if layer == 0 else height + sole*.22))
                 right = min(1, max(0, .5 + x*.92))
@@ -162,6 +161,11 @@ class Figure:
     def face_patch(self, y, points, color, glow=False):
         self.add([(x, y, z) for x, z in points], [tuple(range(len(points)))],
                  color, "head", ink=False, glow=glow, smooth=False)
+
+    def curved_patch(self, profile, points, color, *, depth=.008, glow=False):
+        vertices = [on_loft(profile, (x, -1, z), depth) for x, z in points]
+        self.add(vertices, [tuple(range(len(points)))], color, "head",
+                 ink=False, glow=glow, smooth=False)
 
     def socket(self, x, y, z, width, height, brow="skin_dark"):
         # The socket slopes from a raised brow into a dark bed with a tiny pupil.
