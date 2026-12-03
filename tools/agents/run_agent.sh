@@ -56,7 +56,13 @@ run() {
     codex)
       /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex exec -C "$WT" -s workspace-write \
         --add-dir "$ROOT/.git" --add-dir "$HOME/.codex" ${IMG_ARGS[@]+"${IMG_ARGS[@]}"} \
-        -- "$PROMPT" >"$LOG" 2>&1 ;;
+        -- "$PROMPT" >"$LOG" 2>&1 &
+      local cpid=$!
+      ( sleep $((MAXMIN * 60)); kill "$cpid" 2>/dev/null && echo "[run_agent] 超过 ${MAXMIN} 分钟被终止" >>"$LOG" ) &
+      local cwd_=$!
+      wait "$cpid"; local ccode=$?
+      kill "$cwd_" 2>/dev/null
+      return $ccode ;;
     dsh)
       (cd "$WT" && exec "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
         --profile headless --patch "$ROOT/tools/agents/dsh-account.patch.yml" --json "$PROMPT") >"$LOG" 2>&1 &
