@@ -65,7 +65,7 @@ def zombie_actions():
                     (47, pose(lean=8, twist=14, right=(8, 0, -10), left=(-6, 0, 0))), (60, rest)],
                    {"windup": 24, "impact": 27, "hold_end": 30}),
         "hit": (reaction(False), {"recoil": 7}),
-        "death": (death(False), {"ground_contact": 40}),
+        "death": (death(False), {"ground_contact": 45}),
     }
 
 
@@ -111,7 +111,7 @@ def giant_actions():
                        (49, pose(lean=13, hip=(0, -.023, -.025), left=(4, -1, 0), right=(3, 1, 0))), (60, rest)],
                       {"windup": 29, "impact": 32, "hold_end": 35}),
         "hit": (reaction(True), {"recoil": 7}),
-        "death": (death(True), {"ground_contact": 44}),
+        "death": (death(True), {"ground_contact": 47}),
     }
 
 
@@ -128,19 +128,23 @@ def reaction(heavy):
 
 
 def death(heavy):
-    ground = 44 if heavy else 40
-    floor = pose(root=(.040, .031, .174 if heavy else .167), fall=-91, tilt=-9, twist=-15,
-                 left=(15, -9, -27), right=(22, 12, 24), head=(7, 6, 14), squash=.94)
+    contact = 47 if heavy else 45
+    lift = .200 if heavy else .218
+    floor = pose(root=(0, 0, lift), fall=-94, tilt=-5, twist=-10,
+                 left=(30, -9, -35), right=(24, 12, 31), head=(3, 6, 9), squash=.97)
     return [(0, pose()),
-            (6, pose(lean=-27, twist=-13, tilt=-7, left=(23, 0, -32), right=(-19, 8, 24))),
-            (17, pose(root=(.013, .018, .012), fall=-24, lean=-10, tilt=-6, twist=-17,
-                      hip=(0, .051, -.047), left=(23, 0, -22), right=(-7, -9, 21))),
-            (ground-10, pose(root=(.030, .026, .123), fall=-65, tilt=-8, twist=-19,
-                             left=(22, -5, -25), right=(20, 12, 21))),
-            (ground, floor),
-            (ground+4, pose(root=(.042, .031, .189 if heavy else .183), fall=-86, tilt=-8, twist=-16,
-                            left=(17, -9, -26), right=(23, 12, 24), head=(7, 6, 14), squash=.97)),
-            (55, floor), (60, floor)]
+            (11, pose(lean=-13, twist=-8, tilt=-6, hip=(0, .034, -.075),
+                      left=(24, 0, -22), right=(-11, 8, 27), feet=(-.027, .067, .003, 0), squash=.90)),
+            (23, pose(root=(0, 0, -.031), fall=-27, lean=-15, tilt=-5, twist=-15,
+                      hip=(0, .047, -.047), left=(27, 0, -29), right=(4, -9, 29),
+                      feet=(-.031, .062, 0, .016), squash=.98)),
+            (contact-8, pose(root=(0, 0, .127), fall=-69, tilt=-6, twist=-14,
+                             left=(28, -5, -30), right=(20, 12, 26))),
+            (contact, pose(root=(0, 0, lift-.016), fall=-98, tilt=-5, twist=-11,
+                           left=(32, -9, -39), right=(25, 12, 33), squash=.86)),
+            (contact+5, pose(root=(0, 0, lift+.024), fall=-90, tilt=-5, twist=-10,
+                             left=(27, -9, -34), right=(24, 12, 30), head=(4, 6, 9), squash=1.02)),
+            (60, floor)]
 
 
 def animate(skeleton, height, actions):

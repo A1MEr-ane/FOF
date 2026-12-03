@@ -1,0 +1,53 @@
+{
+  "fps": 60,
+  "height": 1.5,
+  "triangles": 1354,
+  "clips": {
+    "idle": {
+      "frames": 60,
+      "loop": true,
+      "events": {}
+    },
+    "walk": {
+      "frames": 60,
+      "loop": true,
+      "events": {
+        "step_l": 0,
+        "step_r": 30
+      }
+    },
+    "attack": {
+      "frames": 60,
+      "loop": false,
+      "events": {
+        "windup": 24,
+        "impact": 29,
+        "hold_end": 33
+      }
+    },
+    "block": {
+      "frames": 60,
+      "loop": false,
+      "events": {
+        "windup": 10,
+        "impact": 15,
+        "hold_end": 29
+      }
+    },
+    "hit": {
+      "frames": 60,
+      "loop": false,
+      "events": {
+        "recoil": 7
+      }
+    },
+    "death": {
+      "frames": 60,
+      "loop": false,
+      "events": {
+        "ground_contact": 45
+      }
+    }
+  },
+  "lod_triangles": 894
+}

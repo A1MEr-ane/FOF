@@ -49,11 +49,16 @@
     "particle_seconds": 0.30
   },
   "death": {
-    "fall_seconds": 0.4,
-    "dissolve_seconds": 1.2,
-    "defender_fade_seconds": 0.6,
-    "flame_seconds": 1.5,
-    "spark_count": 5
+    "fall_seconds": 0.62,
+    "freeze_seconds": 0.08,
+    "collapse_seconds": 0.42,
+    "stagger_seconds": 0.12,
+    "dissolve_seconds": 0.86,
+    "defender_fade_seconds": 0.94,
+    "defender_hold_seconds": 0.54,
+    "defender_sink_heights": 1.2,
+    "flame_seconds": 0.43,
+    "spark_count": 4
   },
   "blood": {
     "limit": 150,

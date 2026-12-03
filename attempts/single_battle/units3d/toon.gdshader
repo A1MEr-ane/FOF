@@ -4,6 +4,7 @@ render_mode unshaded, cull_back, shadows_disabled, fog_disabled;
 #include "bone_atlas.gdshaderinc"
 #include "death_dissolve.gdshaderinc"
 
+uniform vec4 soul_color : source_color = vec4(0.3333, 0.8549, 0.7569, 1.0);
 uniform vec4 rim_color : source_color = vec4(0.30, 0.86, 0.75, 1.0);
 uniform vec4 hurt_color : source_color = vec4(0.69, 0.42, 0.34, 1.0);
 uniform vec4 frenzy_color : source_color = vec4(0.92, 0.36, 0.81, 1.0);
@@ -37,14 +38,17 @@ void vertex() {
 
 void fragment() {
 	float ember = 0.0;
+	float halo = 0.0;
 	if (death_progress > 0.0) {
 		float front = dissolve_threshold(dissolve_point) - death_progress;
+		// Normalize the distance to the front in screen pixels at any ortho zoom.
+		vec2 gradient = vec2(dFdx(front), dFdy(front));
+		float edge_px = front / max(length(gradient), 0.001);
 		if (front < 0.0) {
 			discard;
 		}
-		ember = (1.0 - smoothstep(0.012, 0.091, front)) * smoothstep(0.0, 0.10, death_progress);
-	} else if (death_progress < 0.0 && screen_dither(FRAGCOORD.xy) >= 1.0 + death_progress) {
-		discard;
+		ember = 1.0 - smoothstep(2.0, 3.8, edge_px);
+		halo = (1.0 - smoothstep(2.5, 7.0, edge_px)) * 0.76;
 	}
 	vec3 n = normalize(facing_world);
 	float light = dot(n, moon_direction);
@@ -56,7 +60,9 @@ void fragment() {
 		+ 0.48 * smoothstep(0.72, 0.88, ray));
 	// glTF flips Blender's V axis, putting the painted glow mask above 0.5.
 	float emissive = step(0.5, UV.y);
-	vec3 base = palette * mix(band, vec3(1.12, 1.18, 1.16), emissive);
+	float height = clamp((dissolve_point.y - dissolve_origin.y) / max(dissolve_extent.y, 0.01) * 0.5 + 0.5, 0.0, 1.0);
+	float volume = mix(0.84, 1.08, smoothstep(0.0, 0.92, height));
+	vec3 base = palette * mix(band * volume, vec3(1.12, 1.18, 1.16), emissive);
 	if (OUTPUT_IS_SRGB) {
 		base = linear_to_srgb(base);
 	}
@@ -64,8 +70,12 @@ void fragment() {
 	float backlight = mix(smoothstep(-0.45, 0.32, -light), 1.0, rim_wrap);
 	float rim_mask = (1.0 - step(0.5, UV.x)) * (1.0 - emissive);
 	vec3 color = mix(base, rim_color.rgb, rim_mask * edge * backlight * rim_strength);
-	ALBEDO = color * mix(vec3(1.0), clamp(hurt_color.rgb, vec3(0.0), vec3(1.0)), hurt_flash);
-	ALBEDO *= mix(vec3(1.0), clamp(frenzy_color.rgb, vec3(0.0), vec3(1.0)), frenzy_tint);
-	ALBEDO = mix(ALBEDO, rim_color.rgb * 1.10, ember);
-	EMISSION = rim_color.rgb * (ember * 0.28);
+	color *= mix(vec3(1.0), clamp(hurt_color.rgb, vec3(0.0), vec3(1.0)), clamp(hurt_flash, 0.0, 0.25));
+	// The negative tint channel is reserved for the opaque defender sink.
+	color *= mix(vec3(1.0), clamp(frenzy_color.rgb, vec3(0.0), vec3(1.0)), max(0.0, frenzy_tint));
+	color *= 1.0 - 0.72 * smoothstep(0.0, 0.55, -frenzy_tint);
+	color = mix(color, vec3(1.0, 0.99, 0.96), clamp(hurt_flash - 1.0, 0.0, 1.0));
+	color = mix(color, soul_color.rgb, halo);
+	ALBEDO = mix(color, mix(soul_color.rgb, vec3(0.76, 1.0, 0.91), 0.55), ember);
+	EMISSION = soul_color.rgb * (1.55 * ember + 0.36 * halo);
 }

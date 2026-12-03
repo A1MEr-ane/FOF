@@ -98,7 +98,7 @@ func check_unit_models(view: View, world) -> void:
 	var zombie_models := {}
 	for unit in world.units:
 		var recipe: String = "pikeman" if unit.kind == "pike" else Sprites.FOLDERS[unit.kind]
-		var has_model: bool = not world.args.has("sprites") and ResourceLoader.exists("res://assets/models/units/" + recipe + ".scn", "PackedScene")
+		var has_model: bool = not world.args.has("sprites") and ResourceLoader.exists(Units.MODEL_DIR + recipe + ".scn", "PackedScene")
 		if has_model:
 			modeled += 1
 		var sprite: Sprite3D = view.actors[unit.id].sprite

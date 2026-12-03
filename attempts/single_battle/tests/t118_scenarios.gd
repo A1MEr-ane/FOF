@@ -1,7 +1,7 @@
 extends "behavior_scenario.gd"
 
 const View := preload("../siege_view.gd")
-const Fx := preload("../units3d/feedback_fx.gd")
+const Death := preload("../units3d/death_timing.gd")
 const Occlusion := preload("../camera/building_occlusion.gd")
 const Blood := preload("../units3d/battle_blood.gd")
 const Units3D := preload("../battle_units3d.gd")
@@ -31,60 +31,117 @@ func run_headless() -> Array:
 func check_dissolve() -> void:
 	view.setup_feedback()
 	var undead = add("ghost", 0, MELEE_POINT, "approach")
-	undead.die(null)
-	var batch := view.units3d.models.ghost.body as Units3D.Batch
+	check(undead != null, "需要可重组的丧尸夹具")
+	var model := view.units3d.model_for(undead)
+	var batch := model.body
 	batch.sample_custom_data = true
+	view.refresh_units(1.0)
+	var live_pose := batch.sampled_custom_data.g
+	undead.die(null)
+	var land := Death.landing_time(undead.id)
 	var previous := 0.0
-	var most_change := 0.0
-	var first := -1.0
+	var max_step := 0.0
 	var sparks := 0
-	var flame_end := 0.0
 	var flame_start := -1.0
-	for frame in 190:
+	var flame_end := 0.0
+	var overlap := false
+	var feet: Vector3 = batch.sampled_transform.origin
+	var max_slide := 0.0
+	var bone_error := 0.0
+	for frame in 121:
 		w.time = frame * FRAME
 		view.refresh_units(1.0)
-		if w.time < 1.599999:
-			check(batch.instances.visible_instance_count == 1, "倒地及溶解期间应保留同一个模型实例")
-			var progress := batch.sampled_custom_data.a
-			check(progress + 0.000001 >= previous, "溶解进度须逐帧单调不减")
-			if frame == 24:
-				first = progress
-			most_change = maxf(most_change, progress - previous)
-			previous = progress
-		for particle in view.feedback.active:
-			if particle.sprite.visible and particle.sprite.modulate.a > 0.0:
-				if particle.kind == Fx.ParticleKind.EMBER and w.time <= 1.6:
-					sparks += 1
-				elif particle.kind == Fx.ParticleKind.SOUL:
-					if flame_start < 0.0:
-						flame_start = w.time
-					flame_end = w.time
-		if frame == 120:
-			check(batch.instances.visible_instance_count == 0 and view.actors.is_empty()
-				and view.blood.batch.visible_instance_count == 0, "两秒后亡灵模型、角色节点及贴地残留须清除")
-	check(first == 0.0 and is_equal_approx(previous, 1.0) and most_change < 0.02,
-		"溶解在 0.4 秒为 0，在 1.6 秒前达到 1，且相邻帧无跳变")
-	check(sparks > 0 and flame_start > 1.4 and absf(flame_end - flame_start - 1.5) <= 0.06
-		and view.feedback.active.is_empty(), "须有与溶解重叠的冥火星和收尾火苗")
-	note("0.4s：%.3f · 1.6s 前：%.3f · 单帧最大变化 %.4f · 火星可见样本 %d · 收尾 %.2fs" %
-		[first, previous, most_change, sparks, flame_end - flame_start])
+		if batch.count > 0:
+			var sample := batch.sampled_custom_data
+			var pose := batch.sampled_transform
+			var offset := pose.origin - feet
+			max_slide = maxf(max_slide, Vector2(offset.x, offset.z).length())
+			check(sample.a + 0.00001 >= previous, "溶解进度须逐帧单调不减")
+			max_step = maxf(max_step, sample.a - previous)
+			previous = sample.a
+			if w.time < float(Death.SETTINGS.freeze_seconds):
+				check(is_equal_approx(sample.g, live_pose) and sample.b > 1.0,
+					"最后一击应在原姿势短暂闪白")
+			if w.time < land:
+				check(is_zero_approx(sample.a), "身体须先完成倒地")
+			if sample.a > 0.46 and view.units3d.bone_piles.count > 0:
+				overlap = true
+				var center := pose * model.death_center
+				var bone := view.units3d.deaths[undead.id].bone_origin
+				bone_error = maxf(bone_error, Vector2(center.x - bone.x, center.z - bone.z).length())
+		sparks += view.feedback.sparks_visible
+		if view.feedback.flames_visible > 0:
+			if flame_start < 0.0:
+				flame_start = w.time
+			flame_end = w.time
+	check(not undead.alive and undead.hp == 0 and undead.death_at == 0.0, "死亡动画期间模拟结果应已生效")
+	check(previous > 0.96 and max_step < 0.021 and batch.count == 0 and not view.actors.has(undead.id),
+		"溶解须连续完成并释放身体和角色节点")
+	check(sparks > 0 and flame_start > land and flame_end < 1.8 and view.feedback.death_particles.is_empty(),
+		"少量火星与收尾火苗须及时回收")
+	check(overlap and view.units3d.bone_piles.count == 1, "骨堆须随溶解露出，并保留到重组")
+	check(max_slide <= 0.3 and bone_error < 0.05, "倒地脚下支点位移不超过 0.3 格，骨堆贴合溶解中的上身")
+	undead.reassemble()
+	view.refresh_units(1.0)
+	check(view.units3d.bone_piles.count == 0, "重组后释放骨堆实例")
+	note("倒地完成 %.3fs · 溶解单帧最大增量 %.4f · 火星可见实例累计 %d · 收尾 %.3f–%.3fs" %
+		[land, max_step, sparks, flame_start, flame_end])
+	note("倒地支点最大平移 %.3f 格 · 骨堆与消溶上身的平面误差 %.3f 格" % [max_slide, bone_error])
+
+	var directions := {}
+	var delays := {}
+	var source = add("shield", 1, MELEE_POINT + Vector3.FORWARD * 2.0, "approach")
+	for i in 30:
+		var zombie = add("ghost", 0, MELEE_POINT + Vector3.RIGHT * i * 0.10, "approach")
+		zombie.die(source)
+		var corpse := view.units3d.deaths[zombie.id]
+		directions[snappedf(corpse.direction.x, 0.02)] = true
+		delays[snappedf(Death.delay_for(zombie.id), 0.01)] = true
+		check(corpse.direction.z > 0.0 and Death.delay_for(zombie.id) < 0.12,
+			"倒向须背离攻击者，错开时间须落在 0–0.12 秒内")
+	var particles := 30 * (int(Death.SETTINGS.spark_count) + 1)
+	check(directions.size() >= 8 and delays.size() >= 8 and view.feedback.death_particles.size() == particles,
+		"同帧三十具的倒向、延迟要分散，每具使用四颗火星及一缕火苗")
+	w.time += 0.80
+	view.refresh_units(1.0)
+	check(view.units3d.visible_count == 32 and view.feedback.death_batch.count > 30,
+		"同帧死亡须继续使用身体和火星 MultiMesh")
+	note("同帧 30 具 · 入池 %d 粒子 · 0.8s 同批 %d 可见粒子" %
+		[view.feedback.death_peak, view.feedback.death_batch.count])
 
 
 func check_blood() -> void:
 	var dock := Vector3(60.5, 0, 33.5)
 	var guard = add("shield", 1, dock, "harbor")
+	guard.die(null)
+	var batch := view.units3d.model_for(guard).body
+	batch.sample_custom_data = true
+	var land := Death.landing_time(guard.id)
+	w.time = land + 0.53
+	view.refresh_units(1.0)
+	var settled := batch.sampled_transform.origin
+	check(batch.count > 0 and is_zero_approx(batch.sampled_custom_data.r), "守军倒地后停留半秒")
+	w.time = land + 0.74
+	view.refresh_units(1.0)
+	var sinking := batch.sampled_transform.origin
+	check(batch.count > 0 and is_zero_approx(batch.sampled_custom_data.a)
+		and batch.sampled_custom_data.r < -0.4 and settled.y - sinking.y > 0.25, "守军压暗、整体下沉")
+	w.time = land + 0.90
+	view.refresh_units(1.0)
+	check(batch.count > 0 and is_zero_approx(batch.sampled_custom_data.a)
+		and settled.y - batch.sampled_transform.origin.y > 0.60, "守军在 0.4 秒内沉过地面")
+	w.time = 0.0
 	var drowned = add("shield", 1, dock, "harbor")
 	# Spawn snaps to dry ground. Reproduce the position carried by a drowning death.
 	drowned.nav_pos = Vector3(65.5, w.terrain.water_height, 33.5)
 	drowned.previous_pos = drowned.nav_pos
 	check(not w.terrain.is_land_at(drowned.nav_pos), "涉水夹具实际位于水面")
-	guard.die(null)
 	drowned.die(null)
-	w.time = 1.0
+	w.time = 1.57
 	view.refresh_units(1.0)
 	var blood := view.blood
 	check(view.units3d.visible_count == 0 and view.actors.is_empty() and blood.batch.visible_instance_count == 1,
-		"守军死亡约一秒后无身体，码头有且仅有一个血迹")
+		"守军 1.57 秒后无身体，码头有且仅有一个血迹")
 	if blood.visible_stains.is_empty():
 		return
 	var stamp := blood.visible_stains.front() as Blood.Stain
@@ -111,6 +168,7 @@ func check_blood() -> void:
 		styles[stain.style] = true
 	w.time = ready_at + 0.1
 	view.refresh_units(1.0)
+	check(batch.count == 200, "200 具守军身体共用盾兵批次")
 	check(styles.size() >= 3 and blood.get_child_count() == 1 and blood.batch.visible_instance_count == limit
 		and blood.waiting.size() == 50, "200 次死亡须覆盖三种变体、一个批次和 150 上限")
 	if blood.visible_stains.size() < 51 or blood.waiting.is_empty():

@@ -1,9 +1,9 @@
 extends RefCounted
 
-const ZOMBIE := preload("res://assets/models/units/zombie.scn")
-const GIANT := preload("res://assets/models/units/stitched_giant.scn")
-const ZOMBIE_SPEC := preload("res://assets/models/units/zombie.json")
-const GIANT_SPEC := preload("res://assets/models/units/stitched_giant.json")
+const ZOMBIE := preload("models/zombie.scn")
+const GIANT := preload("models/stitched_giant.scn")
+const ZOMBIE_SPEC := preload("models/zombie.json")
+const GIANT_SPEC := preload("models/stitched_giant.json")
 const TOON := preload("toon.gdshader")
 const OUTLINE := preload("outline.gdshader")
 const GROUND_MARK := preload("ground_mark.gdshader")

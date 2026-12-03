@@ -188,7 +188,8 @@ func run() -> void:
 		float(total_calls) / frames, float(total_primitives) / frames, (ready_at - startup) / 1000.0])
 	print_field_geometry(world.view.field)
 	if feedback != null:
-		print("T107 FEEDBACK: enabled, stress=%s, peak=%d/%d" % [stress, feedback.peak_count, int(feedback.config.particle_limit)])
+		print("T107 FEEDBACK: enabled, stress=%s, peak=%d/%d, death particles=%d/%d" % [
+			stress, feedback.peak_count, int(feedback.config.particle_limit), feedback.death_peak, feedback.DEATH_LIMIT])
 	var rendered_expected_mode := minimum_modeled == 0 if sprites else minimum_modeled >= needed
 	var blood_full := not stress or minimum_blood == int(blood.config.limit)
 	if stress:
