@@ -19,3 +19,7 @@ anti_aliasing/quality/msaa_3d=2
 [autoload]
 
 Run="*res://scripts/campaign/run_state.gd"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://tools/verify/web_export/plugin.cfg")

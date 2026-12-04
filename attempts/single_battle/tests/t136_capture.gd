@@ -15,6 +15,7 @@ var world
 var view: View
 var caption: Label
 var failed := false
+var output_dir := OUT
 
 
 func _initialize() -> void:
@@ -22,14 +23,18 @@ func _initialize() -> void:
 
 
 func run() -> void:
-	smoke = "--smoke" in OS.get_cmdline_user_args()
+	var args := OS.get_cmdline_user_args()
+	smoke = "--smoke" in args
+	for arg in args:
+		if arg.begins_with("--out="):
+			output_dir = arg.trim_prefix("--out=")
 	if not smoke and DisplayServer.get_name() == "headless":
 		printerr("T136 capture requires graphical Godot.")
 		quit(2)
 		return
 	root.size = Vector2i(1440, 900)
 	if not smoke:
-		DirAccess.make_dir_recursive_absolute(OUT)
+		DirAccess.make_dir_recursive_absolute(output_dir)
 		await studio()
 	world = Battle.instantiate()
 	world.args = {"map": "lighthouse", "strategy": "manual", "seed": "7"}
@@ -153,10 +158,12 @@ func sequence(kind: String, faction: int, point: Vector3, filename: String) -> v
 	model.body.sample_custom_data = true
 	view.refresh_units(1.0)
 	var start: float = world.time
-	hit(unit, null, Vector3.FORWARD)
 	var sheet := Image.create_empty(TILE.x * TIMES.size(), TILE.y, false, Image.FORMAT_RGBA8)
 	focus_at(unit.nav_pos - unit.facing * 0.42, 9.5, 0.67)
 	caption.position = Vector2((1440 - TILE.x) * 0.5 + 10.0, (900 - TILE.y) * 0.5 + 9.0)
+	if not smoke and RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		await check_unit_pixels(kind, model.body.instances)
+	hit(unit, null, Vector3.FORWARD)
 	for i in TIMES.size():
 		world.time = start + TIMES[i]
 		view.refresh_units(1.0)
@@ -170,6 +177,30 @@ func sequence(kind: String, faction: int, point: Vector3, filename: String) -> v
 	if not smoke:
 		save(sheet, filename)
 	world.time = start + 2.0
+
+
+func check_unit_pixels(kind: String, batch: MultiMesh) -> void:
+	# Subtract the same scene with the batch hidden so sea, terrain and HUD cannot pass.
+	var count := batch.visible_instance_count
+	batch.visible_instance_count = 0
+	var background := await grab(TILE)
+	batch.visible_instance_count = count
+	var frame := await grab(TILE)
+	var changed := 0
+	var lit := 0
+	for y in TILE.y:
+		for x in TILE.x:
+			var pixel := frame.get_pixel(x, y)
+			var behind := background.get_pixel(x, y)
+			if maxf(absf(pixel.r - behind.r), maxf(absf(pixel.g - behind.g), absf(pixel.b - behind.b))) < 0.07:
+				continue
+			changed += 1
+			if pixel.v > 0.18:
+				lit += 1
+	print("T138 PIXELS %s: %d / %d lit unit pixels" % [kind, lit, changed])
+	if changed < 80 or lit * 2 < changed:
+		printerr("T138 expected a visible, colored body for " + kind)
+		failed = true
 
 
 func slope() -> void:
@@ -253,9 +284,10 @@ func grab(size: Vector2i) -> Image:
 
 
 func save(image: Image, filename: String) -> void:
-	var error := image.save_png(OUT + filename)
+	var path := output_dir.path_join(filename)
+	var error := image.save_png(path)
 	if error != OK:
 		printerr("T136 unable to save " + filename + ": " + error_string(error))
 		failed = true
 	else:
-		print("T136 CAPTURE " + OUT + filename)
+		print("T136 CAPTURE " + path)

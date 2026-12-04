@@ -56,6 +56,7 @@ class Batch extends RefCounted:
 	func _init(parent: Node3D, mesh: Mesh, material: Material, poses: bool, transparency := 0.0) -> void:
 		instances.transform_format = MultiMesh.TRANSFORM_3D
 		instances.use_custom_data = poses
+		instances.use_colors = poses and RenderingServer.get_current_rendering_method() == "gl_compatibility"
 		instances.mesh = mesh
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = instances
@@ -67,6 +68,10 @@ class Batch extends RefCounted:
 	func allocate(needed: int) -> void:
 		if needed > instances.instance_count:
 			instances.instance_count = maxi(needed, maxi(16, instances.instance_count * 2))
+			# GLES3 packs color with custom data and multiplies it into COLOR.
+			if instances.use_colors:
+				for i in instances.instance_count:
+					instances.set_instance_color(i, Color.WHITE)
 
 	func push(transform: Transform3D, pose := -1.0, flash := 0.0, death := 0.0, frenzy := 0.0) -> void:
 		instances.set_instance_transform(count, transform)
@@ -191,7 +196,16 @@ func setup(heights: Dictionary, hurt_color: Color, frenzy_color: Color, lighthou
 				model.distance_mesh = split_outline_surface(low, body_material, outline) if split_ink else low
 		model.body = Batch.new(self, model.near_mesh, material, true)
 		if kind == "assassin":
-			model.stealth = Batch.new(self, model.mesh, body_material, true, 0.47)
+			var stealth_material := body_material
+			const TRANSPARENCY := 0.47
+			if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+				# GeometryInstance3D.transparency is only implemented by Forward+.
+				stealth_material = body_material.duplicate() as ShaderMaterial
+				var stealth_outline := outline.duplicate() as ShaderMaterial
+				stealth_material.next_pass = stealth_outline
+				for pass_material: ShaderMaterial in [stealth_material, stealth_outline]:
+					pass_material.set_shader_parameter("unit_opacity", 1.0 - TRANSPARENCY)
+			model.stealth = Batch.new(self, model.mesh, stealth_material, true, TRANSPARENCY)
 		var size := Vector2(2.10, 1.58) if kind == "giant" else Vector2(1.9, 1.2) if kind == "cavalry" else Vector2(1.26, 0.96)
 		var shadows := shared_shadows if lighthouse else make_shadows(size)
 		model.shadow = shadows[0]

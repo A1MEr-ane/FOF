@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled, depth_draw_never;
 
+#include "../fx/spatial_color.gdshaderinc"
+
 uniform sampler2D soul_fire : source_color, filter_linear, repeat_disable;
 uniform vec4 gravefire : source_color = vec4(0.3333, 0.8549, 0.7569, 1.0);
 uniform vec4 dust : source_color = vec4(0.70, 0.60, 0.52, 1.0);
@@ -16,7 +18,7 @@ void fragment() {
 		float radius = length(p);
 		float core = 1.0 - smoothstep(0.20, 0.43, radius);
 		float halo = 1.0 - smoothstep(0.20, 0.94, radius);
-		ALBEDO = mix(gravefire.rgb, vec3(0.91, 1.0, 0.97), core);
+		ALBEDO = spatial_output_color(mix(spatial_linear_color(gravefire.rgb), vec3(0.91, 1.0, 0.97), core));
 		EMISSION = gravefire.rgb * (1.10 * core + 0.24 * halo);
 		ALPHA = max(core, halo * 0.42) * particle.y;
 	} else if (particle.x < 1.5) {

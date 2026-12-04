@@ -2,8 +2,13 @@
 
 uniform vec3 dissolve_origin;
 uniform vec3 dissolve_extent = vec3(1.0);
+uniform float unit_opacity = 1.0;
 varying vec3 dissolve_point;
 varying flat float death_progress;
+
+bool unit_coverage(vec2 screen_point) {
+	return !OUTPUT_IS_SRGB || unit_opacity >= 1.0 || screen_dither(screen_point) < unit_opacity;
+}
 
 // A single height front in bind space survives skinning, including the final horizontal pose.
 float dissolve_threshold(vec3 rest) {

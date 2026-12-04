@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, shadows_disabled, fog_disabled;
 
 #include "beam.gdshaderinc"
+#include "../../fx/spatial_color.gdshaderinc"
 
 // The shared field carries shore distance (G) for the sea and lantern light (B).
 uniform sampler2D field : filter_linear, repeat_disable;
@@ -27,5 +28,5 @@ void fragment() {
 			night = lighthouse_sweep(night, pigment, p, elevation_fade);
 		}
 	}
-	ALBEDO = night;
+	ALBEDO = spatial_output_color(night);
 }
