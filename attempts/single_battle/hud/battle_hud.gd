@@ -6,7 +6,7 @@ const GOLD := Card.GOLD
 const TEXT := Card.TEXT
 const FIRE := Card.FIRE
 const DAWN := Color("#eac58a")
-const HUD_FONT := preload("t56-sans.ttf")
+const FONT_PATH := "res://attempts/single_battle/hud/t56-sans.ttf"
 const CARD_ROOT := "res://art/units/cards/"
 const CLOCK_SIZE := Vector2(218, 62)
 const SPEED_SIZE := Vector2(55, 39)
@@ -126,10 +126,10 @@ func setup(motion: Dictionary, roster: Array, prices: Dictionary, toggle_speed: 
 		var kind: String = entry[0]
 		var id := "zombie" if kind == "ghost" else kind
 		var path := CARD_ROOT.path_join(id + "_256.png")
-		var portrait := load(path) as Texture2D
+		var image := Image.load_from_file(path)
 		var card := Card.new()
 		card_row.add_child(card)
-		card.setup(entry[1], str(roundi(float(prices[kind]))), portrait.get_image(), theme.default_font, bold, settings)
+		card.setup(entry[1], str(roundi(float(prices[kind]))), image, theme.default_font, bold, settings)
 		card.name = id.capitalize()
 		card.tooltip_text = "%s · %s  [%d]" % [entry[1], entry[2], i + 1]
 		card.position.x = i * (float(settings.card_size[0]) + CARD_GAP)
@@ -169,10 +169,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func battle_theme() -> Theme:
 	var skin := Theme.new()
+	var font := FontFile.new()
+	font.data = FileAccess.get_file_as_bytes(FONT_PATH)
 	bold = FontVariation.new()
-	bold.base_font = HUD_FONT
+	bold.base_font = font
 	bold.variation_embolden = 0.62
-	skin.default_font = HUD_FONT
+	skin.default_font = font
 	skin.default_font_size = 15
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		skin.set_color(state, "Button", TEXT)
