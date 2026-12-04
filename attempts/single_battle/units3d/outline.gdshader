@@ -31,7 +31,7 @@ void vertex() {
 
 void fragment() {
 	// Trim slightly ahead of the body so the ink never fills a dissolved hole.
-	if (death_progress > 0.0 && dissolve_threshold(dissolve_point) < death_progress + 0.023) {
+	if (!unit_coverage(FRAGCOORD.xy) || (death_progress > 0.0 && dissolve_threshold(dissolve_point) < death_progress + 0.023)) {
 		discard;
 	}
 	ALBEDO = ink_color.rgb;
