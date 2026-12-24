@@ -57,10 +57,12 @@
 - 第一个原型：1 个兵种、朝向镜头的精灵、部位换色、一步一跳移动、错开的决策节拍、冲击累积与击倒
 
 ## 运行与验证
-- `godot --path .` 进入天涯灯塔攻防。也可在 Godot 编辑器按 F6 运行 `attempts/single_battle/main.tscn`，或按 F5 运行项目。操作见 [灯塔 demo 游玩说明](docs/map-lighthouse.md#如何游玩-demo)。
-- `godot --path . -- --map=greytide` 进入灰潮港 v2。
-- `godot --headless --path . -- --strategy=mixed --seed=1` 无头运行灯塔整局并输出 `SINGLE_BATTLE {json}`。`--strategy=main` 让机器人只从西滩部署丧尸。
-- `tools/verify/single_battle.sh` 运行单局回归。灯塔截图运行 `godot --path . -- --capture=t133`，输出到 `shots/t133/`。灰潮港截图可用 `godot --path . -- --map=greytide --capture=t113 --seed=7`，输出到 `shots/t113/`。T95 独立取景脚本使用 `godot --path . --script res://attempts/single_battle/terrain/capture.gd -- --map=greytide --strategy=manual --seed=7`。
+- `godot --path .` 直接进入自走棋原型（加 `-- --seed=N` 固定一局）。验证运行 `tools/verify/autobattler.sh`，平衡统计加 `--balance`，截图运行 `godot --path . --script res://attempts/autobattler/view/capture.gd`。
+- 以下是已停下的攻城 demo，启动时要写明场景 `res://attempts/single_battle/main.tscn`：
+- `godot --path . res://attempts/single_battle/main.tscn` 进入天涯灯塔攻防。操作见 [灯塔 demo 游玩说明](docs/map-lighthouse.md#如何游玩-demo)。
+- `godot --path . res://attempts/single_battle/main.tscn -- --map=greytide` 进入灰潮港 v2。
+- `godot --headless --path . res://attempts/single_battle/main.tscn -- --strategy=mixed --seed=1` 无头运行灯塔整局并输出 `SINGLE_BATTLE {json}`。`--strategy=main` 让机器人只从西滩部署丧尸。
+- `tools/verify/single_battle.sh` 运行单局回归。灯塔截图运行 `godot --path . res://attempts/single_battle/main.tscn -- --capture=t133`，输出到 `shots/t133/`。灰潮港截图可用 `godot --path . res://attempts/single_battle/main.tscn -- --map=greytide --capture=t113 --seed=7`，输出到 `shots/t113/`。T95 独立取景脚本使用 `godot --path . --script res://attempts/single_battle/terrain/capture.gd -- --map=greytide --strategy=manual --seed=7`。
 - 早期原型仍可用 `godot --path . res://scenes/main.tscn` 启动。无头回放用 `godot --headless --path . res://scenes/main.tscn -- --auto --quit_at=60 --quit_on_end --seed=7`，输出 `RESULT {json}`。
 
 ## 参考资料
