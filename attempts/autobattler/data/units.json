@@ -1,0 +1,208 @@
+{
+  "zombie": {
+    "name": "丧尸",
+    "cost": 3,
+    "count": [
+      8,
+      12,
+      18
+    ],
+    "hp": 60,
+    "attack": 8,
+    "interval": 1,
+    "reach": 0.9,
+    "speed": 2.4,
+    "note": "以数量填满前线。",
+    "models": [
+      "zombie",
+      "zombie_stocky",
+      "zombie_hunched"
+    ]
+  },
+  "shield": {
+    "name": "盾卫",
+    "cost": 3,
+    "count": [
+      5,
+      7,
+      10
+    ],
+    "hp": 130,
+    "attack": 8,
+    "interval": 1.2,
+    "reach": 1,
+    "speed": 1.8,
+    "note": "正面挡箭，站稳接住骑兵。",
+    "models": [
+      "shieldman"
+    ],
+    "arrow_block": 0.6,
+    "anchored": true,
+    "brace": true
+  },
+  "archer": {
+    "name": "弓手",
+    "cost": 3,
+    "count": [
+      5,
+      7,
+      10
+    ],
+    "hp": 40,
+    "attack": 12,
+    "interval": 1.75,
+    "reach": 10,
+    "speed": 1.8,
+    "note": "远程单体，贴身伤害减半。",
+    "models": [
+      "archer"
+    ],
+    "ranged": true,
+    "arrow": true,
+    "close_multiplier": 0.5
+  },
+  "assassin": {
+    "name": "刺客",
+    "cost": 4,
+    "count": [
+      3,
+      4,
+      6
+    ],
+    "hp": 108,
+    "attack": 33,
+    "interval": 1,
+    "reach": 1,
+    "speed": 4.2,
+    "note": "跳至敌军后排，跳后首刀更重。",
+    "models": [
+      "shadow_assassin"
+    ],
+    "leap_delay": 0.6,
+    "leap_multiplier": 2
+  },
+  "lich": {
+    "name": "巫妖",
+    "cost": 4,
+    "count": [
+      2,
+      3,
+      4
+    ],
+    "hp": 72,
+    "attack": 19,
+    "interval": 2.4,
+    "reach": 8,
+    "speed": 1.6,
+    "note": "冥火弹落地后伤及附近敌军。",
+    "models": [
+      "lich"
+    ],
+    "ranged": true,
+    "splash": 1.2
+  },
+  "giant": {
+    "name": "巨人",
+    "cost": 5,
+    "count": [
+      1,
+      1,
+      2
+    ],
+    "hp": 900,
+    "attack": 48,
+    "interval": 2,
+    "reach": 1.8,
+    "speed": 1.5,
+    "note": "横扫前方，击退周围敌军。",
+    "models": [
+      "stitched_giant"
+    ],
+    "anchored": true,
+    "sweep": 1.8,
+    "mass": 3,
+    "multipliers": [
+      1,
+      2.4,
+      3
+    ]
+  },
+  "k_shield": {
+    "name": "剑盾兵",
+    "cost": 0,
+    "count": [
+      5,
+      7,
+      10
+    ],
+    "hp": 120,
+    "attack": 9,
+    "interval": 1.2,
+    "reach": 1,
+    "speed": 1.8,
+    "note": "正面格挡箭矢。",
+    "models": [
+      "shieldman"
+    ],
+    "arrow_block": 0.6
+  },
+  "k_archer": {
+    "name": "弓兵",
+    "cost": 0,
+    "count": [
+      5,
+      7,
+      10
+    ],
+    "hp": 45,
+    "attack": 12,
+    "interval": 1.6,
+    "reach": 10,
+    "speed": 1.8,
+    "note": "王国远程单体。",
+    "models": [
+      "archer"
+    ],
+    "ranged": true,
+    "arrow": true
+  },
+  "k_pike": {
+    "name": "枪兵",
+    "cost": 0,
+    "count": [
+      5,
+      7,
+      10
+    ],
+    "hp": 80,
+    "attack": 14,
+    "interval": 1.4,
+    "reach": 1.9,
+    "speed": 1.7,
+    "note": "对巨人和骑兵造成双倍伤害。",
+    "models": [
+      "pikeman"
+    ],
+    "anti_heavy": 2
+  },
+  "k_cavalry": {
+    "name": "骑兵",
+    "cost": 0,
+    "count": [
+      3,
+      4,
+      6
+    ],
+    "hp": 150,
+    "attack": 22,
+    "interval": 1.2,
+    "reach": 1.3,
+    "speed": 4.6,
+    "note": "首撞更重，会撞开人群。",
+    "models": [
+      "cavalry"
+    ],
+    "charge": 3,
+    "mass": 2
+  }
+}
