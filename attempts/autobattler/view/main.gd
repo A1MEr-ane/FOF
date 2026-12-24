@@ -68,6 +68,8 @@ var action_clock := 0.0
 var accumulator := 0.0
 var result_wait := 0.0
 var speed_index := 0
+var slow_left := 0.0
+var slow_step := 0
 var notice_until := 0.0
 var manual := false
 
@@ -333,10 +335,12 @@ func label(parent: Control, value: String, bounds: Rect2, pixels := 16, color :=
 
 
 func wrapped_label(parent: Control, value: String, bounds: Rect2, pixels: int, color: Color) -> Label:
-	var node := label(parent, value, bounds, pixels, color)
+	# Set the text last: a label that already holds a long line keeps that width.
+	var node := label(parent, "", bounds, pixels, color)
 	node.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	# A Label can grow before wrapping is enabled. Apply the card width again.
+	node.custom_minimum_size = Vector2(bounds.size.x, 0)
 	node.size = bounds.size
+	node.text = value
 	return node
 
 
@@ -673,7 +677,8 @@ func begin_battle(predict: bool) -> void:
 	accumulator = 0.0
 	action_clock = 0.0
 	result_wait = 0.0
-	speed_index = 0
+	slow_left = 0.0
+	slow_step = 0
 	notice.text = ""
 	build_market()
 	build_rail()
@@ -719,6 +724,11 @@ func advance_visual_tick(steps := 1) -> void:
 		effects.clock = action_clock
 		game.advance()
 		effects.collect(game.battle.events)
+		# Hold time for a beat whenever a chain passes the next milestone.
+		var milestones: Array = Data.RULES.view.slow_chains
+		if slow_step < milestones.size() and game.battle.longest_chain >= int(milestones[slow_step]):
+			slow_step += 1
+			slow_left = float(Data.RULES.view.slow_seconds)
 		if game.phase == Campaign.AFTER:
 			go_button.disabled = true
 			result_wait = float(Data.RULES.view.result_delay)
@@ -731,7 +741,11 @@ func _process(delta: float) -> void:
 	clock += delta
 	if not manual:
 		if game.phase == Campaign.FIGHT:
-			accumulator += minf(delta, 0.25) * float(Data.BATTLE.speeds[speed_index])
+			var pace := float(Data.BATTLE.speeds[speed_index])
+			if slow_left > 0.0:
+				slow_left -= delta
+				pace = float(Data.RULES.view.slow_pace)
+			accumulator += minf(delta, 0.25) * pace
 			while accumulator >= Data.STEP and game.phase == Campaign.FIGHT:
 				advance_visual_tick()
 				accumulator -= Data.STEP
@@ -754,10 +768,7 @@ func draw_current(delta: float) -> void:
 		effects.shake = move_toward(shake, 0.0, delta * 0.9)
 		frame_battle(delta, shake)
 		battle_status.text = "天快亮了" if sim.dawn else "%05.1f 秒" % (sim.tick * Data.STEP)
-		if effects.chain > 0 and action_clock < effects.chain_time:
-			notice.text = "连爆 ×%d" % effects.chain
-		else:
-			notice.text = ""
+		notice.text = ""
 		update_battle_hover(surface.get_local_mouse_position())
 	else:
 		crowd.draw_armies(preview.units, 0, clock, {}, false)

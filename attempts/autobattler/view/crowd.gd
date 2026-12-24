@@ -213,7 +213,7 @@ func make_portrait(kind: String, model: Model) -> void:
 	viewport.size = Vector2i(128, 112)
 	viewport.transparent_bg = true
 	viewport.own_world_3d = true
-	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(viewport)
 	var root := Node3D.new()
 	viewport.add_child(root)

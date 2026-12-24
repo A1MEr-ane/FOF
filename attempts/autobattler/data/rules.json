@@ -73,6 +73,9 @@
   },
   "view": {
     "result_delay": 1,
+    "slow_chains": [15, 35, 70],
+    "slow_seconds": 0.45,
+    "slow_pace": 0.3,
     "chain_notice": 3,
     "damage_fraction": 0.05,
     "capture_size": [

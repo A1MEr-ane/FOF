@@ -22,6 +22,7 @@ func save_frame(name: String) -> void:
 		return
 	view.draw_current(0.0)
 	await process_frame
+	check_labels(view.modal, name)
 	if not smoke:
 		await RenderingServer.frame_post_draw
 		var image := root.get_texture().get_image()
@@ -34,6 +35,15 @@ func save_frame(name: String) -> void:
 	else:
 		print("T140_CAPTURE_SMOKE " + name)
 	saved[name] = true
+
+
+func check_labels(node: Node, name: String) -> void:
+	if node is Label and node.autowrap_mode != TextServer.AUTOWRAP_OFF:
+		check(node.size.x <= node.custom_minimum_size.x + 0.5, "%s: label wider than its card: %s" % [name, node.text])
+		check(node.get_line_count() * node.get_line_height() <= node.size.y + 0.5, "%s: label taller than its card" % name)
+		check(node.position.x + node.size.x <= node.get_parent().size.x, "%s: label leaves its card" % name)
+	for child in node.get_children():
+		check_labels(child, name)
 
 
 func capture() -> void:
