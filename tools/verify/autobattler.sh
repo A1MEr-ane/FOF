@@ -14,7 +14,7 @@ run_godot() {
         cat "$output"
         return 1
     fi
-    if rg -n 'SCRIPT ERROR|Parse Error|Shader compilation failed|SHADER ERROR|Autobattler model failed|T139_FAIL' "$output"; then
+    if grep -E -n 'SCRIPT ERROR|Parse Error|Shader compilation failed|SHADER ERROR|Autobattler model failed|T139_FAIL' "$output"; then
         cat "$output"
         return 1
     fi
@@ -23,13 +23,13 @@ run_godot() {
 run_godot scene --quit-after 2 res://attempts/autobattler/main.tscn
 printf '%s\n' 'T139_PARSE main scene OK'
 run_godot tests --script res://attempts/autobattler/bot/verify.gd
-rg '^T139_(DETERMINISM|CHAIN|FONT|TESTS)' "$scratch/tests.txt"
-rg -q '^T139_TESTS checks=[0-9]+ failures=0$' "$scratch/tests.txt"
+grep -E '^T139_(DETERMINISM|CHAIN|FONT|TESTS)' "$scratch/tests.txt"
+grep -E -q '^T139_TESTS checks=[0-9]+ failures=0$' "$scratch/tests.txt"
 run_godot capture --rendering-method gl_compatibility --script res://attempts/autobattler/view/capture.gd
-rg '^T139_CAPTURE_(SMOKE|DONE)' "$scratch/capture.txt"
-rg -q '^T139_CAPTURE_DONE count=5$' "$scratch/capture.txt"
+grep -E '^T139_CAPTURE_(SMOKE|DONE)' "$scratch/capture.txt"
+grep -E -q '^T139_CAPTURE_DONE count=5$' "$scratch/capture.txt"
 run_godot single --script res://attempts/autobattler/bot/run.gd -- --bot=greedy --seed=1
-rg '^AUTOBATTLER \{' "$scratch/single.txt"
+grep -E '^AUTOBATTLER \{' "$scratch/single.txt"
 run_godot batch --script res://attempts/autobattler/bot/run.gd -- --bot=greedy --seeds=1-200
-rg '^AUTOBATTLER_BATCH \{' "$scratch/batch.txt"
+grep -E '^AUTOBATTLER_BATCH \{' "$scratch/batch.txt"
 exit 0
