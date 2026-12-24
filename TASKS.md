@@ -23,6 +23,7 @@
 | T17 | 盾兵试点 P2：按规格建模渲染 | Codex | codex/t17-shieldman（任务卡 tasks/T17） | tools/blender/, assets/ | 已合并（4 次，见 metrics） |
 | T18 | 盾兵试点 P3：图集接入游戏、重做走路 | Codex | — | — | 搁置（被新画风局内方案取代，并入 T44） |
 | T19 | 平衡：进攻方偏强（T21：守军两群不互援、夺旗条件宽松） | Codex 实现 + DSH 批量对战；Claude 只定目标胜率 | — | — | 待办 |
+| T139 | 肉鸽军团自走棋原型（方向改变，见 docs/autobattler.md） | Codex | codex/t139-autobattler | attempts/autobattler/, tools/verify/autobattler.sh | 进行中 |
 | T20 | DSH 能力冒烟测试 | DSH | tasks/T20 | reports | 完成 |
 | T21 | 10 种子对战统计与平衡假设（只出报告） | DSH | tasks/T21 | reports | 已合并 |
 | T22 | 状态树单元测试 | DSH | tasks/T22 | tests/ | 已合并 |
@@ -88,4 +89,3 @@
 - 开发期剧本语言：中文为主还是英文原稿
 - 剧情大纲第 8 节、兵种设计第六节的问题
 - 大地图风格（沙盘 / 羊皮纸）
-| T139 | 肉鸽军团自走棋原型（方向改变，见 docs/autobattler.md） | Codex | codex/t139-autobattler | attempts/autobattler/, tools/verify/autobattler.sh | 进行中 |
