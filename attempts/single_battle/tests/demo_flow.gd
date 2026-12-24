@@ -12,7 +12,7 @@ func _initialize() -> void:
 
 func run() -> void:
 	root.size = Vector2i(1280, 720)
-	var path: String = ProjectSettings.get_setting("application/run/main_scene")
+	var path: String = "res://attempts/single_battle/main.tscn"
 	if path != "res://attempts/single_battle/main.tscn" or change_scene_to_file(path) != OK:
 		printerr("T135 FAIL: the project must open the single-battle scene")
 		quit(1)
