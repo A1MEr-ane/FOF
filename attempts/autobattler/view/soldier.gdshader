@@ -5,7 +5,6 @@ render_mode unshaded, cull_back, shadows_disabled, fog_disabled;
 #include "res://attempts/single_battle/units3d/death_dissolve.gdshaderinc"
 #include "res://attempts/single_battle/fx/spatial_color.gdshaderinc"
 
-uniform bool recolor = false;
 uniform vec4 rim : source_color;
 uniform vec4 fire : source_color = vec4(0.21, 0.98, 0.76, 1.0);
 varying vec3 normal_world;
@@ -29,12 +28,6 @@ void fragment() {
 		discard;
 	}
 	vec3 base = paint;
-	if (recolor) {
-		float luminance = clamp(dot(base, vec3(0.21, 0.72, 0.07)), 0.0, 1.0);
-		base = mix(vec3(0.026, 0.085, 0.087), vec3(0.43, 0.72, 0.64), luminance);
-		float accent = step(0.5, UV.y) + (1.0 - step(0.5, UV.x)) * 0.2;
-		base = mix(base, spatial_linear_color(fire.rgb), clamp(accent, 0.0, 0.82));
-	}
 	float light = smoothstep(-0.6, 0.8, dot(normalize(normal_world), normalize(vec3(-0.5, 0.8, 0.5))));
 	base *= mix(0.64, 1.25, light);
 	float edge = smoothstep(0.38, 0.93, 1.0 - abs(normalize(NORMAL).z));

@@ -2,15 +2,15 @@ extends SceneTree
 
 const Data := preload("../data/catalog.gd")
 const Campaign := preload("../run/campaign.gd")
-const Battle := preload("../sim/battle.gd")
 const Bot := preload("../bot/player.gd")
 const Main := preload("../main.tscn")
-const OUTPUT := "res://shots/t139"
+const OUTPUT := "res://shots/t140"
+const CHAIN_GOAL := 15
 
 var view
 var smoke := false
 var failed := false
-var count := 0
+var saved := {}
 
 
 func _initialize() -> void:
@@ -18,6 +18,8 @@ func _initialize() -> void:
 
 
 func save_frame(name: String) -> void:
+	if saved.has(name):
+		return
 	view.draw_current(0.0)
 	await process_frame
 	if not smoke:
@@ -28,10 +30,10 @@ func save_frame(name: String) -> void:
 			image.resize(target.x, target.y, Image.INTERPOLATE_LANCZOS)
 		var error := image.save_png(OUTPUT.path_join(name + ".png"))
 		failed = failed or error != OK
-		print("T139_CAPTURE " + OUTPUT.path_join(name + ".png") + " " + error_string(error))
+		print("T140_CAPTURE " + OUTPUT.path_join(name + ".png") + " " + error_string(error))
 	else:
-		print("T139_CAPTURE_SMOKE " + name)
-	count += 1
+		print("T140_CAPTURE_SMOKE " + name)
+	saved[name] = true
 
 
 func capture() -> void:
@@ -40,7 +42,7 @@ func capture() -> void:
 	if not smoke:
 		var error := DirAccess.make_dir_recursive_absolute(OUTPUT)
 		if error != OK:
-			printerr("T139_CAPTURE " + error_string(error))
+			printerr("T140_CAPTURE " + error_string(error))
 			quit(1)
 			return
 	view = Main.instantiate()
@@ -48,7 +50,7 @@ func capture() -> void:
 	view.manual = true
 	root.add_child(view)
 	await process_frame
-	failed = not view.crowd.render_ok
+	check(view.crowd.render_ok, "model bake")
 	verify_board_projection()
 	var bot := Bot.new("greedy", 1)
 	await save_frame("04-boon")
@@ -61,41 +63,109 @@ func capture() -> void:
 	view.take_action()
 	var collided := false
 	while view.game.phase == Campaign.FIGHT and not collided:
-		view.advance_visual_tick()
+		advance_frame()
 		for event: Dictionary in view.game.battle.events:
 			collided = collided or event.event == "impact"
-	failed = failed or not collided
+	check(collided and not view.market.visible, "first impact and collapsed market")
 	if collided:
 		await save_frame("02-clash")
 
-	# Closely spaced wounded defenders make the propagation visible at a known tick.
-	var sim := Battle.new([], [], {"corpse_blast": 5, "chain_blast": 5}, 139, 0, 0, true)
-	var reserve := sim.add_fighter("shield", 1, 0, 1, Vector2(4.0, 3.8))
-	reserve.next_target = 1000
-	var trigger := sim.add_fighter("giant", 1, 0, 2, Vector2(-2.4, 0))
-	for row in 4:
-		for col in 8:
-			var fighter := sim.add_fighter("k_shield", 1, 1, -1, Vector2(col * 0.61 - 1.6, row * 0.61 - 1.24))
-			fighter.hp = 10
-			fighter.next_target = 1000
-	sim.damage(null, trigger, trigger.hp, "fixture")
-	view.game.battle = sim
-	view.game.phase = Campaign.FIGHT
-	view.begin_battle(false)
-	while view.game.phase == Campaign.FIGHT and sim.longest_chain < 15:
-		view.advance_visual_tick()
-	failed = failed or sim.longest_chain < 15
-	await save_frame("03-chain")
+	var replay := find_late_replay()
+	check(not replay.is_empty(), "no seeded build_blast run with a late chain and round 8")
+	if not replay.is_empty():
+		await capture_late_replay(replay)
+	print("T140_CAPTURE_DONE count=%d" % saved.size())
+	quit(1 if failed or saved.size() != 8 else 0)
 
-	var finished := Campaign.new(1)
-	var result := Bot.new("greedy", 1).play(finished)
-	failed = failed or result.has("error") or finished.phase != Campaign.END
-	view.game = finished
-	view.effects.reset()
-	view.rebuild()
+
+func find_late_replay() -> Dictionary:
+	for seed_value in range(1, 17):
+		var result := Bot.new("build_blast", seed_value).play(Campaign.new(seed_value))
+		if result.has("error"):
+			continue
+		var late_chain := false
+		var end_seconds := 0.0
+		for fight: Dictionary in result.history:
+			late_chain = late_chain or (fight.round >= 5 and fight.longest_chain >= CHAIN_GOAL)
+			if fight.round == 8 and end_seconds == 0.0:
+				end_seconds = fight.seconds
+		if late_chain and end_seconds > 0.0:
+			return {"seed": seed_value, "midpoint": roundi(end_seconds * 0.5 / Data.STEP)}
+	return {}
+
+
+func capture_late_replay(replay: Dictionary) -> void:
+	view.start_run(replay.seed)
+	var bot := Bot.new("build_blast", replay.seed)
+	while view.game.phase != Campaign.END:
+		if view.game.phase == Campaign.PICK:
+			view.choose(bot.pick(view.game))
+		bot.prepare(view.game)
+		view.rebuild()
+		var round_number: int = view.game.round_index + 1
+		if round_number == 7 and not saved.has("06-round7-prep"):
+			verify_prep_framing()
+			await save_frame("06-round7-prep")
+		if not view.game.start(true):
+			check(false, "could not start replay battle")
+			return
+		view.begin_battle(false)
+		while view.game.phase == Campaign.FIGHT:
+			advance_frame()
+			var battle = view.game.battle
+			if view.effects.chain >= 3 and not saved.has("03-chain"):
+				await save_frame("03-chain")
+			if round_number >= 5 and view.effects.chain >= CHAIN_GOAL and not saved.has("08-blast-build"):
+				for _step in 2:
+					if view.game.phase == Campaign.FIGHT:
+						advance_frame()
+				print("T140_CAPTURE_REPLAY seed=%d round=%d tick=%d chain=%d" %
+					[replay.seed, round_number, battle.tick, view.effects.chain])
+				await save_frame("08-blast-build")
+			if round_number == 8 and battle.tick >= replay.midpoint and not saved.has("07-round8-melee"):
+				check(not battle.armies[0].is_empty() and not battle.armies[1].is_empty(), "round 8 midfield armies")
+				await save_frame("07-round8-melee")
+		view.finish_battle()
 	await save_frame("05-result")
-	print("T139_CAPTURE_DONE count=%d" % count)
-	quit(1 if failed or count != 5 else 0)
+
+
+func advance_frame() -> void:
+	view.advance_visual_tick()
+	view.frame_battle(Data.STEP, 0.0)
+	if smoke:
+		for army: Array in view.game.battle.armies:
+			for unit in army:
+				var feet: Vector2 = view.effects.screen(unit.pos)
+				if feet.y < view.FIELD_TOP or feet.y > view.SIZE.y or feet.x < 0 or feet.x > view.SIZE.x:
+					check(false, "battle camera clipped a living fighter")
+					return
+
+
+func verify_prep_framing() -> void:
+	check(view.effects.screen(Data.center(Vector2i(3, 0), 0)).x <
+		view.effects.screen(Data.center(Vector2i(3, 0), 1)).x, "player is left of enemy")
+	var zombie_feet: Vector2 = view.effects.screen(Vector2.ZERO, 0)
+	var shortest := INF
+	var top_enemy := INF
+	for path: String in Data.UNITS.zombie.models:
+		var height: float = view.crowd.models[path].height
+		shortest = minf(shortest, zombie_feet.y - view.effects.screen(Vector2.ZERO, height).y)
+	check(shortest >= 42.0, "one-star zombie model height")
+	for unit in view.preview.armies[1]:
+		var feet: Vector2 = view.effects.screen(unit.pos)
+		var path: String = unit.spec.models[unit.id % unit.spec.models.size()]
+		var height: float = view.crowd.models[path].height * Data.BATTLE.model_scale[unit.stars - 1]
+		var head: Vector2 = view.effects.screen(unit.pos, height)
+		top_enemy = minf(top_enemy, head.y)
+		check(head.y >= view.FIELD_TOP and feet.y < view.FIELD_BOTTOM and head.x < view.SIZE.x - 24,
+			"round 7 enemy %s at %s stays clear of prep panels" % [unit.kind, head])
+	print("T140_CAPTURE_FRAMING zombie_px=%.1f top_enemy_px=%.1f" % [shortest, top_enemy])
+
+
+func check(condition: bool, message: String) -> void:
+	if not condition:
+		failed = true
+		printerr("T140_FAIL " + message)
 
 
 func verify_board_projection() -> void:
@@ -108,7 +178,7 @@ func verify_board_projection() -> void:
 				var point: Vector2 = view.effects.screen(Data.center(cell, side))
 				if view.board_cell(point, side) != cell:
 					failed = true
-					printerr("T139_CAPTURE projection side=%d cell=%s point=%s" % [side, cell, point])
+					printerr("T140_CAPTURE projection side=%d cell=%s point=%s" % [side, cell, point])
 
 
 func verify_drag() -> void:

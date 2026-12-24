@@ -77,6 +77,7 @@ static func median(values: Array) -> float:
 
 static func summarize(results: Array[Dictionary]) -> Dictionary:
 	var won := 0
+	var lives_lost := 0
 	var fights := 0
 	var total_seconds := 0.0
 	var dawn := 0
@@ -90,6 +91,7 @@ static func summarize(results: Array[Dictionary]) -> Dictionary:
 		rounds.append({"reached": 0, "passed": 0})
 	for result in results:
 		won += int(result.won)
+		lives_lost += int(Data.RUN.lives) - int(result.lives)
 		chains.append(result.longest_chain)
 		for kind: String in result.units:
 			tally(unit_stats, kind, result.won)
@@ -120,6 +122,7 @@ static func summarize(results: Array[Dictionary]) -> Dictionary:
 		row["pass_rate"] = float(row.passed) / results.size()
 		row["pass_rate_if_reached"] = float(row.passed) / int(row.reached) if row.reached else null
 	return {"runs": results.size(), "wins": won, "clear_rate": float(won) / results.size(),
-		"rounds": rounds, "battles": fights, "mean_battle_seconds": total_seconds / fights,
+		"rounds": rounds, "lives_lost": lives_lost, "mean_lives_lost": float(lives_lost) / results.size(),
+		"battles": fights, "mean_battle_seconds": total_seconds / fights,
 		"median_longest_chain": median(chains), "late_median_longest_chain": median(late_chains),
 		"late_runs": late_chains.size(), "dawn_rate": float(dawn) / fights, "units": unit_stats, "boons": boon_stats}

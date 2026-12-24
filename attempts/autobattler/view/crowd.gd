@@ -12,10 +12,23 @@ const DISSOLVE_TIME := 0.65
 const ATTACK_SECONDS := 0.55
 const ALLY_RIM := Color("#246e62")
 const ENEMY_RIM := Color("#8b592b")
+const UNDEAD_TRIM := Color("#66daba")
+# Baked linear RGB swatches shared by the shieldman and archer models.
+const UNDEAD_PALETTE := {
+	"100a10": "#34303d", # Boots.
+	"101830": "#51455f", "222f54": "#61536c", # Cloth and stitching.
+	"412110": "#524649", "492113": "#687f8d", # Leather and exposed skin.
+	"834b26": "#8c9fa9", "895d39": "#a0b2bd", "a2663d": "#859ba7",
+	"583013": "#637783", "08060a": "#72eccb", # Face shading and eyes.
+	"3b4051": "#59616a", "171a29": "#454c59", "656771": "#838b90", # Iron and blade.
+	"cb7e2e": "#656979", "101d43": "#414754", "1a2a54": "#55c7a8", # Shield and inlay.
+}
+
 
 
 class Model extends RefCounted:
 	var mesh: ArrayMesh
+	var undead_mesh: ArrayMesh
 	var atlas: ImageTexture
 	var clips := {}
 	var rows: int
@@ -30,11 +43,11 @@ class Batch extends RefCounted:
 	var mesh := MultiMesh.new()
 	var used := 0
 
-	func _init(parent: Node3D, model: Model, material: ShaderMaterial, bounds: AABB) -> void:
+	func _init(parent: Node3D, model: Model, material: ShaderMaterial, bounds: AABB, kind: String) -> void:
 		mesh.transform_format = MultiMesh.TRANSFORM_3D
 		mesh.use_custom_data = true
 		mesh.use_colors = RenderingServer.get_current_rendering_method() == "gl_compatibility"
-		mesh.mesh = model.mesh
+		mesh.mesh = model.undead_mesh if kind in ["shield", "archer"] else model.mesh
 		mesh.custom_aabb = bounds
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = mesh
@@ -81,7 +94,7 @@ func setup() -> void:
 				models[path] = model
 			var key := batch_key(kind, path)
 			batches[key] = Batch.new(self, models[path], make_material(models[path], kind),
-				AABB(Vector3(-64, -3, -64), Vector3(128, 20, 128)))
+				AABB(Vector3(-64, -3, -64), Vector3(128, 20, 128)), kind)
 		if spec.cost > 0 and models.has(spec.models[0]):
 			make_portrait(kind, models[spec.models[0]])
 	if DisplayServer.get_name() != "headless":
@@ -96,12 +109,12 @@ func bake(path: String, kind: String) -> Model:
 	var source := (load(MODEL_DIR + path + ".scn") as PackedScene).instantiate() as Node3D
 	source.hide()
 	add_child(source)
-	var result := sample(source, kind)
+	var result := sample(source, kind, path)
 	source.free()
 	return result
 
 
-func sample(source: Node3D, kind: String) -> Model:
+func sample(source: Node3D, kind: String, path: String) -> Model:
 	var player := source.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	var rig := source.find_child("Skeleton3D", true, false) as Skeleton3D
 	var figure := source.find_child("Figure", true, false) as MeshInstance3D
@@ -112,6 +125,8 @@ func sample(source: Node3D, kind: String) -> Model:
 	if model.mesh == null:
 		return null
 	model.height = model.mesh.get_aabb().size.y
+	if path in ["shieldman", "archer"]:
+		model.undead_mesh = repaint(model.mesh, figure.skin, rig)
 	var skin := figure.skin
 	var bones := PackedInt32Array()
 	var bind_poses: Array[Transform3D] = []
@@ -151,13 +166,32 @@ func sample(source: Node3D, kind: String) -> Model:
 	return model
 
 
+func repaint(source: ArrayMesh, skin: Skin, rig: Skeleton3D) -> ArrayMesh:
+	var arrays := source.surface_get_arrays(0)
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var joints: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM0]
+	var string_binds := {}
+	for bind in skin.get_bind_count():
+		if BakeMesh.bind_name(skin, rig, bind).begins_with("bow_string_"):
+			string_binds[bind] = true
+	for index in colors.size():
+		var swatch := colors[index].to_html(false)
+		if string_binds.has(int(joints[index * 4])):
+			colors[index] = UNDEAD_TRIM.srgb_to_linear()
+		elif UNDEAD_PALETTE.has(swatch):
+			colors[index] = Color(UNDEAD_PALETTE[swatch]).srgb_to_linear()
+	var mesh := ArrayMesh.new()
+	arrays[Mesh.ARRAY_COLOR] = colors
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, BakeMesh.INSTANCE_ARRAY_FORMAT)
+	return mesh
+
+
 func make_material(model: Model, kind: String) -> ShaderMaterial:
 	var ally := not kind.begins_with("k_")
-	var edge := ALLY_RIM if ally else ENEMY_RIM
+	var edge := Color("#3d605e") if kind in ["shield", "archer"] else (ALLY_RIM if ally else ENEMY_RIM)
 	var body := ShaderMaterial.new()
 	body.shader = BODY
 	body.set_shader_parameter("rim", edge.lightened(0.24))
-	body.set_shader_parameter("recolor", kind in ["shield", "archer"])
 	var outline := ShaderMaterial.new()
 	outline.shader = OUTLINE
 	outline.set_shader_parameter("ink_color", edge)
@@ -191,7 +225,7 @@ func make_portrait(kind: String, model: Model) -> void:
 	camera.position = focus + Vector3(1.6, 0.9, 3.0)
 	camera.look_at(focus)
 	camera.current = true
-	var batch := Batch.new(root, model, make_material(model, kind), model.mesh.get_aabb().grow(2.0))
+	var batch := Batch.new(root, model, make_material(model, kind), model.mesh.get_aabb().grow(2.0), kind)
 	batch.allocate(1)
 	batch.push(Transform3D.IDENTITY, Color(0, model.pose("idle", 0), 0, 0))
 	batch.flush()

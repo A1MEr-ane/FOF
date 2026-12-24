@@ -5,6 +5,7 @@ const CLI := preload("run.gd")
 const Battle := preload("../sim/battle.gd")
 const Campaign := preload("../run/campaign.gd")
 const Fighter := preload("../sim/fighter.gd")
+const View := preload("../view/main.gd")
 const FONT := "res://attempts/single_battle/hud/t56-sans.ttf"
 
 var failures := 0
@@ -19,6 +20,7 @@ func _initialize() -> void:
 	perks()
 	stress()
 	glyphs()
+	boon_wrapping()
 	print("T139_TESTS checks=%d failures=%d" % [checks, failures])
 	quit(1 if failures else 0)
 
@@ -186,13 +188,14 @@ func find_event(sim: Battle, kind: String) -> bool:
 
 func statistics() -> void:
 	var sample: Array[Dictionary] = [
-		{"won": true, "units": ["zombie"], "boons": {"corpse_blast": 1}, "longest_chain": 17,
+		{"won": true, "lives": 2, "units": ["zombie"], "boons": {"corpse_blast": 1}, "longest_chain": 17,
 			"history": [{"round": 7, "seconds": 17, "dawn": false, "longest_chain": 17, "outcome": "win"},
 				{"round": 8, "seconds": 50, "dawn": true, "longest_chain": 11, "outcome": "win"}]},
-		{"won": false, "units": ["shield", "zombie"], "boons": {}, "longest_chain": 0,
+		{"won": false, "lives": 0, "units": ["shield", "zombie"], "boons": {}, "longest_chain": 0,
 			"history": [{"round": 3, "seconds": 12, "dawn": false, "longest_chain": 0, "outcome": "loss"}]}
 	]
 	var summary := CLI.summarize(sample)
+	check(summary.lives_lost == 4 and near(summary.mean_lives_lost, 2), "life losses include retries and elimination")
 	check(summary.late_runs == 1 and near(summary.late_median_longest_chain, 17), "late chain median counts rounds seven and eight")
 	check(near(summary.clear_rate, 0.5) and near(summary.rounds[6].pass_rate, 0.5), "clear and stage rate denominators")
 	check(near(summary.dawn_rate, 1.0 / 3.0) and near(summary.mean_battle_seconds, 79.0 / 3.0), "per battle duration and dawn rates")
@@ -316,7 +319,7 @@ func perks() -> void:
 	enemy.hp = enemy.max_hp * 0.15
 	sim.damage(assassin, enemy, 1.0, "attack")
 	check(enemy.hp == 0, "reaper executes below threshold")
-	check(near(sim.attack_bonus, 0.007), "soul_eater adds persistent attack")
+	check(near(sim.attack_bonus, Data.value("soul_eater", 2)), "soul_eater adds persistent attack")
 	check(assassin.target == adjacent.id and near(assassin.leap_bonus, Data.value("beheading", 2)) and assassin.pos.distance_to(adjacent.pos) < 1,
 		"beheading jumps to weakest enemy and buffs next hit")
 	sim = Battle.new([squad(1, "shield", 2, 0), squad(2, "shield", 3, 0), squad(3, "shield", 4, 0),
@@ -363,7 +366,7 @@ func glyphs() -> void:
 	var font_file := FontFile.new()
 	font_file.data = FileAccess.get_file_as_bytes(FONT)
 	var sources := ["view/main.gd", "data/units.json", "data/boons.json", "data/enemies.json"]
-	var expression := RegEx.create_from_string("[\\p{Han}◆◇×→•]")
+	var expression := RegEx.create_from_string("[\\p{Han}◆◇×→•‰]")
 	var missing := {}
 	var checked := {}
 	for file: String in sources:
@@ -375,3 +378,34 @@ func glyphs() -> void:
 				missing[glyph] = true
 	check(missing.is_empty() and not checked.is_empty(), "font glyphs missing: " + "".join(missing.keys()))
 	print("T139_FONT checked=%d missing=%s" % [checked.size(), "".join(missing.keys())])
+
+func boon_wrapping() -> void:
+	var view := View.new()
+	view.game = Campaign.new(1)
+	view.game.attack_bonus = 3.25
+	view.game.blast_bonus = 4.10
+	var font_file := FontFile.new()
+	font_file.data = FileAccess.get_file_as_bytes(FONT)
+	var maximum_lines := 0
+	var measured := 0
+	for key: String in Data.BOONS:
+		for level in range(1, int(Data.RUN.boon_cap) + 1):
+			var paragraph := TextParagraph.new()
+			paragraph.width = View.BOON_NOTE.size.x
+			paragraph.break_flags = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
+			paragraph.add_string(view.boon_note(key, level, level - 1), font_file, View.BOON_FONT_SIZE)
+			maximum_lines = maxi(maximum_lines, paragraph.get_line_count())
+			for index in paragraph.get_line_count():
+				check(paragraph.get_line_size(index).x <= View.BOON_NOTE.size.x + 0.01,
+					"boon note width: %s Lv.%d line %d" % [key, level, index])
+			check(paragraph.get_size().y <= View.BOON_NOTE.size.y, "boon note height: %s Lv.%d" % [key, level])
+			var upgrade := view.boon_upgrade(key, level - 1, level)
+			var width := font_file.get_string_size(upgrade, HORIZONTAL_ALIGNMENT_LEFT, -1, View.BOON_FONT_SIZE).x
+			check(width <= View.BOON_UPGRADE.size.x, "boon upgrade width: %s Lv.%d" % [key, level])
+			measured += 1
+	check(measured == 80, "all 16 boons measured at all 5 levels")
+	check(view.boon_upgrade("corpse_blast", 1, 2).contains("35% → 60%"), "owned boon shows before and after")
+	check(view.amount("seam_burst", 1) == "5 只" and view.amount("grave_arrow", 1) == "1 层",
+		"units and stacks use integers")
+	view.free()
+	print("T140_WRAP cards=%d width=%d max_lines=%d" % [measured, View.BOON_NOTE.size.x, maximum_lines])
