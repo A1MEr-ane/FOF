@@ -1,0 +1,115 @@
+{
+  "board": {
+    "columns": 8,
+    "rows": 4,
+    "gap": 3,
+    "cell": 2.4,
+    "bench": 6,
+    "caps": [
+      3,
+      4,
+      5,
+      5,
+      6,
+      7,
+      8,
+      8
+    ],
+    "formation_spacing": 0.48
+  },
+  "run": {
+    "lives": 3,
+    "fire": 12,
+    "win_base": 8,
+    "loss_fire": 5,
+    "shop_size": 5,
+    "shop_cost": 1,
+    "owned_weight": 1.5,
+    "max_stars": 3,
+    "merge": 3,
+    "sell": [
+      1,
+      2,
+      5
+    ],
+    "boon_options": 3,
+    "boon_cap": 5,
+    "boon_cost": 2
+  },
+  "battle": {
+    "hz": 30,
+    "speeds": [
+      1,
+      2
+    ],
+    "retarget": 0.4,
+    "crowd": 4,
+    "crowd_penalty": 2,
+    "dawn": 45,
+    "dawn_rate": 0.04,
+    "dawn_growth": 0.01,
+    "blast_delay": 0.08,
+    "stars": [
+      1,
+      1.5,
+      2.2
+    ],
+    "model_scale": [
+      1,
+      1.08,
+      1.18
+    ],
+    "body_radius": 0.27,
+    "push_rate": 8.5,
+    "impact_push": 2.6,
+    "heavy_push": 5.2,
+    "heavy_radius": 1.8,
+    "knock_drag": 5,
+    "contact_range": 0.95,
+    "first_attack_fraction": 0.28,
+    "melee_arrow_distance": 1,
+    "max_step_us": 100000,
+    "stress_units": 200
+  },
+  "view": {
+    "result_delay": 1,
+    "chain_notice": 3,
+    "damage_fraction": 0.05,
+    "capture_size": [
+      1280,
+      720
+    ]
+  },
+  "goals": {
+    "seconds": [
+      15,
+      35
+    ],
+    "run_minutes": 20,
+    "dawn_rate": 0.1,
+    "sample": [
+      1,
+      200
+    ],
+    "random": [
+      0.02,
+      0.12
+    ],
+    "greedy": [
+      0.15,
+      0.35
+    ],
+    "builds": [
+      0.4,
+      0.65
+    ],
+    "spread": 0.15,
+    "solo_round": 3,
+    "solo_rate": 0.4,
+    "late_rounds": [
+      7,
+      8
+    ],
+    "late_chain": 15
+  }
+}

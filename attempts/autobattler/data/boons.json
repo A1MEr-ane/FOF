@@ -1,0 +1,158 @@
+{
+  "corpse_blast": {
+    "name": "尸爆",
+    "paths": [
+      "爆"
+    ],
+    "base": 0.26,
+    "growth": 0.21,
+    "note": "我方士兵死时爆炸，伤害为自身最大生命的 %s。",
+    "radius": 1.7
+  },
+  "chain_blast": {
+    "name": "连环",
+    "paths": [
+      "爆"
+    ],
+    "base": 0.24,
+    "growth": 0.1,
+    "note": "被炸死的敌人也会爆炸，伤害为自身最大生命的 %s。"
+  },
+  "big_blast": {
+    "name": "余烬",
+    "paths": [
+      "爆"
+    ],
+    "base": 0.01,
+    "growth": 0.0045,
+    "note": "每炸死一个敌人，本局爆炸伤害永久增加 %s。"
+  },
+  "horde": {
+    "name": "满坑满谷",
+    "paths": [
+      "爆",
+      "招"
+    ],
+    "base": 2,
+    "growth": 2,
+    "note": "每队丧尸多 %s 人。"
+  },
+  "seam_burst": {
+    "name": "开线",
+    "paths": [
+      "爆",
+      "招"
+    ],
+    "base": 5,
+    "growth": 3,
+    "note": "巨人倒下时裂出 %s 只一星丧尸。"
+  },
+  "raise": {
+    "name": "招魂",
+    "paths": [
+      "招"
+    ],
+    "base": 0.2,
+    "growth": 0.13,
+    "note": "敌人阵亡后有 %s 几率变为我方丧尸。"
+  },
+  "rise_again": {
+    "name": "不肯躺下",
+    "paths": [
+      "招"
+    ],
+    "base": 0.25,
+    "growth": 0.1,
+    "note": "我方丧尸死后有 %s 几率以半血站起，每只一次。",
+    "health": 0.5
+  },
+  "dirge": {
+    "name": "越死越急",
+    "paths": [
+      "招"
+    ],
+    "base": 0.01,
+    "growth": 0.007,
+    "note": "我方每死一人，本场全军攻速增加 %s。"
+  },
+  "grave_arrow": {
+    "name": "冥火箭",
+    "paths": [
+      "火"
+    ],
+    "base": 1,
+    "growth": 1,
+    "note": "弓手与巫妖命中叠 %s 层冥火，命中刷新持续时间。",
+    "damage": 1,
+    "duration": 3,
+    "tick": 1
+  },
+  "wildfire": {
+    "name": "过火",
+    "paths": [
+      "火"
+    ],
+    "base": 1,
+    "growth": 1,
+    "note": "带冥火的敌人阵亡时，将层数传给最近的 %s 个敌人。"
+  },
+  "flashpoint": {
+    "name": "燃点",
+    "paths": [
+      "火"
+    ],
+    "base": 15,
+    "growth": -1,
+    "note": "冥火叠到 %s 层引爆并清空，按层数造成范围伤害。",
+    "damage": 8,
+    "damage_growth": 2,
+    "radius": 1.15
+  },
+  "beheading": {
+    "name": "斩首",
+    "paths": [
+      "刃"
+    ],
+    "base": 2.65,
+    "growth": 0.5,
+    "note": "刺客击杀后跳向最弱的敌人，下刀伤害 ×%s。"
+  },
+  "reaper": {
+    "name": "收割",
+    "paths": [
+      "刃"
+    ],
+    "base": 0.12,
+    "growth": 0.04,
+    "note": "生命低于 %s 的敌人，碰到任何伤害就死。"
+  },
+  "soul_eater": {
+    "name": "噬魂",
+    "paths": [
+      "刃"
+    ],
+    "base": 0.004,
+    "growth": 0.003,
+    "note": "每击杀一名敌人，本局全军攻击永久增加 %s。"
+  },
+  "shield_wall": {
+    "name": "并肩",
+    "paths": [
+      "阵"
+    ],
+    "base": 0.1,
+    "growth": 0.05,
+    "note": "同排相连的盾卫队，每多一队使连排受伤减少 %s。",
+    "cap": 0.6
+  },
+  "vanguard": {
+    "name": "前赴后继",
+    "paths": [
+      "阵"
+    ],
+    "base": 0.25,
+    "growth": 0.2,
+    "note": "前两排生命增加 %s，后两排攻击同幅增加。",
+    "rows": 2
+  }
+}
