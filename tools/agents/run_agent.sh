@@ -50,13 +50,16 @@ if [ -n "$IMGS" ]; then
   IFS=',' read -ra _imgs <<< "$IMGS"
   for i in "${_imgs[@]}"; do i=$(echo "$i" | xargs); [ -f "$i" ] && IMG_ARGS+=(-i "$i"); done
 fi
+# 模型和思考强度：任务卡 front matter 的 model / effort（选档见 ~/.claude/CLAUDE.md），没写用常规档
+MODEL=$(field model); [ -z "$MODEL" ] && MODEL=gpt-6.2-sol
+EFFORT=$(field effort); [ -z "$EFFORT" ] && EFFORT=medium
 start=$(date +%s)
 run() {
   case "$OWNER" in
     codex)
-      /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex exec -C "$WT" -s workspace-write \
+      /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex exec -m "$MODEL" -c model_reasoning_effort="$EFFORT" -C "$WT" -s workspace-write \
         --add-dir "$ROOT/.git" --add-dir "$HOME/.codex" ${IMG_ARGS[@]+"${IMG_ARGS[@]}"} \
-        -- "$PROMPT" >"$LOG" 2>&1 &
+        -- "$PROMPT" </dev/null >"$LOG" 2>&1 &
       local cpid=$!
       ( sleep $((MAXMIN * 60)); kill "$cpid" 2>/dev/null && echo "[run_agent] 超过 ${MAXMIN} 分钟被终止" >>"$LOG" ) &
       local cwd_=$!

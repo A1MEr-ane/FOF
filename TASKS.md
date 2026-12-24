@@ -88,3 +88,4 @@
 - 开发期剧本语言：中文为主还是英文原稿
 - 剧情大纲第 8 节、兵种设计第六节的问题
 - 大地图风格（沙盘 / 羊皮纸）
+| T139 | 肉鸽军团自走棋原型（方向改变，见 docs/autobattler.md） | Codex | codex/t139-autobattler | attempts/autobattler/, tools/verify/autobattler.sh | 进行中 |
